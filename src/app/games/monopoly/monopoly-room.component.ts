@@ -72,16 +72,13 @@ const QUICK_REACTIONS = [
   standalone: true,
   imports: [FormsModule, RouterLink, MonopolyBoardComponent, MonopolyGuideModalComponent],
   template: `
-    <div
-      class="mono-theme relative overflow-x-hidden pb-6"
-      [class.mono-landscape-shell]="landscapeMode()"
-    >
+    <div class="mono-theme relative overflow-x-hidden pb-6">
       <!-- Top Cartoon HUD Bar -->
       <header class="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-1.5 sm:gap-2 px-2.5 py-2 sm:px-4">
         <div class="flex items-center gap-1.5 sm:gap-2">
           <a
             routerLink="/"
-            (click)="exitToPlayBox()"
+            (click)="sound.playClick()"
             class="mono-candy-btn mono-candy-btn-sm bg-white text-slate-900 text-xs"
           >
             ← Thoát về PlayBox
@@ -100,15 +97,6 @@ const QUICK_REACTIONS = [
         </div>
 
         <div class="flex flex-wrap items-center gap-1.5 sm:gap-2">
-          <!-- Mobile Landscape Toggle Button -->
-          <button
-            type="button"
-            (click)="toggleLandscapeMode()"
-            class="mono-candy-btn mono-candy-btn-sm lg:hidden bg-emerald-300 text-slate-900 text-xs"
-          >
-            {{ landscapeMode() ? 'Xoay dọc' : 'Xoay ngang' }}
-          </button>
-
           <button
             type="button"
             (click)="showGuide.set(true)"
@@ -314,6 +302,19 @@ const QUICK_REACTIONS = [
                       <span class="truncate text-xs sm:text-sm font-black text-slate-900">
                         {{ p.name }}
                       </span>
+                      <!-- Red AFK Countdown Warning (hidden at 0 AFK; shows 2 after 1st AFK, 1 after 2nd AFK) -->
+                      @if (!p.bankrupt && p.afkCount > 0 && p.afkCount < 3) {
+                        <span
+                          class="inline-flex shrink-0 items-center gap-0.5 rounded-md border border-red-700 bg-red-100 px-1.5 py-0.5 font-mono text-[10px] font-black text-red-600"
+                          [class.animate-pulse]="p.afkCount === 2"
+                          [title]="'Cảnh báo AFK: còn ' + (3 - p.afkCount) + ' lần tự thảy trước khi phá sản'"
+                        >
+                          <svg viewBox="0 0 20 20" class="h-3 w-3 shrink-0 fill-red-600" aria-hidden="true">
+                            <path d="M8.485 2.495c.673-1.167 2.357-1.167 3.03 0l6.28 10.875c.673 1.167-.17 2.625-1.516 2.625H3.72c-1.347 0-2.189-1.458-1.515-2.625L8.485 2.495zM10 6a.75.75 0 01.75.75v3.5a.75.75 0 01-1.5 0v-3.5A.75.75 0 0110 6zm0 9a1 1 0 100-2 1 1 0 000 2z" />
+                          </svg>
+                          <span>{{ 3 - p.afkCount }}</span>
+                        </span>
+                      }
                     </div>
 
                     @if (p.bankrupt) {
@@ -412,7 +413,6 @@ const QUICK_REACTIONS = [
               [matchClockText]="matchClockText()"
               [phaseCountdownSec]="phaseCountdownSec()"
               [centerStatusHint]="centerStatusHint()"
-              [compactLandscape]="landscapeMode()"
               [inspectedTileId]="inspectedTileId()"
               [chatBubbles]="floatingReactions()"
               (rollTap)="onRollTap()"
