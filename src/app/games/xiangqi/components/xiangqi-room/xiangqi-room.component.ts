@@ -56,7 +56,7 @@ interface XiangqiSlotVM {
   standalone: true,
   imports: [RouterLink, XiangqiBoardComponent],
   template: `
-    <div class="mx-auto w-full max-w-6xl px-2.5 py-2.5 sm:px-5 sm:py-4">
+    <div class="mx-auto w-full max-w-6xl px-2 py-1.5 pb-4 sm:px-5 sm:py-4">
       @if (loading()) {
         <div class="arena-panel mx-auto mt-10 max-w-md p-8 text-center">
           <div class="text-4xl mb-3 animate-bounce">🏯</div>
@@ -130,14 +130,6 @@ interface XiangqiSlotVM {
               <span class="font-mono text-cyan-500 font-extrabold">{{ spectatorCount() }}</span>
               <span class="hidden sm:inline text-muted">khán giả</span>
             </span>
-
-            <button
-              type="button"
-              (click)="sound.toggle()"
-              class="arena-btn arena-btn-sm arena-btn-secondary px-2 text-sm"
-            >
-              {{ sound.enabled() ? '🔊' : '🔇' }}
-            </button>
           </div>
         </div>
 
@@ -292,7 +284,7 @@ interface XiangqiSlotVM {
             }
 
             <!-- Xiangqi Board + Floating Emojis -->
-            <div class="relative w-full max-w-[min(94vw,490px)] lg:max-w-[min(76vh,540px)]">
+            <div class="relative w-full max-w-[min(94vw,43dvh,470px)] lg:max-w-[min(76vh,540px)]">
               <app-xiangqi-board
                 [fen]="r.fen"
                 [flipped]="isBoardFlipped()"
@@ -562,16 +554,15 @@ interface XiangqiSlotVM {
               }
             </div>
 
-            <!-- Mobile Turn Strip -->
-            <div
-              class="flex lg:hidden items-center justify-between rounded-lg border-2 px-3 py-1.5 text-xs font-extrabold"
-              [class]="statusStripClass()"
-            >
-              <span>{{ matchStatusLabel() }}</span>
-              @if (isInCheck() && r.status === 'playing') {
-                <span class="rounded bg-red-600 px-1.5 py-0.5 text-[11px] text-white animate-pulse">CHIẾU!</span>
-              }
-            </div>
+            <!-- Mobile-Only Check Alert -->
+            @if (isInCheck() && r.status === 'playing') {
+              <div
+                class="flex lg:hidden items-center justify-between rounded-lg border-2 border-red-500/70 bg-red-500/15 px-3 py-1 text-xs font-extrabold text-red-500"
+              >
+                <span>⚠️ Tướng đang bị chiếu!</span>
+                <span class="rounded bg-red-600 px-1.5 py-0.5 text-[10px] text-white animate-pulse">CHIẾU!</span>
+              </div>
+            }
 
             <!-- HUD Action Bar -->
             <div class="arena-panel p-2.5 sm:p-3">

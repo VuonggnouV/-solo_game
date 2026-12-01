@@ -52,7 +52,7 @@ interface PlayerDisplaySlot {
   standalone: true,
   imports: [RouterLink, ChessBoardComponent, ChessPieceComponent],
   template: `
-    <div class="mx-auto w-full max-w-6xl px-2.5 py-2.5 sm:px-5 sm:py-4">
+    <div class="mx-auto w-full max-w-6xl px-2 py-1.5 pb-4 sm:px-5 sm:py-4">
       <!-- Loading State -->
       @if (loading()) {
         <div class="arena-panel mx-auto mt-10 max-w-md p-8 text-center">
@@ -143,16 +143,6 @@ interface PlayerDisplaySlot {
               <span class="font-mono text-cyan-500 font-extrabold">{{ spectatorCount() }}</span>
               <span class="hidden sm:inline text-muted">khán giả</span>
             </span>
-
-            <!-- Sound Toggle -->
-            <button
-              type="button"
-              (click)="sound.toggle()"
-              [attr.aria-label]="sound.enabled() ? 'Tắt âm thanh' : 'Bật âm thanh'"
-              class="arena-btn arena-btn-sm arena-btn-secondary px-2 text-sm"
-            >
-              {{ sound.enabled() ? '🔊' : '🔇' }}
-            </button>
           </div>
         </div>
 
@@ -302,7 +292,7 @@ interface PlayerDisplaySlot {
             }
 
             <!-- Chess Board + Floating Emoji Layer -->
-            <div class="relative w-full max-w-[min(94vw,520px)] lg:max-w-[min(78vh,610px)]">
+            <div class="relative w-full max-w-[min(94vw,47dvh,500px)] lg:max-w-[min(78vh,610px)]">
               <app-chess-board
                 [fen]="r.fen"
                 [flipped]="isBoardFlipped()"
@@ -556,16 +546,15 @@ interface PlayerDisplaySlot {
               }
             </div>
 
-            <!-- Mobile-Only Compact Turn Indicator -->
-            <div
-              class="flex lg:hidden items-center justify-between rounded-lg border-2 px-3 py-1.5 text-xs font-extrabold"
-              [class]="statusStripClass()"
-            >
-              <span>{{ matchStatusLabel() }}</span>
-              @if (isInCheck() && r.status === 'playing') {
-                <span class="rounded bg-red-600 px-1.5 py-0.5 text-[11px] text-white animate-pulse">CHIẾU!</span>
-              }
-            </div>
+            <!-- Mobile-Only Check Alert (only when in check, keeps 1-screen fit clean) -->
+            @if (isInCheck() && r.status === 'playing') {
+              <div
+                class="flex lg:hidden items-center justify-between rounded-lg border-2 border-red-500/70 bg-red-500/15 px-3 py-1 text-xs font-extrabold text-red-500"
+              >
+                <span>⚠️ Vua đang bị chiếu tướng!</span>
+                <span class="rounded bg-red-600 px-1.5 py-0.5 text-[10px] text-white animate-pulse">CHIẾU!</span>
+              </div>
+            }
 
             <!-- HUD Action Bar -->
             <div class="arena-panel p-2.5 sm:p-3">

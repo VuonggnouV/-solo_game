@@ -80,7 +80,10 @@ alter table public.xiangqi_rooms add column if not exists black_time_ms integer 
 alter table public.xiangqi_rooms add column if not exists last_move_at timestamptz;
 alter table public.xiangqi_rooms add column if not exists updated_at timestamptz not null default now();
 
--- 4. Các hàm RPC dọn phòng rác quá 1 giờ không cập nhật
+-- 4. Các hàm RPC dọn phòng thông minh theo trạng thái
+--    • waiting  > 15 phút -> xóa
+--    • finished > 30 phút -> xóa
+--    • playing  > 2 giờ không có nước đi mới -> xóa
 create or replace function public.cleanup_old_chess_rooms()
 returns void
 language plpgsql
@@ -88,7 +91,9 @@ security definer
 as $$
 begin
   delete from public.chess_rooms
-  where updated_at < now() - interval '1 hour';
+  where (status = 'waiting'  and updated_at < now() - interval '15 minutes')
+     or (status = 'finished' and updated_at < now() - interval '30 minutes')
+     or (status = 'playing'  and coalesce(last_move_at, updated_at) < now() - interval '2 hours');
 end;
 $$;
 
@@ -99,7 +104,9 @@ security definer
 as $$
 begin
   delete from public.xiangqi_rooms
-  where updated_at < now() - interval '1 hour';
+  where (status = 'waiting'  and updated_at < now() - interval '15 minutes')
+     or (status = 'finished' and updated_at < now() - interval '30 minutes')
+     or (status = 'playing'  and coalesce(last_move_at, updated_at) < now() - interval '2 hours');
 end;
 $$;
 

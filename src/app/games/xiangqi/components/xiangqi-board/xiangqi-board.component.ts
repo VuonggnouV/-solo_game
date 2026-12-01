@@ -35,7 +35,7 @@ interface XiangqiCellVM {
   standalone: true,
   template: `
     <div
-      class="relative aspect-[9/10] w-full overflow-hidden rounded-xl border border-amber-900/70 bg-gradient-to-b from-[#D4A373] via-[#CC9E6E] to-[#C69C6D] p-1 shadow-[0_14px_45px_rgba(0,0,0,0.68),inset_0_1px_0_rgba(255,255,255,0.25)] select-none touch-manipulation"
+      class="relative aspect-[9/10] w-full overflow-hidden rounded-xl border-2 border-amber-900/70 bg-gradient-to-b from-[#D4A373] via-[#CC9E6E] to-[#C69C6D] shadow-[0_12px_36px_rgba(0,0,0,0.58),inset_0_1px_0_rgba(255,255,255,0.25)] select-none touch-manipulation"
     >
       <!-- SVG Luxury Wood Xiangqi Grid -->
       <svg
@@ -107,13 +107,13 @@ interface XiangqiCellVM {
       </svg>
 
       <!-- Interactive 9x10 Intersection Grid -->
-      <div class="absolute inset-0 grid grid-cols-9 grid-rows-10">
+      <div class="absolute inset-0 grid grid-cols-[repeat(9,minmax(0,1fr))] grid-rows-[repeat(10,minmax(0,1fr))]">
         @for (cell of cells(); track cell.key) {
           <button
             type="button"
             (click)="onCellTap(cell)"
             [attr.aria-label]="'Hàng ' + (cell.row + 1) + ' cột ' + (cell.col + 1)"
-            class="relative flex items-center justify-center focus:outline-none"
+            class="relative flex min-h-0 min-w-0 items-center justify-center focus:outline-none"
             [class]="interactive() ? 'cursor-pointer' : 'cursor-default'"
           >
             <!-- Last Move Origin Marker -->

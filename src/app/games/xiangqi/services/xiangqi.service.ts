@@ -82,9 +82,21 @@ export class XiangqiService {
       // Ignore if cleanup RPC is not created yet
     }
 
+    // Anti-spam: remove any previous stale 'waiting' room created by this same player
+    try {
+      await this.supabase.client
+        .from('xiangqi_rooms')
+        .delete()
+        .eq('status', 'waiting')
+        .or(`red_id.eq.${player.id},black_id.eq.${player.id}`);
+    } catch {
+      // Ignore
+    }
+
     const chosenSide: XiangqiSide =
       preference === 'random' ? (Math.random() < 0.5 ? 'red' : 'black') : preference;
 
+    const nowIso = new Date().toISOString();
     for (let attempt = 0; attempt < 4; attempt++) {
       const roomCode = this.generateRoomCode();
       const payload = {
@@ -106,6 +118,7 @@ export class XiangqiService {
         draw_offer_by: null,
         rematch_red: false,
         rematch_black: false,
+        updated_at: nowIso,
       };
 
       const { data, error } = await this.supabase.client
@@ -218,6 +231,7 @@ export class XiangqiService {
         red_time_ms: redMs,
         black_time_ms: blackMs,
         last_move_at: nowIso,
+        updated_at: nowIso,
         status,
         winner,
         end_reason: endReason,

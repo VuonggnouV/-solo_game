@@ -74,18 +74,30 @@ export class ChessService {
     player: PlayerIdentity,
     preference: ColorPreference
   ): Promise<RoomActionResult<string>> {
-    // 1. Clean up old chess rooms (>1h) via RPC
+    // 1. Clean up old chess rooms via smart RPC
     try {
       await this.supabase.client.rpc('cleanup_old_chess_rooms');
     } catch {
       // Ignore cleanup RPC errors so room creation still proceeds
     }
 
-    // 2. Pick color
+    // 2. Anti-spam: remove any previous stale 'waiting' room created by this same player
+    try {
+      await this.supabase.client
+        .from('chess_rooms')
+        .delete()
+        .eq('status', 'waiting')
+        .or(`white_id.eq.${player.id},black_id.eq.${player.id}`);
+    } catch {
+      // Ignore if delete fails
+    }
+
+    // 3. Pick color
     const chosenColor: ChessColor =
       preference === 'random' ? (Math.random() < 0.5 ? 'white' : 'black') : preference;
 
-    // 3. Try generating unique 6-char room code
+    // 4. Try generating unique 6-char room code
+    const nowIso = new Date().toISOString();
     for (let attempt = 0; attempt < 4; attempt++) {
       const roomCode = this.generateRoomCode();
       const payload = {
@@ -107,6 +119,7 @@ export class ChessService {
         draw_offer_by: null,
         rematch_white: false,
         rematch_black: false,
+        updated_at: nowIso,
       };
 
       const { data, error } = await this.supabase.client
@@ -245,6 +258,7 @@ export class ChessService {
         white_time_ms: whiteMs,
         black_time_ms: blackMs,
         last_move_at: nowIso,
+        updated_at: nowIso,
         status,
         winner,
         end_reason: endReason,

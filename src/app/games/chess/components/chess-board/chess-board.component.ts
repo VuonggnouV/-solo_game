@@ -39,15 +39,15 @@ const RANKS = ['8', '7', '6', '5', '4', '3', '2', '1'] as const;
   imports: [ChessPieceComponent],
   template: `
     <div
-      class="relative aspect-square w-full overflow-hidden rounded-xl border border-slate-700/90 bg-[#0B1120] p-1 shadow-[0_14px_45px_rgba(0,0,0,0.65)] select-none touch-manipulation"
+      class="relative aspect-square w-full overflow-hidden rounded-xl border-2 border-slate-700/90 bg-[#0B1120] shadow-[0_12px_36px_rgba(0,0,0,0.55)] select-none touch-manipulation"
     >
-      <div class="grid h-full w-full grid-cols-8 grid-rows-8 overflow-hidden rounded-lg">
+      <div class="grid h-full w-full grid-cols-[repeat(8,minmax(0,1fr))] grid-rows-[repeat(8,minmax(0,1fr))]">
         @for (sq of squares(); track sq.square) {
           <button
             type="button"
             (click)="onSquareTap(sq)"
             [attr.aria-label]="'Ô ' + sq.square"
-            class="relative flex items-center justify-center p-0.5 sm:p-1 transition-colors duration-75 focus:outline-none"
+            class="relative flex min-h-0 min-w-0 items-center justify-center p-0.5 sm:p-1 transition-colors duration-75 focus:outline-none"
             [class]="squareBgClass(sq)"
           >
             <!-- Translucent Last Move Highlight -->

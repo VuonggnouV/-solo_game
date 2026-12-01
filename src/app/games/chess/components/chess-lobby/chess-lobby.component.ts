@@ -116,11 +116,13 @@ import { ChessService } from '../../services/chess.service';
           <button
             type="button"
             (click)="handleCreateRoom()"
-            [disabled]="creating()"
+            [disabled]="creating() || createCooldown() > 0"
             class="arena-btn arena-btn-primary w-full text-base"
           >
             @if (creating()) {
               <span>⏳ Đang tạo phòng...</span>
+            } @else if (createCooldown() > 0) {
+              <span>⏳ Chờ {{ createCooldown() }}s để tạo tiếp...</span>
             } @else {
               <span>✨ Tạo phòng đấu ngay</span>
             }
@@ -196,6 +198,20 @@ export class ChessLobbyComponent {
   readonly creating = signal<boolean>(false);
   readonly joining = signal<boolean>(false);
   readonly errorMsg = signal<string>('');
+  readonly createCooldown = signal<number>(0);
+
+  private startCreateCooldown(): void {
+    this.createCooldown.set(5);
+    const timer = setInterval(() => {
+      const next = this.createCooldown() - 1;
+      if (next <= 0) {
+        this.createCooldown.set(0);
+        clearInterval(timer);
+      } else {
+        this.createCooldown.set(next);
+      }
+    }, 1000);
+  }
 
   selectColor(pref: ColorPreference): void {
     this.sound.playClick();
@@ -208,6 +224,7 @@ export class ChessLobbyComponent {
   }
 
   handleCreateRoom(): void {
+    if (this.creating() || this.createCooldown() > 0) return;
     this.sound.playClick();
     this.errorMsg.set('');
 
@@ -216,6 +233,7 @@ export class ChessLobbyComponent {
       if (!player) return;
 
       this.creating.set(true);
+      this.startCreateCooldown();
       try {
         const res = await this.chessService.createRoom(player, this.colorPref());
         if (!res.ok || !res.data) {
