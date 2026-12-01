@@ -35,6 +35,7 @@ export class App {
   }
 
   private isMonopolyUrl(url: string): boolean {
-    return url.startsWith('/monopoly');
+    const clean = url.split('?')[0].split('#')[0];
+    return /^\/monopoly\/.+/.test(clean);
   }
 }
