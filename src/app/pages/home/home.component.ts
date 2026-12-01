@@ -1,4 +1,4 @@
-import { Component, inject } from '@angular/core';
+import { Component, computed, inject } from '@angular/core';
 import { Router } from '@angular/router';
 import { GAMES_REGISTRY, GameEntry } from '../../core/registry/games.registry';
 import { IdentityService } from '../../core/services/identity.service';
@@ -25,7 +25,8 @@ import { SoundService } from '../../core/services/sound.service';
         <div class="relative z-10 max-w-2xl">
           <div class="flex flex-wrap items-center gap-2 mb-3">
             <span class="neo-badge bg-white">⚡ REALTIME MULTIPLAYER</span>
-            <span class="neo-badge bg-neo-lime">📱 MOBILE & PC</span>
+            <span class="neo-badge bg-neo-lime">🎮 {{ activeGameCount() }} GAME ĐANG MỞ</span>
+            <span class="neo-badge bg-neo-sky">📱 MOBILE & PC</span>
           </div>
 
           <h1
@@ -38,18 +39,18 @@ import { SoundService } from '../../core/services/sound.service';
           </h1>
 
           <p class="text-sm sm:text-base font-semibold text-ink/85 max-w-xl mb-5">
-            Tạo phòng chỉ với 1 chạm, gửi link mời bạn bè chiến ngay lập tức. Không cần cài app, mượt mà trên mọi màn hình điện thoại và máy tính.
+            Chọn mini-game yêu thích bên dưới, tạo phòng trong 1 chạm và gửi link mời bạn bè chiến ngay lập tức. Không cần cài app, mượt mà trên mọi màn hình.
           </p>
 
           <div class="flex flex-wrap items-center gap-3">
             <button
               type="button"
-              (click)="openGame(activeChessGame)"
+              (click)="scrollToGames()"
               class="neo-btn bg-neo-lime text-sm sm:text-base px-5"
             >
-              <span>♟️</span>
-              <span>Chơi Cờ Vua Ngay</span>
-              <span>→</span>
+              <span>🕹️</span>
+              <span>Khám phá kho game</span>
+              <span>↓</span>
             </button>
 
             @if (!identity.isIdentified()) {
@@ -67,7 +68,7 @@ import { SoundService } from '../../core/services/sound.service';
       </section>
 
       <!-- Games Grid Section -->
-      <section aria-labelledby="games-list-heading">
+      <section id="games-grid" aria-labelledby="games-list-heading">
         <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
           <div class="flex items-center gap-2.5">
             <h2
@@ -77,7 +78,7 @@ import { SoundService } from '../../core/services/sound.service';
               Kho Mini-Game
             </h2>
             <span class="neo-badge bg-neo-purple">
-              {{ games.length }} trò chơi
+              {{ activeGameCount() }}/{{ games.length }} khả dụng
             </span>
           </div>
 
@@ -208,7 +209,9 @@ export class HomeComponent {
   private readonly sound = inject(SoundService);
 
   readonly games = GAMES_REGISTRY;
-  readonly activeChessGame = GAMES_REGISTRY[0];
+  readonly activeGameCount = computed(
+    () => this.games.filter((g) => g.status === 'active').length
+  );
 
   openGame(game: GameEntry): void {
     if (game.status !== 'active') return;
@@ -216,6 +219,11 @@ export class HomeComponent {
     this.identity.requireIdentity(() => {
       this.router.navigateByUrl(game.route);
     });
+  }
+
+  scrollToGames(): void {
+    this.sound.playClick();
+    document.getElementById('games-grid')?.scrollIntoView({ behavior: 'smooth' });
   }
 
   openIdentity(): void {

@@ -836,10 +836,17 @@ export class ChessRoomComponent implements OnInit, OnDestroy {
 
   private channel: RealtimeChannel | null = null;
   private clockInterval: ReturnType<typeof setInterval> | null = null;
+  private waitingPollInterval: ReturnType<typeof setInterval> | null = null;
   private disconnectGraceTimer: ReturnType<typeof setTimeout> | null = null;
   private opponentEverSeenOnline = false;
   private timeoutClaimedForRoomFen: string | null = null;
+  private lastAppliedFingerprint = '';
   private nextEmojiId = 1;
+  private readonly onVisibilityChange = () => {
+    if (document.visibilityState === 'visible') {
+      this.refreshRoomFromDb();
+    }
+  };
 
   // Derived Chess state
   private readonly chessState = computed(() => {
@@ -1014,6 +1021,7 @@ export class ChessRoomComponent implements OnInit, OnDestroy {
     const assignedRole = res.role ?? this.chessService.resolveRole(joinedRoom, player.id);
 
     this.room.set(joinedRoom);
+    this.lastAppliedFingerprint = this.roomFingerprint(joinedRoom);
     this.role.set(assignedRole);
     this.syncClocksFromRoom(joinedRoom);
     this.loading.set(false);
@@ -1022,21 +1030,68 @@ export class ChessRoomComponent implements OnInit, OnDestroy {
       this.showGameOverModal.set(true);
     }
 
-    // Subscribe to Realtime (postgres_changes + presence + broadcast)
+    // Subscribe to Realtime (postgres_changes + room_sync broadcast + presence + emoji)
     this.channel = this.chessService.subscribeToRoom(joinedRoom.room_code, player, assignedRole, {
       onRoomChange: (updated) => this.handleRealtimeRoomUpdate(updated),
       onPresenceSync: (list) => this.handlePresenceSync(list),
       onEmojiBroadcast: (payload) => this.spawnFloatingEmoji(payload.emoji, payload.senderName),
+      onSubscribed: () => {
+        // Immediately broadcast joined state so waiting host updates in <50ms
+        const latest = this.room();
+        if (latest && latest.status === 'playing' && this.role() !== 'spectator') {
+          this.chessService.broadcastRoomState(this.channel, latest);
+        }
+      },
     });
 
     // Start local 200ms clock tick
     this.clockInterval = setInterval(() => this.onClockTick(), 200);
+
+    // Fallback poll every 3s ONLY while status === 'waiting' so host never misses a joiner
+    this.waitingPollInterval = setInterval(() => {
+      if (this.room()?.status === 'waiting') {
+        this.refreshRoomFromDb();
+      }
+    }, 3000);
+
+    document.addEventListener('visibilitychange', this.onVisibilityChange);
+  }
+
+  private async refreshRoomFromDb(): Promise<void> {
+    const code = this.roomCode();
+    if (!code) return;
+    const res = await this.chessService.getRoom(code);
+    if (res.ok && res.data) {
+      this.handleRealtimeRoomUpdate(res.data);
+    }
+  }
+
+  private roomFingerprint(r: ChessRoom): string {
+    return [
+      r.status,
+      r.white_id,
+      r.black_id,
+      r.fen,
+      r.white_time_ms,
+      r.black_time_ms,
+      r.last_move_at,
+      r.draw_offer_by,
+      r.winner,
+      r.end_reason,
+      r.rematch_white,
+      r.rematch_black,
+    ].join('|');
   }
 
   private cleanupSubscriptions(): void {
+    document.removeEventListener('visibilitychange', this.onVisibilityChange);
     if (this.clockInterval) {
       clearInterval(this.clockInterval);
       this.clockInterval = null;
+    }
+    if (this.waitingPollInterval) {
+      clearInterval(this.waitingPollInterval);
+      this.waitingPollInterval = null;
     }
     if (this.disconnectGraceTimer) {
       clearTimeout(this.disconnectGraceTimer);
@@ -1078,6 +1133,12 @@ export class ChessRoomComponent implements OnInit, OnDestroy {
   }
 
   private handleRealtimeRoomUpdate(updated: ChessRoom): void {
+    const fingerprint = this.roomFingerprint(updated);
+    if (fingerprint === this.lastAppliedFingerprint) {
+      return;
+    }
+    this.lastAppliedFingerprint = fingerprint;
+
     const prev = this.room();
     const myId = this.identity.player()?.id;
 
@@ -1173,6 +1234,11 @@ export class ChessRoomComponent implements OnInit, OnDestroy {
     this.presences.set(list);
 
     const r = this.room();
+    // If we are still waiting and another user appeared in presence, immediately refresh DB
+    if (r?.status === 'waiting' && list.length > 1) {
+      this.refreshRoomFromDb();
+    }
+
     const myRole = this.role();
     if (!r || myRole === 'spectator') return;
 
@@ -1237,6 +1303,7 @@ export class ChessRoomComponent implements OnInit, OnDestroy {
         this.chessService.claimTimeout(r, timedOutColor).then((res) => {
           if (res.ok && res.data) {
             this.handleRealtimeRoomUpdate(res.data);
+            this.chessService.broadcastRoomState(this.channel, res.data);
           }
         });
       }
@@ -1322,6 +1389,7 @@ export class ChessRoomComponent implements OnInit, OnDestroy {
       }
       if (res.data) {
         this.handleRealtimeRoomUpdate(res.data);
+        this.chessService.broadcastRoomState(this.channel, res.data);
       }
     } finally {
       this.busyAction.set(false);
@@ -1343,8 +1411,8 @@ export class ChessRoomComponent implements OnInit, OnDestroy {
         return;
       }
       if (res.data) {
-        this.room.set(res.data);
-        this.syncClocksFromRoom(res.data);
+        this.handleRealtimeRoomUpdate(res.data);
+        this.chessService.broadcastRoomState(this.channel, res.data);
       }
       this.toast.show('⏱️ Đã cộng thêm +5 phút cho đối thủ!', 'success');
     } finally {
@@ -1366,7 +1434,8 @@ export class ChessRoomComponent implements OnInit, OnDestroy {
         return;
       }
       if (res.data) {
-        this.room.set(res.data);
+        this.handleRealtimeRoomUpdate(res.data);
+        this.chessService.broadcastRoomState(this.channel, res.data);
       }
       this.toast.show('🤝 Đã gửi lời đề nghị hòa tới đối thủ.', 'info');
     } finally {
@@ -1388,6 +1457,7 @@ export class ChessRoomComponent implements OnInit, OnDestroy {
       }
       if (res.data) {
         this.handleRealtimeRoomUpdate(res.data);
+        this.chessService.broadcastRoomState(this.channel, res.data);
       }
       if (!accept) {
         this.toast.show('Đã từ chối đề nghị hòa. Tiếp tục trận đấu!', 'info');
@@ -1417,6 +1487,7 @@ export class ChessRoomComponent implements OnInit, OnDestroy {
       }
       if (res.data) {
         this.handleRealtimeRoomUpdate(res.data);
+        this.chessService.broadcastRoomState(this.channel, res.data);
       }
     } finally {
       this.busyAction.set(false);
@@ -1444,6 +1515,7 @@ export class ChessRoomComponent implements OnInit, OnDestroy {
       }
       if (res.data) {
         this.handleRealtimeRoomUpdate(res.data);
+        this.chessService.broadcastRoomState(this.channel, res.data);
       }
     } finally {
       this.busyAction.set(false);
@@ -1465,6 +1537,7 @@ export class ChessRoomComponent implements OnInit, OnDestroy {
       }
       if (res.data) {
         this.handleRealtimeRoomUpdate(res.data);
+        this.chessService.broadcastRoomState(this.channel, res.data);
       }
     } finally {
       this.busyAction.set(false);

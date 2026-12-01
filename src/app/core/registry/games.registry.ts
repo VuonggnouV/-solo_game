@@ -47,15 +47,16 @@ export const GAMES_REGISTRY: readonly GameEntry[] = [
   {
     id: 'xiangqi',
     name: 'Cờ Tướng',
-    subtitle: 'Chinese Chess',
-    description: 'Sở Hà Hán Giới — đại chiến Xe Pháo Mã với luật chuẩn và đồng hồ bấm giờ.',
+    subtitle: 'Xiangqi Multiplayer',
+    description:
+      'Sở Hà Hán Giới — đại chiến Xe Pháo Mã chuẩn luật Việt Nam, đồng hồ 10 phút, khán giả & thả cảm xúc.',
     route: '/xiangqi',
     icon: '🏯',
     playersLabel: '2 người + Khán giả',
-    durationLabel: '~15 phút',
-    accentBg: 'bg-neutral-200',
-    badgeText: 'Sắp ra mắt',
-    status: 'coming_soon',
+    durationLabel: '~10 phút',
+    accentBg: 'bg-neo-coral/80',
+    badgeText: 'Đang mở',
+    status: 'active',
   },
   {
     id: 'word-chain',

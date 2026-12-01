@@ -92,8 +92,10 @@ export class ChessService {
         room_code: roomCode,
         white_id: chosenColor === 'white' ? player.id : null,
         white_name: chosenColor === 'white' ? player.name : null,
+        white_is_guest: chosenColor === 'white' ? player.isGuest : null,
         black_id: chosenColor === 'black' ? player.id : null,
         black_name: chosenColor === 'black' ? player.name : null,
+        black_is_guest: chosenColor === 'black' ? player.isGuest : null,
         fen: INITIAL_CHESS_FEN,
         last_move: null,
         status: 'waiting' as const,
@@ -170,6 +172,7 @@ export class ChessService {
         .update({
           white_id: player.id,
           white_name: player.name,
+          white_is_guest: player.isGuest,
           status: 'playing',
           last_move_at: nowIso,
         })
@@ -192,6 +195,7 @@ export class ChessService {
         .update({
           black_id: player.id,
           black_name: player.name,
+          black_is_guest: player.isGuest,
           status: 'playing',
           last_move_at: nowIso,
         })
@@ -414,8 +418,10 @@ export class ChessService {
         .update({
           white_id: room.black_id,
           white_name: room.black_name,
+          white_is_guest: room.black_is_guest ?? null,
           black_id: room.white_id,
           black_name: room.white_name,
+          black_is_guest: room.white_is_guest ?? null,
           fen: INITIAL_CHESS_FEN,
           last_move: null,
           status: 'playing',
@@ -462,6 +468,7 @@ export class ChessService {
       onRoomChange: (room: ChessRoom) => void;
       onPresenceSync: (presences: PresencePayload[]) => void;
       onEmojiBroadcast: (payload: { emoji: string; senderName: string }) => void;
+      onSubscribed?: () => void;
     }
   ): RealtimeChannel {
     const code = roomCode.toUpperCase();
@@ -491,6 +498,12 @@ export class ChessService {
           }
         }
       )
+      .on('broadcast', { event: 'room_sync' }, (payload) => {
+        const data = payload['payload'] as { room?: ChessRoom } | undefined;
+        if (data?.room && data.room.room_code === code) {
+          callbacks.onRoomChange(data.room);
+        }
+      })
       .on('presence', { event: 'sync' }, () => {
         const state = channel.presenceState<PresencePayload>();
         const flat: PresencePayload[] = [];
@@ -518,10 +531,20 @@ export class ChessService {
             role,
             joined_at: new Date().toISOString(),
           } satisfies PresencePayload);
+          callbacks.onSubscribed?.();
         }
       });
 
     return channel;
+  }
+
+  async broadcastRoomState(channel: RealtimeChannel | null, room: ChessRoom): Promise<void> {
+    if (!channel) return;
+    await channel.send({
+      type: 'broadcast',
+      event: 'room_sync',
+      payload: { room },
+    });
   }
 
   async sendEmoji(channel: RealtimeChannel | null, emoji: string, senderName: string): Promise<void> {

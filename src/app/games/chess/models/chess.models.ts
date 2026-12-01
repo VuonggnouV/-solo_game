@@ -13,8 +13,10 @@ export interface ChessRoom {
   room_code: string;
   white_id: string | null;
   white_name: string | null;
+  white_is_guest?: boolean | null;
   black_id: string | null;
   black_name: string | null;
+  black_is_guest?: boolean | null;
   fen: string;
   last_move: string | LastMove | null;
   status: RoomStatus;

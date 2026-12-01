@@ -24,6 +24,22 @@ export const routes: Routes = [
     title: 'Phòng Cờ Vua | PlayBox',
   },
   {
+    path: 'xiangqi',
+    loadComponent: () =>
+      import('./games/xiangqi/components/xiangqi-lobby/xiangqi-lobby.component').then(
+        (m) => m.XiangqiLobbyComponent
+      ),
+    title: 'Cờ Tướng — Sảnh phòng | PlayBox',
+  },
+  {
+    path: 'xiangqi/:roomCode',
+    loadComponent: () =>
+      import('./games/xiangqi/components/xiangqi-room/xiangqi-room.component').then(
+        (m) => m.XiangqiRoomComponent
+      ),
+    title: 'Phòng Cờ Tướng | PlayBox',
+  },
+  {
     path: '**',
     redirectTo: '',
   },
