@@ -284,19 +284,23 @@ function getTileCoords(tileId: number): { row: number; col: number } {
           </div>
         </div>
 
-        <!-- COMIC SPEECH-BUBBLE TILE CALLOUT (Anchored directly to the tapped tile, toggle on/off!) -->
+        <!-- COMIC SPEECH-BUBBLE TILE CALLOUT (Dynamic pointer arrow + always 100% inside board!) -->
         @if (inspectedCallout(); as callout) {
           <div
-            class="animate-pop-in absolute z-40 w-[190px] sm:w-[225px] rounded-2xl border-[2.5px] border-slate-900 bg-white text-left shadow-[0_5px_0_#0F172A,0_12px_25px_rgba(15,23,42,0.22)] cursor-pointer"
+            class="absolute z-40 rounded-2xl border-[2.5px] border-slate-900 bg-white text-left shadow-[0_5px_0_#0F172A,0_12px_25px_rgba(15,23,42,0.22)] cursor-pointer"
+            [style.width.%]="callout.widthPct"
             [style.left.%]="callout.leftPct"
+            [style.right.%]="callout.rightPct"
             [style.top.%]="callout.topPct"
-            [style.transform]="callout.transform"
+            [style.bottom.%]="callout.bottomPct"
             (click)="calloutClosed.emit()"
           >
-            <!-- Speech Bubble Pointer Arrow pointing directly at the tile -->
+            <!-- Dynamic Speech Bubble Pointer Arrow pointing straight at the tile center -->
             <span
               class="pointer-events-none absolute h-3.5 w-3.5 rotate-45 border-slate-900 bg-white"
               [class]="callout.tailClass"
+              [style.left.%]="callout.tailLeftPct"
+              [style.top.%]="callout.tailTopPct"
             ></span>
 
             <!-- Header -->
@@ -451,41 +455,48 @@ export class MonopolyBoardComponent {
           ? '#0D9488'
           : '#FDE68A';
 
-    // Smart speech-bubble anchor positioning so it never clips outside the board!
+    // Dynamic speech-bubble geometry: box ALWAYS stays inside the board, tail ALWAYS points at the exact tile!
     const tileCenterX = ((col - 0.5) / 11) * 100;
     const tileCenterY = ((row - 0.5) / 11) * 100;
-    const clampedX = Math.min(76, Math.max(24, tileCenterX));
-    const clampedY = Math.min(75, Math.max(25, tileCenterY));
+    const widthPct = 56;
+    const estHeightPct = 30;
 
-    let leftPct = clampedX;
-    let topPct = clampedY;
-    let transform = 'translate(-50%, -50%)';
+    let leftPct: number | null = null;
+    let rightPct: number | null = null;
+    let topPct: number | null = null;
+    let bottomPct: number | null = null;
+    let tailLeftPct: number | null = null;
+    let tailTopPct: number | null = null;
     let tailClass = '';
 
     if (row === 11) {
-      // Bottom row -> bubble above tile, pointing DOWN
-      leftPct = clampedX;
-      topPct = ((row - 1) / 11) * 100 - 1.5;
-      transform = 'translate(-50%, -100%)';
-      tailClass = '-bottom-2 left-1/2 -translate-x-1/2 border-r-2 border-b-2';
+      // Bottom row -> box sits right above row 11, tail slides along bottom edge pointing DOWN at tile
+      const boxLeft = Math.min(96 - widthPct, Math.max(4, tileCenterX - widthPct / 2));
+      leftPct = boxLeft;
+      bottomPct = 10.6;
+      tailLeftPct = Math.min(90, Math.max(10, ((tileCenterX - boxLeft) / widthPct) * 100));
+      tailClass = '-bottom-[8px] -translate-x-1/2 border-r-2 border-b-2';
     } else if (row === 1) {
-      // Top row -> bubble below tile, pointing UP
-      leftPct = clampedX;
-      topPct = (row / 11) * 100 + 1.5;
-      transform = 'translate(-50%, 0%)';
-      tailClass = '-top-2 left-1/2 -translate-x-1/2 border-l-2 border-t-2';
+      // Top row -> box sits right below row 1, tail slides along top edge pointing UP at tile
+      const boxLeft = Math.min(96 - widthPct, Math.max(4, tileCenterX - widthPct / 2));
+      leftPct = boxLeft;
+      topPct = 10.6;
+      tailLeftPct = Math.min(90, Math.max(10, ((tileCenterX - boxLeft) / widthPct) * 100));
+      tailClass = '-top-[8px] -translate-x-1/2 border-l-2 border-t-2';
     } else if (col === 1) {
-      // Left column -> bubble to the RIGHT, pointing LEFT
-      leftPct = (col / 11) * 100 + 1.5;
-      topPct = clampedY;
-      transform = 'translate(0%, -50%)';
-      tailClass = '-left-2 top-1/2 -translate-y-1/2 border-l-2 border-b-2';
+      // Left column -> box sits to the RIGHT of col 1, tail slides along left edge pointing LEFT at tile
+      const boxTop = Math.min(88 - estHeightPct, Math.max(10, tileCenterY - estHeightPct / 2));
+      leftPct = 10.6;
+      topPct = boxTop;
+      tailTopPct = Math.min(84, Math.max(16, ((tileCenterY - boxTop) / estHeightPct) * 100));
+      tailClass = '-left-[8px] -translate-y-1/2 border-l-2 border-b-2';
     } else {
-      // Right column -> bubble to the LEFT, pointing RIGHT
-      leftPct = ((col - 1) / 11) * 100 - 1.5;
-      topPct = clampedY;
-      transform = 'translate(-100%, -50%)';
-      tailClass = '-right-2 top-1/2 -translate-y-1/2 border-r-2 border-t-2';
+      // Right column -> box sits to the LEFT of col 11, tail slides along right edge pointing RIGHT at tile
+      const boxTop = Math.min(88 - estHeightPct, Math.max(10, tileCenterY - estHeightPct / 2));
+      rightPct = 10.6;
+      topPct = boxTop;
+      tailTopPct = Math.min(84, Math.max(16, ((tileCenterY - boxTop) / estHeightPct) * 100));
+      tailClass = '-right-[8px] -translate-y-1/2 border-r-2 border-t-2';
     }
 
     return {
@@ -494,9 +505,13 @@ export class MonopolyBoardComponent {
       statusLabel,
       headerBg,
       isOwnedByMe: Boolean(prop && prop.ownerId === this.myPlayerId()),
+      widthPct,
       leftPct,
+      rightPct,
       topPct,
-      transform,
+      bottomPct,
+      tailLeftPct,
+      tailTopPct,
       tailClass,
     };
   });

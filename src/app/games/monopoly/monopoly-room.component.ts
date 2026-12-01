@@ -493,9 +493,21 @@ const QUICK_REACTIONS = [
                 class="border-b-2 border-slate-900 px-4 py-3 text-center"
                 [style.background-color]="tileHeaderColor(tile.id)"
               >
-                <span class="inline-block rounded bg-white/90 px-2 py-0.5 text-[10px] font-black uppercase text-slate-900 mb-1">
-                  Đất trống chưa có chủ
-                </span>
+                <div class="flex items-center justify-between gap-2 mb-1.5">
+                  <span class="inline-block rounded bg-white/90 px-2 py-0.5 text-[10px] font-black uppercase text-slate-900">
+                    Đất trống chưa có chủ
+                  </span>
+                  <span
+                    class="rounded-lg border-2 border-slate-900 px-2 py-0.5 font-mono text-xs font-black"
+                    [class]="
+                      (phaseCountdownSec() ?? 15) <= 5
+                        ? 'bg-rose-400 text-slate-950 animate-pulse'
+                        : 'bg-white text-slate-900'
+                    "
+                  >
+                    {{ phaseCountdownSec() ?? 0 }}s
+                  </span>
+                </div>
                 <h3 class="text-xl font-black text-slate-900 bg-white/85 rounded-lg py-1 px-2">
                   {{ tile.name }}
                 </h3>
@@ -569,10 +581,20 @@ const QUICK_REACTIONS = [
                   class="mono-flip-face mono-flip-back mono-card overflow-hidden bg-white text-center"
                 >
                   <div
-                    class="border-b-2 border-slate-900 px-4 py-3 font-black uppercase tracking-wider text-slate-950"
+                    class="flex items-center justify-between border-b-2 border-slate-900 px-4 py-3 font-black uppercase tracking-wider text-slate-950"
                     [class]="card.deck === 'chance' ? 'bg-orange-400' : 'bg-sky-400'"
                   >
-                    {{ card.deck === 'chance' ? 'Thẻ Cơ Hội' : 'Thẻ Khí Vận' }}
+                    <span>{{ card.deck === 'chance' ? 'Thẻ Cơ Hội' : 'Thẻ Khí Vận' }}</span>
+                    <span
+                      class="rounded-lg border-2 border-slate-900 px-2 py-0.5 font-mono text-xs font-black"
+                      [class]="
+                        (phaseCountdownSec() ?? 15) <= 5
+                          ? 'bg-rose-400 text-slate-950 animate-pulse'
+                          : 'bg-white text-slate-900'
+                      "
+                    >
+                      {{ phaseCountdownSec() ?? 0 }}s
+                    </span>
                   </div>
                   <div class="p-6">
                     <p class="text-base sm:text-lg font-black text-slate-900 mb-5 leading-snug">
