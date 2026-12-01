@@ -29,7 +29,7 @@ import { MonopolyTile, formatMonopolyMoney } from './monopoly.models';
                 Luật chơi & Bảng giá Cờ Tỉ Phú Quy Nhơn
               </h2>
               <p class="text-xs font-bold text-slate-800">
-                Bản đồ 40 ô Quy Nhơn • 2–4 người chơi • Trận đấu 30 phút
+                Bản đồ 40 ô Quy Nhơn • 2–4 người chơi • Trận đấu 60 phút
               </p>
             </div>
             <button
@@ -103,12 +103,12 @@ import { MonopolyTile, formatMonopolyMoney } from './monopoly.models';
                 </div>
 
                 <div class="rounded-xl border-2 border-slate-900 bg-white p-3.5">
-                  <h3 class="font-black text-slate-900 mb-1.5">4. Nợ, Đấu giá Phá sản & Giới hạn 30 phút</h3>
+                  <h3 class="font-black text-slate-900 mb-1.5">4. Nợ, Đấu giá Phá sản & Giới hạn 60 phút</h3>
                   <ul class="space-y-1 text-xs sm:text-sm font-semibold text-slate-700 list-disc pl-4">
                     <li>Thiếu tiền mặt: có <strong>5 giây</strong> bán nhà/thế chấp. Hết 5 giây vẫn âm tiền sẽ tự động <strong>Phá sản</strong>.</li>
                     <li>Phá sản do nợ người chơi khác: chuyển toàn bộ đất và tiền còn lại cho chủ nợ.</li>
                     <li>Phá sản do Ngân hàng hoặc <strong>AFK 3 lượt</strong> (15s/pha): đất bị xóa nhà và đưa ra <strong>Đấu giá</strong> (khởi điểm 10k, đếm ngược 15s, mỗi lần trả giá reset về 5s).</li>
-                    <li>Hết <strong>30 phút</strong>: tính <strong>Tổng tài sản = Tiền mặt + Giá đất gốc + Giá trị nhà/KS</strong> để chọn người thắng.</li>
+                    <li>Hết <strong>60 phút</strong>: tính <strong>Tổng tài sản = Tiền mặt + Giá đất gốc + Giá trị nhà/KS</strong> để chọn người thắng.</li>
                   </ul>
                 </div>
               </div>

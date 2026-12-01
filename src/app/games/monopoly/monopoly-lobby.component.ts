@@ -59,7 +59,7 @@ import { MonopolyService } from './monopoly.service';
               Bản đồ 40 ô đường phố phố biển Quy Nhơn — vốn khởi đầu
               <span class="rounded-md border border-slate-900 bg-white px-1.5 py-0.5 font-mono font-black text-emerald-700">1tr500</span>,
               giới hạn trận
-              <span class="rounded-md border border-slate-900 bg-white px-1.5 py-0.5 font-mono font-black text-amber-700">30:00</span>.
+              <span class="rounded-md border border-slate-900 bg-white px-1.5 py-0.5 font-mono font-black text-amber-700">60:00</span>.
             </p>
           </div>
         </section>
@@ -95,7 +95,7 @@ import { MonopolyService } from './monopoly.service';
                   Qua Bắt đầu: <span class="font-mono text-emerald-700">+200k</span>
                 </div>
                 <div class="rounded-xl border-2 border-slate-900 bg-amber-100 p-2.5">
-                  Thời lượng: <span class="font-mono">30 phút</span>
+                  Thời lượng: <span class="font-mono">60 phút</span>
                 </div>
                 <div class="rounded-xl border-2 border-slate-900 bg-pink-100 p-2.5">
                   Đấu giá phá sản: <span class="font-mono">15s / 5s</span>

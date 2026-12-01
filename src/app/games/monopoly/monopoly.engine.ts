@@ -1153,7 +1153,7 @@ function finishMatchInternal(
   const winner = state.players.find((p) => p.id === winnerId);
   state.lastMessage =
     reason === 'time_up'
-      ? `Hết 30 phút! ${winner?.name ?? ''} chiến thắng với tổng tài sản cao nhất!`
+      ? `Hết 1 tiếng thi đấu! ${winner?.name ?? ''} chiến thắng với tổng tài sản cao nhất!`
       : `Ván đấu kết thúc! ${winner?.name ?? ''} là tỉ phú cuối cùng!`;
 }
 

@@ -40,7 +40,7 @@ export const GAMES_REGISTRY: readonly GameEntry[] = [
     route: '/monopoly',
     icon: '🎲',
     playersLabel: '2–4 người + Khán giả',
-    durationLabel: '30 phút',
+    durationLabel: '60 phút',
     accentBg: 'arena-banner-chess',
     badgeText: 'ONLINE • MULTIPLAYER',
     status: 'active',

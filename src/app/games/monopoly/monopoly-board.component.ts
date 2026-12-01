@@ -31,13 +31,17 @@ const BOARD_LAYOUT: PositionedTile[] = MONOPOLY_TILES.map((tile) => {
   selector: 'app-monopoly-board',
   standalone: true,
   template: `
-    <!-- Outer wrapper sizes cleanly for Isometric Diamond on Desktop & Upright Tabletop on Mobile -->
-    <div class="relative mx-auto flex items-center justify-center w-full py-2 lg:py-8">
+    <!-- True 3D Isometric Diamond Tabletop (ZingPlay style) on BOTH Mobile & PC -->
+    <div
+      class="mono-iso-stage relative mx-auto flex w-full items-center justify-center overflow-visible"
+      [class]="compactLandscape() ? 'h-[min(80dvw,340px)]' : 'h-[min(84vw,350px)] sm:h-[430px] lg:h-[490px]'"
+    >
+      <!-- 3D Tilted Diamond Board Plane -->
       <div
-        class="relative aspect-square w-full max-w-[min(96vw,540px)] lg:max-w-[560px] xl:max-w-[610px] rounded-[24px] border-[3.5px] border-slate-900 bg-[#FFFBEB] p-1.5 shadow-[0_12px_0_rgba(15,23,42,0.18),0_22px_50px_rgba(15,23,42,0.16)] transition-transform duration-300 lg:rotate-45 lg:scale-[0.78] xl:scale-[0.82]"
+        class="mono-iso-board relative aspect-square w-[min(98vw,460px)] sm:w-[540px] lg:w-[610px] rounded-[24px] border-[3.5px] border-slate-900 bg-[#FFFBEB] p-1.5"
       >
         <div
-          class="grid h-full w-full grid-cols-[repeat(11,minmax(0,1fr))] grid-rows-[repeat(11,minmax(0,1fr))] gap-[2px] rounded-2xl bg-slate-900/15 p-[2px]"
+          class="grid h-full w-full grid-cols-[repeat(11,minmax(0,1fr))] grid-rows-[repeat(11,minmax(0,1fr))] gap-[2px] rounded-2xl bg-slate-900/18 p-[2px]"
         >
           <!-- 40 Perimeter Tiles -->
           @for (item of boardLayout; track item.tile.id) {
@@ -53,19 +57,19 @@ const BOARD_LAYOUT: PositionedTile[] = MONOPOLY_TILES.map((tile) => {
               <!-- Street Color Header Band -->
               @if (item.tile.type === 'street' && item.tile.colorGroup) {
                 <div
-                  class="flex h-[24%] w-full items-center justify-center gap-[2px] border-b border-slate-900/60 px-0.5"
+                  class="flex h-[25%] w-full items-center justify-center gap-[2px] border-b border-slate-900/60 px-0.5"
                   [style.background-color]="groupColor(item.tile.colorGroup)"
                 >
                   @if (propertyOf(item.tile.id); as prop) {
                     @if (prop.houses === 5) {
                       <span
-                        class="h-[70%] w-[52%] rounded-[2px] border border-slate-900 bg-rose-500 shadow-xs"
+                        class="h-[72%] w-[52%] rounded-[2px] border border-slate-900 bg-rose-500 shadow-xs"
                         title="Khách sạn"
                       ></span>
                     } @else if (prop.houses > 0) {
                       @for (h of houseArray(prop.houses); track h) {
                         <span
-                          class="h-[65%] w-[18%] rounded-[1.5px] border border-slate-900 bg-emerald-400"
+                          class="h-[68%] w-[18%] rounded-[1.5px] border border-slate-900 bg-emerald-400"
                           title="Nhà"
                         ></span>
                       }
@@ -81,7 +85,6 @@ const BOARD_LAYOUT: PositionedTile[] = MONOPOLY_TILES.map((tile) => {
               <!-- Tile 10 Special Split: Thăm tù (outer) vs Trong tù (inner barred cell) -->
               @if (item.tile.id === 10) {
                 <div class="relative flex h-full w-full flex-col justify-between p-[2px]">
-                  <!-- Inner Barred Jail Cell (top-right quadrant of tile 10) -->
                   <div
                     class="ml-auto flex h-[62%] w-[64%] flex-col items-center justify-center rounded-[4px] border border-slate-900 bg-orange-200/95 px-0.5"
                     style="background-image: repeating-linear-gradient(90deg, transparent, transparent 4px, rgba(15,23,42,0.22) 4px, rgba(15,23,42,0.22) 5px);"
@@ -95,7 +98,7 @@ const BOARD_LAYOUT: PositionedTile[] = MONOPOLY_TILES.map((tile) => {
                           class="inline-block h-3.5 w-3.5 sm:h-4 sm:w-4"
                           [class.animate-mono-hop]="hoppingPlayerId() === p.id"
                         >
-                          <svg viewBox="0 0 24 24" class="h-full w-full drop-shadow-[0_1.5px_0_rgba(15,23,42,0.65)]">
+                          <svg viewBox="0 0 24 24" class="h-full w-full drop-shadow-[0_2px_0_rgba(15,23,42,0.75)]">
                             <circle cx="12" cy="7" r="4.5" [attr.fill]="tokenHex(p)" stroke="#0F172A" stroke-width="2" />
                             <path d="M5 20c0-4.2 3.1-7.5 7-7.5s7 3.3 7 7.5H5z" [attr.fill]="tokenHex(p)" stroke="#0F172A" stroke-width="2" />
                           </svg>
@@ -104,7 +107,6 @@ const BOARD_LAYOUT: PositionedTile[] = MONOPOLY_TILES.map((tile) => {
                     </div>
                   </div>
 
-                  <!-- Outer Visiting Walkway -->
                   <div class="flex items-center justify-between px-0.5">
                     <span class="text-[5.5px] sm:text-[6.5px] font-black leading-none text-slate-700">
                       THĂM TÙ
@@ -115,7 +117,7 @@ const BOARD_LAYOUT: PositionedTile[] = MONOPOLY_TILES.map((tile) => {
                           class="inline-block h-3.5 w-3.5 sm:h-4 sm:w-4"
                           [class.animate-mono-hop]="hoppingPlayerId() === p.id"
                         >
-                          <svg viewBox="0 0 24 24" class="h-full w-full drop-shadow-[0_1.5px_0_rgba(15,23,42,0.65)]">
+                          <svg viewBox="0 0 24 24" class="h-full w-full drop-shadow-[0_2px_0_rgba(15,23,42,0.75)]">
                             <circle cx="12" cy="7" r="4.5" [attr.fill]="tokenHex(p)" stroke="#0F172A" stroke-width="2" />
                             <path d="M5 20c0-4.2 3.1-7.5 7-7.5s7 3.3 7 7.5H5z" [attr.fill]="tokenHex(p)" stroke="#0F172A" stroke-width="2" />
                           </svg>
@@ -171,7 +173,7 @@ const BOARD_LAYOUT: PositionedTile[] = MONOPOLY_TILES.map((tile) => {
                       >
                         <svg
                           viewBox="0 0 24 24"
-                          class="h-full w-full drop-shadow-[0_2px_0_rgba(15,23,42,0.7)]"
+                          class="h-full w-full drop-shadow-[0_2px_0_rgba(15,23,42,0.75)]"
                         >
                           <circle
                             cx="12"
@@ -196,94 +198,103 @@ const BOARD_LAYOUT: PositionedTile[] = MONOPOLY_TILES.map((tile) => {
             </button>
           }
 
-          <!-- Center Court (Counter-rotated -45deg on desktop so controls stay upright!) -->
+          <!-- Center 3D Court Surface (Watermark inside the tilted plane) -->
           <div
-            class="col-start-2 col-end-11 row-start-2 row-end-11 flex items-center justify-center overflow-hidden rounded-xl bg-gradient-to-br from-[#FFFBEB] via-[#FEF3C7]/60 to-[#E0F2FE]/70 p-2"
+            class="col-start-2 col-end-11 row-start-2 row-end-11 flex items-center justify-center rounded-xl bg-gradient-to-br from-[#FFFBEB] via-[#FEF3C7]/75 to-[#D1FAE5]/75 border-2 border-slate-900/15"
           >
-            <div
-              class="flex w-full max-w-[290px] flex-col items-center justify-center gap-2 text-center lg:-rotate-45 lg:scale-[1.12]"
-            >
-              <!-- Match Clock + Phase Timer -->
-              <div class="flex items-center justify-center gap-2">
-                <span
-                  class="rounded-xl border-2 border-slate-900 bg-white px-2.5 py-0.5 font-mono text-xs sm:text-sm font-black text-slate-900 shadow-[0_2px_0_#0F172A]"
-                >
-                  Trận {{ matchClockText() }}
-                </span>
-                @if (phaseCountdownSec() !== null && state().status === 'playing') {
-                  <span
-                    class="rounded-xl border-2 border-slate-900 px-2.5 py-0.5 font-mono text-xs sm:text-sm font-black shadow-[0_2px_0_#0F172A]"
-                    [class]="
-                      (phaseCountdownSec() ?? 15) <= 5
-                        ? 'bg-rose-400 text-slate-950 animate-pulse'
-                        : 'bg-sky-200 text-slate-900'
-                    "
-                  >
-                    {{ phaseCountdownSec() }}s
-                  </span>
-                }
-              </div>
-
-              <!-- 2 Cartoon 3D Dice -->
-              <div class="flex items-center justify-center gap-3 my-0.5">
-                @for (val of displayedDice(); track $index) {
-                  <div
-                    class="flex h-11 w-11 sm:h-13 sm:w-13 items-center justify-center rounded-2xl border-[2.5px] border-slate-900 bg-white font-mono text-xl sm:text-2xl font-black text-slate-900 shadow-[0_4px_0_#0F172A]"
-                    [class.animate-mono-dice-shake]="isDiceRolling()"
-                    [class.animate-mono-dice-land]="diceJustLanded()"
-                  >
-                    {{ val }}
-                  </div>
-                }
-              </div>
-
-              <!-- Main Action Button (Roll Dice / End Turn / Status) -->
-              @if (canTapRoll()) {
-                <button
-                  type="button"
-                  (click)="rollTap.emit()"
-                  class="mono-candy-btn min-h-[48px] w-full max-w-[215px] rounded-full bg-gradient-to-b from-amber-300 to-orange-400 text-sm sm:text-base font-black text-slate-950"
-                >
-                  @if (spamTapActive()) {
-                    <span>BẤM TIẾP! ({{ spamTapCount() }})</span>
-                  } @else if (state().phase === 'utility_card_roll') {
-                    <span>GIEO TÍNH TIỀN SIÊU THỊ</span>
-                  } @else {
-                    <span>ĐỔ XÚC XẮC</span>
-                  }
-                </button>
-                @if (spamTapActive()) {
-                  <div class="w-full max-w-[180px] h-2 rounded-full border border-slate-900 bg-white overflow-hidden">
-                    <div
-                      class="h-full bg-emerald-500 transition-all duration-100"
-                      [style.width.%]="spamTapProgressPercent()"
-                    ></div>
-                  </div>
-                }
-              } @else if (canEndTurn()) {
-                <button
-                  type="button"
-                  (click)="endTurnTap.emit()"
-                  class="mono-candy-btn min-h-[46px] w-full max-w-[205px] rounded-full bg-emerald-400 text-sm sm:text-base font-black text-slate-950"
-                >
-                  KẾT THÚC LƯỢT
-                </button>
-              } @else {
-                <div
-                  class="rounded-xl border-2 border-slate-900/30 bg-white/85 px-3 py-1.5 text-xs font-extrabold text-slate-700"
-                >
-                  {{ centerStatusHint() }}
-                </div>
-              }
-
-              <!-- 1-Line Clean Event Ticker -->
-              <p
-                class="line-clamp-2 max-w-[240px] rounded-lg bg-white/80 px-2.5 py-1 text-[11px] sm:text-xs font-extrabold text-slate-800 border border-slate-900/20"
-              >
-                {{ state().lastMessage }}
-              </p>
-            </div>
+            <span class="-rotate-45 select-none text-lg sm:text-2xl font-black tracking-[0.22em] text-slate-900/10 uppercase">
+              QUY NHƠN
+            </span>
           </div>
+        </div>
+      </div>
+
+      <!-- Upright Floating Center Controls Overlay (Flat to Camera, Ultra-Crisp & Easy to Tap!) -->
+      <div
+        class="pointer-events-none absolute inset-0 z-30 flex items-center justify-center"
+      >
+        <div
+          class="pointer-events-auto flex w-[205px] sm:w-[255px] flex-col items-center justify-center gap-1.5 sm:gap-2 text-center"
+        >
+          <!-- Match Clock + Phase Timer -->
+          <div class="flex items-center justify-center gap-1.5">
+            <span
+              class="rounded-xl border-2 border-slate-900 bg-white/95 px-2.5 py-0.5 font-mono text-[11px] sm:text-xs font-black text-slate-900 shadow-[0_2px_0_#0F172A]"
+            >
+              Trận {{ matchClockText() }}
+            </span>
+            @if (phaseCountdownSec() !== null && state().status === 'playing') {
+              <span
+                class="rounded-xl border-2 border-slate-900 px-2 py-0.5 font-mono text-[11px] sm:text-xs font-black shadow-[0_2px_0_#0F172A]"
+                [class]="
+                  (phaseCountdownSec() ?? 15) <= 5
+                    ? 'bg-rose-400 text-slate-950 animate-pulse'
+                    : 'bg-sky-200 text-slate-900'
+                "
+              >
+                {{ phaseCountdownSec() }}s
+              </span>
+            }
+          </div>
+
+          <!-- 2 Cartoon 3D Dice -->
+          <div class="flex items-center justify-center gap-2.5">
+            @for (val of displayedDice(); track $index) {
+              <div
+                class="flex h-10 w-10 sm:h-12 sm:w-12 items-center justify-center rounded-2xl border-[2.5px] border-slate-900 bg-white font-mono text-lg sm:text-2xl font-black text-slate-900 shadow-[0_4px_0_#0F172A]"
+                [class.animate-mono-dice-shake]="isDiceRolling()"
+                [class.animate-mono-dice-land]="diceJustLanded()"
+              >
+                {{ isDiceRolling() ? val : val }}
+              </div>
+            }
+          </div>
+
+          <!-- Main Action Button -->
+          @if (canTapRoll()) {
+            <button
+              type="button"
+              (click)="rollTap.emit()"
+              class="mono-candy-btn min-h-[42px] sm:min-h-[48px] w-full max-w-[185px] sm:max-w-[210px] rounded-full bg-gradient-to-b from-amber-300 to-orange-400 text-xs sm:text-base font-black text-slate-950"
+            >
+              @if (spamTapActive()) {
+                <span>BẤM TIẾP! ({{ spamTapCount() }})</span>
+              } @else if (state().phase === 'utility_card_roll') {
+                <span>GIEO TÍNH TIỀN</span>
+              } @else {
+                <span>ĐỔ XÚC XẮC</span>
+              }
+            </button>
+            @if (spamTapActive()) {
+              <div class="w-full max-w-[160px] h-2 rounded-full border border-slate-900 bg-white overflow-hidden">
+                <div
+                  class="h-full bg-emerald-500 transition-all duration-100"
+                  [style.width.%]="spamTapProgressPercent()"
+                ></div>
+              </div>
+            }
+          } @else if (canEndTurn()) {
+            <button
+              type="button"
+              (click)="endTurnTap.emit()"
+              class="mono-candy-btn min-h-[42px] sm:min-h-[46px] w-full max-w-[185px] rounded-full bg-emerald-400 text-xs sm:text-sm font-black text-slate-950"
+            >
+              KẾT THÚC LƯỢT
+            </button>
+          } @else {
+            <div
+              class="rounded-xl border-2 border-slate-900/40 bg-white/92 px-2.5 py-1 text-[11px] sm:text-xs font-extrabold text-slate-800 shadow-xs"
+            >
+              {{ centerStatusHint() }}
+            </div>
+          }
+
+          <!-- 1-Line Clean Event Ticker -->
+          <p
+            class="line-clamp-2 max-w-[200px] sm:max-w-[245px] rounded-lg bg-white/92 px-2 py-0.5 text-[10px] sm:text-xs font-extrabold text-slate-800 border border-slate-900/25 shadow-xs"
+          >
+            {{ state().lastMessage }}
+          </p>
         </div>
       </div>
     </div>
@@ -301,9 +312,10 @@ export class MonopolyBoardComponent {
   readonly spamTapActive = input<boolean>(false);
   readonly spamTapCount = input<number>(0);
   readonly spamTapProgressPercent = input<number>(100);
-  readonly matchClockText = input<string>('30:00');
+  readonly matchClockText = input<string>('60:00');
   readonly phaseCountdownSec = input<number | null>(null);
   readonly centerStatusHint = input<string>('');
+  readonly compactLandscape = input<boolean>(false);
 
   readonly rollTap = output<void>();
   readonly endTurnTap = output<void>();

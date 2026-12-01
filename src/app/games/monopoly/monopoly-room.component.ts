@@ -71,13 +71,16 @@ const QUICK_REACTIONS = [
   standalone: true,
   imports: [RouterLink, MonopolyBoardComponent, MonopolyGuideModalComponent],
   template: `
-    <div class="mono-theme relative overflow-x-hidden pb-6">
+    <div
+      class="mono-theme relative overflow-x-hidden pb-6"
+      [class.mono-landscape-shell]="landscapeMode()"
+    >
       <!-- Top Cartoon HUD Bar -->
-      <header class="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 px-2.5 py-2 sm:px-4">
+      <header class="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-1.5 sm:gap-2 px-2.5 py-2 sm:px-4">
         <div class="flex items-center gap-1.5 sm:gap-2">
           <a
             routerLink="/"
-            (click)="sound.playClick()"
+            (click)="exitToPlayBox()"
             class="mono-candy-btn mono-candy-btn-sm bg-white text-slate-900 text-xs"
           >
             ← Thoát về PlayBox
@@ -96,6 +99,15 @@ const QUICK_REACTIONS = [
         </div>
 
         <div class="flex flex-wrap items-center gap-1.5 sm:gap-2">
+          <!-- Mobile Landscape Toggle Button -->
+          <button
+            type="button"
+            (click)="toggleLandscapeMode()"
+            class="mono-candy-btn mono-candy-btn-sm lg:hidden bg-emerald-300 text-slate-900 text-xs"
+          >
+            {{ landscapeMode() ? 'Xoay dọc' : 'Xoay ngang' }}
+          </button>
+
           <button
             type="button"
             (click)="showGuide.set(true)"
@@ -395,7 +407,7 @@ const QUICK_REACTIONS = [
               </div>
             }
 
-            <!-- Center Isometric Diamond Board -->
+            <!-- Center 3D Isometric Diamond Board -->
             <app-monopoly-board
               [state]="r.game_state"
               [displayPositions]="displayPositions()"
@@ -411,6 +423,7 @@ const QUICK_REACTIONS = [
               [matchClockText]="matchClockText()"
               [phaseCountdownSec]="phaseCountdownSec()"
               [centerStatusHint]="centerStatusHint()"
+              [compactLandscape]="landscapeMode()"
               (rollTap)="onRollTap()"
               (endTurnTap)="onEndTurn()"
               (tileSelected)="onTileClick($event)"
@@ -515,40 +528,131 @@ const QUICK_REACTIONS = [
           </div>
         }
 
-        <!-- MODAL 2: 3D FLIPPING CHANCE / COMMUNITY CHEST CARD -->
-        @if (r.game_state.phase === 'card_reveal' && r.game_state.activeCard; as card) {
-          <div class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-3 backdrop-blur-xs">
+        <!-- POPOVER: TILE INFO (Tap anywhere to dismiss) -->
+        @if (inspectedTile(); as infoTile) {
+          <div
+            class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/35 p-4"
+            (click)="inspectedTileId.set(null)"
+          >
             <div
-              class="mono-card animate-mono-card-spin w-[90vw] max-w-sm overflow-hidden bg-white text-center"
+              class="mono-card animate-pop-in w-[86vw] max-w-xs overflow-hidden bg-white"
+              (click)="inspectedTileId.set(null)"
             >
               <div
-                class="border-b-2 border-slate-900 px-4 py-3 font-black uppercase tracking-wider text-slate-950"
-                [class]="card.deck === 'chance' ? 'bg-orange-400' : 'bg-sky-400'"
+                class="border-b-2 border-slate-900 px-3.5 py-2.5 text-center"
+                [style.background-color]="tileHeaderColor(infoTile.id)"
               >
-                {{ card.deck === 'chance' ? 'Thẻ Cơ Hội' : 'Thẻ Khí Vận' }}
+                <div class="rounded-lg bg-white/90 px-2 py-1 text-sm sm:text-base font-black text-slate-900">
+                  {{ infoTile.name }}
+                </div>
               </div>
-              <div class="p-6">
-                @if (cardFaceRevealed()) {
-                  <p class="text-base sm:text-lg font-black text-slate-900 mb-5 leading-snug">
-                    {{ card.text }}
-                  </p>
-                  @if (card.drawnByPlayerId === myId()) {
+
+              <div class="p-3.5 text-xs sm:text-sm font-bold text-slate-800 space-y-1.5">
+                @if (infoTile.price) {
+                  <div class="flex justify-between">
+                    <span class="text-slate-500">Chủ sở hữu:</span>
+                    <span class="font-black text-slate-900">{{ tileOwnerLabel(infoTile.id) }}</span>
+                  </div>
+                  <div class="flex justify-between">
+                    <span class="text-slate-500">Trạng thái:</span>
+                    <span class="font-black text-sky-700">{{ propertyStatusText(infoTile.id) }}</span>
+                  </div>
+                  <div class="flex justify-between">
+                    <span class="text-slate-500">Giá mua:</span>
+                    <span class="font-mono font-black text-emerald-700">{{ money(infoTile.price) }}</span>
+                  </div>
+                  @if (infoTile.type === 'street' && infoTile.rents) {
+                    <div class="flex justify-between">
+                      <span class="text-slate-500">Thuê trống / KS:</span>
+                      <span class="font-mono">{{ money(infoTile.rents[0]) }} / {{ money(infoTile.rents[5]) }}</span>
+                    </div>
+                    <div class="flex justify-between">
+                      <span class="text-slate-500">Giá xây nhà:</span>
+                      <span class="font-mono">{{ money(infoTile.buildCost ?? 0) }}</span>
+                    </div>
+                  }
+                } @else if (infoTile.taxAmount) {
+                  <p class="text-center text-rose-700 font-black">Đóng thuế: -{{ money(infoTile.taxAmount) }}</p>
+                } @else if (infoTile.type === 'go') {
+                  <p class="text-center text-emerald-700 font-black">Đi qua hoặc dừng lại nhận +200k</p>
+                } @else if (infoTile.type === 'parking') {
+                  <p class="text-center text-slate-700">Dừng tại đây bị mất 1 lượt kế tiếp.</p>
+                } @else if (infoTile.type === 'jail') {
+                  <p class="text-center text-slate-700">Vùng ngoài: Thăm tù • Ô song sắt: Trong tù.</p>
+                } @else if (infoTile.type === 'goto_jail') {
+                  <p class="text-center text-rose-700 font-black">Vào thẳng Trong tù (ô 10), không nhận 200k.</p>
+                } @else {
+                  <p class="text-center text-slate-700">Rút 1 thẻ {{ infoTile.type === 'chance' ? 'Cơ Hội' : 'Khí Vận' }} tuần tự.</p>
+                }
+
+                @if (isOwnedByMe(infoTile.id)) {
+                  <div class="pt-2" (click)="$event.stopPropagation()">
                     <button
                       type="button"
-                      (click)="confirmCard()"
-                      [disabled]="busyAction()"
-                      class="mono-candy-btn w-full bg-amber-400 text-slate-950"
+                      (click)="inspectedTileId.set(null); openPropertyManager()"
+                      class="mono-candy-btn mono-candy-btn-sm w-full bg-violet-300 text-xs text-slate-950"
                     >
-                      Xác nhận
+                      Xây nhà / Thế chấp ô này
                     </button>
-                  } @else {
-                    <p class="text-xs font-bold text-slate-500">Đang áp dụng hiệu ứng thẻ...</p>
-                  }
-                } @else {
-                  <div class="py-8 font-black text-lg text-slate-500">
-                    Đang lật thẻ...
                   </div>
                 }
+
+                <p class="pt-1 text-center text-[10px] font-bold text-slate-400">
+                  Chạm bất kỳ đâu để đóng
+                </p>
+              </div>
+            </div>
+          </div>
+        }
+
+        <!-- MODAL 2: SMOOTH 2-SIDED 3D FLIP CHANCE / COMMUNITY CHEST CARD -->
+        @if (showCardModal() && r.game_state.activeCard; as card) {
+          <div class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-3 backdrop-blur-xs">
+            <div class="mono-flip-scene w-[90vw] max-w-sm">
+              <div class="mono-flip-card min-h-[220px]" [class.is-flipped]="cardFaceRevealed()">
+                <!-- Front Face (Card Back before flip) -->
+                <div
+                  class="mono-flip-face mono-card absolute inset-0 flex flex-col items-center justify-center p-6 text-center"
+                  [class]="card.deck === 'chance' ? 'bg-orange-400' : 'bg-sky-400'"
+                >
+                  <div class="rounded-2xl border-[3px] border-slate-900 bg-white/90 px-5 py-4 shadow-md">
+                    <div class="text-xs font-black uppercase tracking-widest text-slate-600 mb-1">
+                      Cờ Tỉ Phú Quy Nhơn
+                    </div>
+                    <div class="text-2xl font-black uppercase text-slate-950">
+                      {{ card.deck === 'chance' ? 'Cơ Hội' : 'Khí Vận' }}
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Back Face (Revealed Content after smooth 180deg flip) -->
+                <div
+                  class="mono-flip-face mono-flip-back mono-card overflow-hidden bg-white text-center"
+                >
+                  <div
+                    class="border-b-2 border-slate-900 px-4 py-3 font-black uppercase tracking-wider text-slate-950"
+                    [class]="card.deck === 'chance' ? 'bg-orange-400' : 'bg-sky-400'"
+                  >
+                    {{ card.deck === 'chance' ? 'Thẻ Cơ Hội' : 'Thẻ Khí Vận' }}
+                  </div>
+                  <div class="p-6">
+                    <p class="text-base sm:text-lg font-black text-slate-900 mb-5 leading-snug">
+                      {{ card.text }}
+                    </p>
+                    @if (card.drawnByPlayerId === myId()) {
+                      <button
+                        type="button"
+                        (click)="confirmCard()"
+                        [disabled]="busyAction()"
+                        class="mono-candy-btn w-full bg-amber-400 text-slate-950"
+                      >
+                        Xác nhận
+                      </button>
+                    } @else {
+                      <p class="text-xs font-bold text-slate-500">Đang áp dụng hiệu ứng thẻ...</p>
+                    }
+                  </div>
+                </div>
               </div>
             </div>
           </div>
@@ -787,7 +891,7 @@ const QUICK_REACTIONS = [
             <div class="mono-card animate-pop-in w-[94vw] max-w-md overflow-hidden bg-white text-center">
               <div class="border-b-2 border-slate-900 bg-amber-300 px-5 py-4">
                 <span class="inline-block rounded-lg border-2 border-slate-900 bg-white px-2.5 py-0.5 text-[10px] font-black uppercase text-slate-900 mb-1">
-                  {{ r.game_state.finishReason === 'time_up' ? 'Hết 30 phút thi đấu' : 'Chiến thắng tuyệt đối' }}
+                  {{ r.game_state.finishReason === 'time_up' ? 'Hết 60 phút thi đấu' : 'Chiến thắng tuyệt đối' }}
                 </span>
                 <h2 class="text-2xl font-black text-slate-950">
                   Tỉ Phú Quy Nhơn: {{ playerNameById(r.game_state.winnerId) }}
@@ -864,18 +968,22 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
   readonly presences = signal<MonopolyPresence[]>([]);
   readonly busyAction = signal<boolean>(false);
 
-  // Modals
+  // Modals & UI modes
   readonly showGuide = signal<boolean>(false);
   readonly showPropertyModal = signal<boolean>(false);
   readonly showVictoryModal = signal<boolean>(false);
   readonly showConfetti = signal<boolean>(false);
   readonly cardFaceRevealed = signal<boolean>(false);
+  readonly inspectedTileId = signal<number | null>(null);
+  readonly landscapeMode = signal<boolean>(false);
 
   // Animations & Timers
   readonly displayPositions = signal<Record<string, number>>({});
+  readonly isMovingAnim = signal<boolean>(false);
   readonly hoppingPlayerId = signal<string | null>(null);
   readonly displayedDice = signal<[number, number]>([1, 1]);
   readonly isDiceRolling = signal<boolean>(false);
+  readonly isRollLocked = signal<boolean>(false);
   readonly diceJustLanded = signal<boolean>(false);
   readonly moneyPopups = signal<FloatingMoneyPopup[]>([]);
   readonly floatingReactions = signal<FloatingReaction[]>([]);
@@ -889,6 +997,7 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
   private spamInactivityTimer: ReturnType<typeof setTimeout> | null = null;
   private spamMaxTimer: ReturnType<typeof setTimeout> | null = null;
   private spamProgressInterval: ReturnType<typeof setInterval> | null = null;
+  private diceTumbleInterval: ReturnType<typeof setInterval> | null = null;
   private spamStartedAt = 0;
 
   // Clocks
@@ -964,7 +1073,14 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
 
   readonly canTapRollNow = computed(() => {
     const st = this.room()?.game_state;
-    if (!st || st.status !== 'playing' || !this.isMyTurn() || this.isDiceRolling() || this.busyAction()) {
+    if (
+      !st ||
+      st.status !== 'playing' ||
+      !this.isMyTurn() ||
+      this.isRollLocked() ||
+      this.isMovingAnim() ||
+      this.busyAction()
+    ) {
       return false;
     }
     if (st.phase === 'utility_card_roll') return true;
@@ -974,7 +1090,12 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
   readonly canEndTurnNow = computed(() => {
     const st = this.room()?.game_state;
     return Boolean(
-      st && st.status === 'playing' && st.phase === 'turn_end' && this.isMyTurn() && !this.busyAction()
+      st &&
+        st.status === 'playing' &&
+        st.phase === 'turn_end' &&
+        this.isMyTurn() &&
+        !this.isMovingAnim() &&
+        !this.busyAction()
     );
   });
 
@@ -986,8 +1107,20 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
         st.phase === 'buy_decision' &&
         st.pendingBuyTileId !== null &&
         this.isMyTurn() &&
-        !this.hoppingPlayerId()
+        !this.isMovingAnim()
     );
+  });
+
+  readonly showCardModal = computed(() => {
+    const st = this.room()?.game_state;
+    return Boolean(
+      st && st.status === 'playing' && st.phase === 'card_reveal' && st.activeCard && !this.isMovingAnim()
+    );
+  });
+
+  readonly inspectedTile = computed(() => {
+    const id = this.inspectedTileId();
+    return id !== null ? getTileById(id) : null;
   });
 
   readonly pendingBuyTile = computed(() => {
@@ -1004,7 +1137,7 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
 
   readonly matchClockText = computed(() => {
     const endsAt = this.room()?.game_state.matchEndsAt;
-    if (!endsAt) return '30:00';
+    if (!endsAt) return '60:00';
     const remMs = Math.max(0, endsAt - this.nowTick());
     const totalSec = Math.ceil(remMs / 1000);
     const m = Math.floor(totalSec / 60);
@@ -1170,12 +1303,13 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
       }
     }
 
-    // Trigger 1-second 3D card spin when a new card is drawn
+    // Trigger smooth 2-sided 3D card flip when a new card is drawn
     if (st.phase === 'card_reveal' && st.activeCard && st.activeCard.drawnAt !== this.lastCardDrawnAt) {
       this.lastCardDrawnAt = st.activeCard.drawnAt;
       this.cardFaceRevealed.set(false);
       this.sound.playClick();
-      setTimeout(() => this.cardFaceRevealed.set(true), 1000);
+      const flipDelay = this.isMovingAnim() ? (st.lastMoveAnim?.path.length ?? 0) * 255 + 220 : 180;
+      setTimeout(() => this.cardFaceRevealed.set(true), flipDelay);
     }
 
     // Trigger confetti on Monopoly or Victory
@@ -1198,7 +1332,7 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
   }
 
   private runPawnHopAnimation(playerId: string, path: number[], st: MonopolyGameState): void {
-    // Keep other players synced immediately
+    this.isMovingAnim.set(true);
     const map: Record<string, number> = { ...this.displayPositions() };
     for (const p of st.players) {
       if (p.id !== playerId) map[p.id] = p.position;
@@ -1209,6 +1343,7 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
     const nextStep = () => {
       if (step >= path.length) {
         this.hoppingPlayerId.set(null);
+        this.isMovingAnim.set(false);
         this.syncAllPositionsImmediate(this.room()?.game_state ?? st);
         return;
       }
@@ -1224,21 +1359,33 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
     nextStep();
   }
 
-  // 5-Second Spam-Tap & 0.5s Lock -> 1.5s 3D Dice Roll
+  // Exact Spam-Tap (up to 5s, 0.5s pause locks final random pair -> 1.5s chaotic roll -> reveal!)
   onRollTap(): void {
     if (!this.canTapRollNow()) return;
 
     this.sound.playClick();
-    const d1 = Math.floor(Math.random() * 6) + 1;
-    const d2 = Math.floor(Math.random() * 6) + 1;
-    this.spamDiceCandidate = [d1, d2];
-    this.displayedDice.set([d1, d2]);
+    // Each tap silently picks a fresh random (d1, d2) — NOT revealed until after 1.5s roll!
+    this.spamDiceCandidate = [
+      Math.floor(Math.random() * 6) + 1,
+      Math.floor(Math.random() * 6) + 1,
+    ];
     this.spamTapCount.update((c) => c + 1);
 
     if (!this.spamTapActive()) {
       this.spamTapActive.set(true);
+      this.isDiceRolling.set(true);
+      this.diceJustLanded.set(false);
       this.spamStartedAt = Date.now();
       this.spamTapProgress.set(100);
+
+      // Start tumbling visual dice immediately while tapping
+      if (this.diceTumbleInterval) clearInterval(this.diceTumbleInterval);
+      this.diceTumbleInterval = setInterval(() => {
+        this.displayedDice.set([
+          Math.floor(Math.random() * 6) + 1,
+          Math.floor(Math.random() * 6) + 1,
+        ]);
+      }, 95);
 
       this.spamProgressInterval = setInterval(() => {
         const elapsed = Date.now() - this.spamStartedAt;
@@ -1269,28 +1416,41 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
       clearInterval(this.spamProgressInterval);
       this.spamProgressInterval = null;
     }
+    if (this.diceTumbleInterval) {
+      clearInterval(this.diceTumbleInterval);
+      this.diceTumbleInterval = null;
+    }
   }
 
   private lockAndRollDice(): void {
-    this.clearSpamTimers();
+    if (this.spamInactivityTimer) {
+      clearTimeout(this.spamInactivityTimer);
+      this.spamInactivityTimer = null;
+    }
+    if (this.spamMaxTimer) {
+      clearTimeout(this.spamMaxTimer);
+      this.spamMaxTimer = null;
+    }
+    if (this.spamProgressInterval) {
+      clearInterval(this.spamProgressInterval);
+      this.spamProgressInterval = null;
+    }
+
     this.spamTapActive.set(false);
     this.spamTapCount.set(0);
+    this.isRollLocked.set(true);
     this.isDiceRolling.set(true);
-    this.diceJustLanded.set(false);
 
     const [finalD1, finalD2] = this.spamDiceCandidate;
 
-    // 1.5s dice shake animation with visual tumbling numbers
-    const tumble = setInterval(() => {
-      this.displayedDice.set([
-        Math.floor(Math.random() * 6) + 1,
-        Math.floor(Math.random() * 6) + 1,
-      ]);
-    }, 110);
-
+    // Continue chaotic 3D tumble for 1.5s, THEN reveal finalD1 & finalD2
     setTimeout(async () => {
-      clearInterval(tumble);
+      if (this.diceTumbleInterval) {
+        clearInterval(this.diceTumbleInterval);
+        this.diceTumbleInterval = null;
+      }
       this.isDiceRolling.set(false);
+      this.isRollLocked.set(false);
       this.displayedDice.set([finalD1, finalD2]);
       this.diceJustLanded.set(true);
       setTimeout(() => this.diceJustLanded.set(false), 320);
@@ -1302,29 +1462,57 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
     }, 1500);
   }
 
-  // Clock & Timeout Ticker
+  // Clock & Resilient Fallback Timeout Ticker (Never freezes when active player disconnects!)
   private onTick(): void {
     const now = Date.now();
     this.nowTick.set(now);
 
     const r = this.room();
-    if (!r || r.status !== 'playing' || this.busyAction() || this.isDiceRolling() || this.spamTapActive()) {
+    const me = this.myPlayer();
+    if (
+      !r ||
+      r.status !== 'playing' ||
+      !me ||
+      me.bankrupt ||
+      this.busyAction() ||
+      this.isDiceRolling() ||
+      this.isRollLocked() ||
+      this.spamTapActive() ||
+      this.isMovingAnim()
+    ) {
       return;
     }
 
     const st = r.game_state;
-    const isAuthority = this.isMyTurn() || (st.phase === 'auction' && this.isHost());
-    if (!isAuthority && st.phase !== 'debt_resolution') return;
-    if (st.phase === 'debt_resolution' && st.debt?.debtorId !== this.myId()) return;
 
-    // Check 30:00 match limit
-    if (st.matchEndsAt && now >= st.matchEndsAt && this.isHost()) {
-      this.commitGameState(finishMatchByTimeUp(st));
-      return;
+    // 1. Check 60:00 match limit (host immediately, any alive player after 1.5s fallback)
+    if (st.matchEndsAt) {
+      if (
+        (this.isHost() && now >= st.matchEndsAt) ||
+        now >= st.matchEndsAt + 1500
+      ) {
+        if (this.timeoutHandledVersion !== st.version) {
+          this.timeoutHandledVersion = st.version;
+          this.commitGameState(finishMatchByTimeUp(st));
+        }
+        return;
+      }
     }
 
-    // Check phase / debt / auction deadline
-    if (st.phaseDeadlineAt && now >= st.phaseDeadlineAt && this.timeoutHandledVersion !== st.version) {
+    // 2. Check phase / debt / auction deadline
+    if (!st.phaseDeadlineAt || this.timeoutHandledVersion === st.version) return;
+
+    const isPrimaryAuthority =
+      (st.phase === 'auction' && this.isHost()) ||
+      (st.phase === 'debt_resolution' && st.debt?.debtorId === this.myId()) ||
+      (st.phase !== 'auction' && st.phase !== 'debt_resolution' && this.isMyTurn());
+
+    // Primary triggers right at deadline; ANY other alive player triggers after 1.5s grace if primary disconnected!
+    const shouldTrigger =
+      (isPrimaryAuthority && now >= st.phaseDeadlineAt) ||
+      (!isPrimaryAuthority && now >= st.phaseDeadlineAt + 1500);
+
+    if (shouldTrigger) {
       this.timeoutHandledVersion = st.version;
       const nextState = handlePhaseTimeout(st, now);
       this.commitGameState(nextState);
@@ -1479,16 +1667,54 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
   }
 
   onTileClick(tileId: number): void {
-    const st = this.room()?.game_state;
-    if (!st) return;
-    const prop = st.properties[tileId];
-    if (prop && prop.ownerId === this.myId()) {
-      this.sound.playClick();
-      this.showPropertyModal.set(true);
-    } else {
-      const tile = getTileById(tileId);
-      const owner = prop ? this.playerNameById(prop.ownerId) : 'Vô chủ';
-      this.toast.show(`${tile.name} — ${owner}`, 'info', 2000);
+    this.sound.playClick();
+    this.inspectedTileId.set(tileId);
+  }
+
+  tileOwnerLabel(tileId: number): string {
+    const prop = this.room()?.game_state.properties[tileId];
+    return prop ? this.playerNameById(prop.ownerId) : 'Vô chủ';
+  }
+
+  isOwnedByMe(tileId: number): boolean {
+    const prop = this.room()?.game_state.properties[tileId];
+    return Boolean(prop && prop.ownerId === this.myId());
+  }
+
+  async toggleLandscapeMode(): Promise<void> {
+    this.sound.playClick();
+    const next = !this.landscapeMode();
+    this.landscapeMode.set(next);
+
+    try {
+      if (next) {
+        if (document.documentElement.requestFullscreen && !document.fullscreenElement) {
+          await document.documentElement.requestFullscreen();
+        }
+        const ori = screen.orientation as ScreenOrientation & { lock?: (mode: string) => Promise<void> };
+        if (ori?.lock) {
+          await ori.lock('landscape');
+        }
+      } else {
+        if (document.fullscreenElement && document.exitFullscreen) {
+          await document.exitFullscreen();
+        }
+        if (screen.orientation?.unlock) {
+          screen.orientation.unlock();
+        }
+      }
+    } catch {
+      // Fallback CSS .mono-landscape-shell handles iOS Safari cleanly!
+    }
+  }
+
+  exitToPlayBox(): void {
+    this.sound.playClick();
+    if (this.landscapeMode()) {
+      this.landscapeMode.set(false);
+    }
+    if (document.fullscreenElement && document.exitFullscreen) {
+      document.exitFullscreen().catch(() => {});
     }
   }
 

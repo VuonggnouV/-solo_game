@@ -216,7 +216,7 @@ export interface MonopolyPresence {
 export const STARTING_CASH = 1500;
 export const PASS_GO_BONUS = 200;
 export const JAIL_FINE = 50;
-export const MATCH_DURATION_MS = 30 * 60 * 1000; // 30 minutes
+export const MATCH_DURATION_MS = 60 * 60 * 1000; // 60 minutes (1 hour)
 export const PHASE_TIMEOUT_MS = 15_000; // 15 seconds
 export const DEBT_TIMEOUT_MS = 5_000; // 5 seconds
 export const AUCTION_START_MS = 15_000; // 15 seconds

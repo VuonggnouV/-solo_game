@@ -458,20 +458,68 @@
   animation: monoMoneyFloat 1.8s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
-@keyframes monoCardSpin3D {
-  0% {
-    transform: perspective(900px) rotateY(0deg) scale(0.92);
-  }
-  50% {
-    transform: perspective(900px) rotateY(180deg) scale(1.06);
-  }
-  100% {
-    transform: perspective(900px) rotateY(360deg) scale(1);
+/* True 2-Sided Smooth 3D Card Flip */
+.mono-flip-scene {
+  perspective: 1100px;
+}
+
+.mono-flip-card {
+  position: relative;
+  width: 100%;
+  transform-style: preserve-3d;
+  transition: transform 0.85s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+}
+
+.mono-flip-card.is-flipped {
+  transform: rotateY(180deg);
+}
+
+.mono-flip-face {
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.mono-flip-back {
+  transform: rotateY(180deg);
+}
+
+/* True 3D Isometric Diamond Tabletop Perspective (ZingPlay Style) */
+.mono-iso-stage {
+  perspective: 1100px;
+  perspective-origin: 50% 42%;
+}
+
+.mono-iso-board {
+  transform: rotateX(42deg) rotateZ(45deg) scale(0.76);
+  transform-style: preserve-3d;
+  box-shadow:
+    10px 10px 0 #1E293B,
+    14px 14px 0 #0F172A,
+    22px 26px 42px rgba(15, 23, 42, 0.34);
+}
+
+@media (max-width: 639px) {
+  .mono-iso-board {
+    transform: rotateX(38deg) rotateZ(45deg) scale(0.73);
+    box-shadow:
+      7px 7px 0 #1E293B,
+      10px 10px 0 #0F172A,
+      14px 18px 28px rgba(15, 23, 42, 0.32);
   }
 }
 
-.animate-mono-card-spin {
-  animation: monoCardSpin3D 1s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+/* Mobile Forced Landscape Overlay Mode */
+.mono-landscape-shell {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  width: 100dvh;
+  height: 100dvw;
+  transform: translate(-50%, -50%) rotate(90deg);
+  overflow-y: auto;
+  overflow-x: hidden;
+  z-index: 45;
 }
 
 @keyframes monoTurnPulse {
