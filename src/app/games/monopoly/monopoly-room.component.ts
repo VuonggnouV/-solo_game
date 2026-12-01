@@ -74,12 +74,12 @@ const QUICK_REACTIONS = [
   template: `
     <div class="mono-theme relative overflow-x-hidden pb-6">
       <!-- Top Cartoon HUD Bar -->
-      <header class="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-1.5 sm:gap-2 px-2.5 py-2 sm:px-4">
-        <div class="flex items-center gap-1.5 sm:gap-2">
+      <header class="mx-auto flex max-w-7xl flex-col gap-1.5 px-2.5 py-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-2 sm:px-4">
+        <div class="grid w-full grid-cols-2 items-center gap-1.5 sm:flex sm:w-auto sm:gap-2">
           <a
             routerLink="/"
             (click)="sound.playClick()"
-            class="mono-candy-btn mono-candy-btn-sm bg-white text-slate-900 text-xs"
+            class="mono-candy-btn mono-candy-btn-sm w-full bg-white text-slate-900 text-xs whitespace-nowrap sm:w-auto"
           >
             ← Thoát về PlayBox
           </a>
@@ -88,7 +88,7 @@ const QUICK_REACTIONS = [
             <button
               type="button"
               (click)="copyInviteLink()"
-              class="mono-candy-btn mono-candy-btn-sm bg-sky-300 text-slate-900 text-xs"
+              class="mono-candy-btn mono-candy-btn-sm w-full bg-sky-300 text-slate-900 text-xs whitespace-nowrap sm:w-auto"
             >
               <span class="font-mono font-black">{{ r.room_code }}</span>
               <span>• Copy Link</span>
@@ -96,11 +96,11 @@ const QUICK_REACTIONS = [
           }
         </div>
 
-        <div class="flex flex-wrap items-center gap-1.5 sm:gap-2">
+        <div class="flex w-full items-center gap-1.5 sm:w-auto sm:gap-2">
           <button
             type="button"
             (click)="showGuide.set(true)"
-            class="mono-candy-btn mono-candy-btn-sm bg-amber-300 text-slate-900 text-xs"
+            class="mono-candy-btn mono-candy-btn-sm flex-1 bg-amber-300 text-slate-900 text-xs whitespace-nowrap sm:flex-none"
           >
             Luật & Bảng giá
           </button>
@@ -108,13 +108,13 @@ const QUICK_REACTIONS = [
           <button
             type="button"
             (click)="sound.toggle()"
-            class="mono-candy-btn mono-candy-btn-sm bg-white text-slate-900 text-xs"
+            class="mono-candy-btn mono-candy-btn-sm flex-1 bg-white text-slate-900 text-xs whitespace-nowrap sm:flex-none"
           >
             Âm thanh: {{ sound.enabled() ? 'Bật' : 'Tắt' }}
           </button>
 
           <span
-            class="inline-flex min-h-[36px] items-center rounded-xl border-2 border-slate-900 bg-white px-2.5 text-xs font-black text-slate-900 shadow-[0_3px_0_#0F172A]"
+            class="inline-flex min-h-[36px] shrink-0 items-center justify-center rounded-xl border-2 border-slate-900 bg-white px-2.5 text-xs font-black text-slate-900 shadow-[0_3px_0_#0F172A] whitespace-nowrap"
           >
             Xem: {{ spectatorCount() }}
           </span>
@@ -274,11 +274,11 @@ const QUICK_REACTIONS = [
               </div>
             }
 
-            <!-- 4 Player Cards Grid -->
-            <div class="grid grid-cols-2 gap-2 mb-2 lg:grid-cols-4 lg:gap-3 lg:mb-0">
+            <!-- 4 Player Cards (Centered for 2-3 players, full 4-col for 4 players) -->
+            <div class="flex flex-wrap justify-center gap-2 mb-2 lg:gap-3 lg:mb-2">
               @for (p of r.game_state.players; track p.id; let idx = $index) {
                 <div
-                  class="mono-card relative p-2.5 sm:p-3 transition-all"
+                  class="mono-card relative w-[calc(50%-0.25rem)] p-2.5 sm:p-3 transition-all lg:w-[calc(25%-0.5625rem)]"
                   [class.animate-mono-turn]="isPlayerTurn(p.id) && r.status === 'playing'"
                   [class.opacity-55]="p.bankrupt"
                   [style.border-color]="isPlayerTurn(p.id) ? '#F59E0B' : '#0F172A'"
@@ -424,13 +424,13 @@ const QUICK_REACTIONS = [
 
             <!-- Bottom Controls Bar: Property Manager + Quick Chat + Custom Chat Input -->
             <div class="mx-auto mt-2 flex max-w-3xl flex-col gap-2">
-              <div class="flex flex-wrap items-center justify-between gap-2">
-                <div class="flex items-center gap-2">
+              <div class="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+                <div class="flex w-full items-center gap-2 sm:w-auto">
                   @if (myPlayer() && !myPlayer()!.bankrupt) {
                     <button
                       type="button"
                       (click)="openPropertyManager()"
-                      class="mono-candy-btn mono-candy-btn-sm bg-violet-300 text-xs sm:text-sm text-slate-950"
+                      class="mono-candy-btn mono-candy-btn-sm flex-1 bg-violet-300 text-xs sm:flex-none sm:text-sm text-slate-950"
                     >
                       Quản lý tài sản ({{ myOwnedTileIds().length }} ô)
                     </button>
@@ -439,7 +439,7 @@ const QUICK_REACTIONS = [
                     <button
                       type="button"
                       (click)="showVictoryModal.set(true)"
-                      class="mono-candy-btn mono-candy-btn-sm bg-amber-400 text-xs sm:text-sm text-slate-950"
+                      class="mono-candy-btn mono-candy-btn-sm flex-1 bg-amber-400 text-xs sm:flex-none sm:text-sm text-slate-950"
                     >
                       Xem bảng xếp hạng
                     </button>
@@ -447,13 +447,13 @@ const QUICK_REACTIONS = [
                 </div>
 
                 <!-- Quick Text Reactions -->
-                <div class="flex flex-wrap items-center gap-1.5">
+                <div class="flex w-full flex-wrap justify-center gap-1.5 sm:w-auto sm:justify-end">
                   @for (txt of quickReactions; track txt) {
                     <button
                       type="button"
                       (click)="sendReaction(txt)"
                       [disabled]="reactionCooldown()"
-                      class="mono-candy-btn mono-candy-btn-sm bg-white text-[11px] sm:text-xs text-slate-800 px-2.5"
+                      class="mono-candy-btn mono-candy-btn-sm flex-1 basis-[30%] bg-white px-2.5 text-[11px] text-slate-800 whitespace-nowrap sm:flex-none sm:basis-auto sm:text-xs"
                     >
                       {{ txt }}
                     </button>
