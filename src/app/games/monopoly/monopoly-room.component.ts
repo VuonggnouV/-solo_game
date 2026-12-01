@@ -568,7 +568,7 @@ const QUICK_REACTIONS = [
                 >
                   <div class="rounded-2xl border-[3px] border-slate-900 bg-white/90 px-5 py-4 shadow-md">
                     <div class="text-xs font-black uppercase tracking-widest text-slate-600 mb-1">
-                      Cờ Tỉ Phú Quy Nhơn
+                      {{ playerNameById(card.drawnByPlayerId) }} vừa rút
                     </div>
                     <div class="text-2xl font-black uppercase text-slate-950">
                       {{ card.deck === 'chance' ? 'Cơ Hội' : 'Khí Vận' }}
@@ -581,14 +581,14 @@ const QUICK_REACTIONS = [
                   class="mono-flip-face mono-flip-back mono-card overflow-hidden bg-white text-center"
                 >
                   <div
-                    class="flex items-center justify-between border-b-2 border-slate-900 px-4 py-3 font-black uppercase tracking-wider text-slate-950"
+                    class="flex items-center justify-between border-b-2 border-slate-900 px-4 py-2.5 font-black uppercase tracking-wider text-slate-950"
                     [class]="card.deck === 'chance' ? 'bg-orange-400' : 'bg-sky-400'"
                   >
                     <span>{{ card.deck === 'chance' ? 'Thẻ Cơ Hội' : 'Thẻ Khí Vận' }}</span>
                     <span
                       class="rounded-lg border-2 border-slate-900 px-2 py-0.5 font-mono text-xs font-black"
                       [class]="
-                        (phaseCountdownSec() ?? 15) <= 5
+                        (phaseCountdownSec() ?? 7) <= 3
                           ? 'bg-rose-400 text-slate-950 animate-pulse'
                           : 'bg-white text-slate-900'
                       "
@@ -596,7 +596,14 @@ const QUICK_REACTIONS = [
                       {{ phaseCountdownSec() ?? 0 }}s
                     </span>
                   </div>
-                  <div class="p-6">
+                  <div class="p-5">
+                    <div class="mb-3 inline-flex items-center gap-1.5 rounded-full border-2 border-slate-900 bg-amber-100 px-3 py-0.5 text-xs font-black text-slate-900">
+                      <span
+                        class="h-2.5 w-2.5 rounded-full border border-slate-900"
+                        [style.background-color]="playerColorHexById(card.drawnByPlayerId)"
+                      ></span>
+                      <span>Người rút thẻ: {{ playerNameById(card.drawnByPlayerId) }}</span>
+                    </div>
                     <p class="text-base sm:text-lg font-black text-slate-900 mb-5 leading-snug">
                       {{ card.text }}
                     </p>
@@ -610,7 +617,9 @@ const QUICK_REACTIONS = [
                         Xác nhận
                       </button>
                     } @else {
-                      <p class="text-xs font-bold text-slate-500">Đang áp dụng hiệu ứng thẻ...</p>
+                      <p class="text-xs font-bold text-slate-500">
+                        Đang áp dụng hiệu ứng thẻ cho {{ playerNameById(card.drawnByPlayerId) }}...
+                      </p>
                     }
                   </div>
                 </div>
@@ -1832,5 +1841,11 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
   playerNameById(id: string | null): string {
     if (!id) return '';
     return this.room()?.game_state.players.find((p) => p.id === id)?.name ?? '';
+  }
+
+  playerColorHexById(id: string | null): string {
+    if (!id) return '#94A3B8';
+    const player = this.room()?.game_state.players.find((p) => p.id === id);
+    return player ? getTokenColorDef(player.tokenColor).hex : '#94A3B8';
   }
 }

@@ -284,8 +284,13 @@ function getTileCoords(tileId: number): { row: number; col: number } {
           </div>
         </div>
 
-        <!-- COMIC SPEECH-BUBBLE TILE CALLOUT (Dynamic pointer arrow + always 100% inside board!) -->
+        <!-- COMIC SPEECH-BUBBLE TILE CALLOUT (Tap anywhere on screen to close!) -->
         @if (inspectedCallout(); as callout) {
+          <div
+            class="fixed inset-0 z-30"
+            (click)="calloutClosed.emit()"
+            aria-hidden="true"
+          ></div>
           <div
             class="absolute z-40 rounded-2xl border-[2.5px] border-slate-900 bg-white text-left shadow-[0_5px_0_#0F172A,0_12px_25px_rgba(15,23,42,0.22)] cursor-pointer"
             [style.width.%]="callout.widthPct"

@@ -11,6 +11,7 @@ import {
 import {
   AUCTION_BID_RESET_MS,
   AUCTION_START_MS,
+  CARD_REVEAL_TIMEOUT_MS,
   CardDeckType,
   DEBT_TIMEOUT_MS,
   JAIL_FINE,
@@ -428,7 +429,7 @@ function resolveTileLanding(
         drawnAt: now,
       };
       state.phase = 'card_reveal';
-      state.phaseDeadlineAt = now + PHASE_TIMEOUT_MS;
+      state.phaseDeadlineAt = now + CARD_REVEAL_TIMEOUT_MS;
       state.lastMessage = `${player.name} rút thẻ ${tile.type === 'chance' ? 'Cơ Hội' : 'Khí Vận'}!`;
       return;
     }
