@@ -1,0 +1,1590 @@
+import {
+  Component,
+  OnDestroy,
+  OnInit,
+  computed,
+  inject,
+  signal,
+} from '@angular/core';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
+import { RealtimeChannel } from '@supabase/supabase-js';
+import { Chess, Square } from 'chess.js';
+import { IdentityService } from '../../../../core/services/identity.service';
+import { SoundService } from '../../../../core/services/sound.service';
+import { ToastService } from '../../../../core/services/toast.service';
+import {
+  ChessColor,
+  ChessRoom,
+  DEFAULT_TIME_MS,
+  EMOJI_REACTIONS,
+  FloatingEmoji,
+  INITIAL_CHESS_FEN,
+  PlayerRole,
+  PresencePayload,
+  computeCapturedFromFen,
+  formatChessClock,
+  parseLastMove,
+} from '../../models/chess.models';
+import { ChessService } from '../../services/chess.service';
+import {
+  BoardMoveEvent,
+  ChessBoardComponent,
+  PromotionRequestEvent,
+} from '../chess-board/chess-board.component';
+import { ChessPieceComponent } from '../chess-piece/chess-piece.component';
+
+interface PlayerDisplaySlot {
+  color: ChessColor;
+  name: string;
+  isMe: boolean;
+  isOnline: boolean;
+  isTurn: boolean;
+  timeMs: number;
+  timeFormatted: string;
+  isLowTime: boolean;
+  capturedPieces: ('q' | 'r' | 'b' | 'n' | 'p')[];
+  capturedColor: 'w' | 'b';
+  advantage: number;
+}
+
+@Component({
+  selector: 'app-chess-room',
+  standalone: true,
+  imports: [RouterLink, ChessBoardComponent, ChessPieceComponent],
+  template: `
+    <div class="mx-auto w-full max-w-6xl px-2.5 py-2.5 sm:px-5 sm:py-4">
+      <!-- Loading State -->
+      @if (loading()) {
+        <div class="neo-card-lg mx-auto mt-10 max-w-md bg-white p-8 text-center">
+          <div class="text-4xl mb-3 animate-bounce">♟️</div>
+          <h2 class="font-display text-xl font-extrabold text-ink mb-1">
+            Đang kết nối phòng {{ roomCode() }}...
+          </h2>
+          <p class="text-sm font-medium text-neutral-600">
+            Vui lòng chờ trong giây lát
+          </p>
+        </div>
+      }
+
+      <!-- Error State -->
+      @else if (loadError()) {
+        <div class="neo-card-lg mx-auto mt-10 max-w-md bg-white p-6 text-center">
+          <div class="text-4xl mb-3">😵</div>
+          <h2 class="font-display text-xl font-extrabold text-ink mb-2">
+            Không thể vào phòng
+          </h2>
+          <p class="text-sm font-semibold text-neutral-700 mb-5">
+            {{ loadError() }}
+          </p>
+          <div class="flex flex-col sm:flex-row gap-2.5 justify-center">
+            <a routerLink="/chess" class="neo-btn bg-neo-yellow text-sm">
+              ← Về sảnh Cờ Vua
+            </a>
+            <button type="button" (click)="retryLoad()" class="neo-btn bg-white text-sm">
+              🔄 Thử lại
+            </button>
+          </div>
+        </div>
+      }
+
+      <!-- Main Room UI -->
+      @else if (room(); as r) {
+        <!-- Compact Top Bar (Mobile & Desktop) -->
+        <div
+          class="mb-2.5 flex flex-wrap items-center justify-between gap-1.5 sm:gap-2 rounded-xl border-2 border-ink bg-white px-2.5 py-1.5 sm:px-3.5 sm:py-2 shadow-[3px_3px_0px_#111]"
+        >
+          <div class="flex items-center gap-1.5 sm:gap-2">
+            <a
+              routerLink="/chess"
+              (click)="sound.playClick()"
+              aria-label="Quay lại sảnh Cờ Vua"
+              class="neo-btn neo-btn-sm bg-cream px-2.5 text-xs sm:text-sm"
+            >
+              <span>←</span>
+              <span class="hidden sm:inline">Sảnh</span>
+            </a>
+
+            <!-- Room Code + Copy Link -->
+            <button
+              type="button"
+              (click)="copyInviteLink()"
+              class="neo-btn neo-btn-sm bg-neo-sky px-2.5 text-xs sm:text-sm"
+              title="Bấm để copy link mời"
+            >
+              <span class="font-mono font-extrabold tracking-wider">{{ r.room_code }}</span>
+              <span class="text-xs">🔗</span>
+              <span class="hidden sm:inline text-xs font-extrabold">Copy link</span>
+            </button>
+          </div>
+
+          <div class="flex items-center gap-1.5 sm:gap-2">
+            <!-- Role Badge -->
+            <span
+              class="neo-badge text-[11px] sm:text-xs"
+              [class]="
+                role() === 'spectator'
+                  ? 'bg-neo-sky'
+                  : role() === 'white'
+                    ? 'bg-white'
+                    : 'bg-neo-purple'
+              "
+            >
+              @if (role() === 'white') {
+                <span>♔ Trắng</span>
+              } @else if (role() === 'black') {
+                <span>♚ Đen</span>
+              } @else {
+                <span>👁️ Khán giả</span>
+              }
+            </span>
+
+            <!-- Spectator Count -->
+            <span
+              class="neo-badge bg-cream text-[11px] sm:text-xs"
+              [title]="spectatorCount() + ' khán giả đang xem'"
+            >
+              <span>👁️</span>
+              <span class="font-mono">{{ spectatorCount() }}</span>
+              <span class="hidden sm:inline">khán giả</span>
+            </span>
+
+            <!-- Sound Toggle -->
+            <button
+              type="button"
+              (click)="sound.toggle()"
+              [attr.aria-label]="sound.enabled() ? 'Tắt âm thanh' : 'Bật âm thanh'"
+              class="neo-btn neo-btn-sm bg-white px-2 text-sm"
+            >
+              {{ sound.enabled() ? '🔊' : '🔇' }}
+            </button>
+          </div>
+        </div>
+
+        <!-- Waiting Opponent Banner -->
+        @if (r.status === 'waiting') {
+          <div
+            class="mb-2.5 flex flex-col sm:flex-row items-center justify-between gap-2.5 rounded-xl border-2 border-ink bg-neo-yellow px-3.5 py-2.5 shadow-[4px_4px_0px_#111]"
+          >
+            <div class="flex items-center gap-2 text-center sm:text-left">
+              <span class="text-xl animate-pulse">⏳</span>
+              <div>
+                <p class="text-xs sm:text-sm font-extrabold text-ink">
+                  Đang chờ đối thủ vào phòng...
+                </p>
+                <p class="text-[11px] sm:text-xs font-semibold text-ink/80">
+                  Gửi mã <span class="font-mono font-extrabold">{{ r.room_code }}</span> hoặc copy link mời bạn bè!
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              (click)="copyInviteLink()"
+              class="neo-btn neo-btn-sm bg-white text-xs sm:text-sm shrink-0 w-full sm:w-auto"
+            >
+              <span>📋</span>
+              <span>Copy link mời ngay</span>
+            </button>
+          </div>
+        }
+
+        <!-- Persistent Opponent Disconnected Floating Banner (after user clicks "Chờ tiếp") -->
+        @if (showWaitingReconnectBanner()) {
+          <div
+            class="mb-2.5 flex flex-col sm:flex-row items-center justify-between gap-2 rounded-xl border-2 border-ink bg-neo-coral px-3.5 py-2.5 shadow-[4px_4px_0px_#111] animate-pop-in"
+          >
+            <p class="text-xs sm:text-sm font-extrabold text-ink text-center sm:text-left">
+              📡 Đối thủ đang mất kết nối / rời phòng.
+            </p>
+            <button
+              type="button"
+              (click)="claimWinByDisconnect()"
+              [disabled]="busyAction()"
+              class="neo-btn neo-btn-sm bg-neo-yellow text-xs sm:text-sm shrink-0 w-full sm:w-auto"
+            >
+              🏆 Đối thủ chưa quay lại? Nhận thắng luôn
+            </button>
+          </div>
+        }
+
+        <!-- Incoming Draw Offer Banner -->
+        @if (incomingDrawOffer()) {
+          <div
+            class="mb-2.5 flex flex-col sm:flex-row items-center justify-between gap-2 rounded-xl border-2 border-ink bg-neo-purple px-3.5 py-2.5 shadow-[4px_4px_0px_#111] animate-pop-in"
+          >
+            <p class="text-xs sm:text-sm font-extrabold text-ink">
+              🤝 Đối thủ đang đề nghị hòa ván cờ này!
+            </p>
+            <div class="flex items-center gap-2 w-full sm:w-auto">
+              <button
+                type="button"
+                (click)="respondDraw(true)"
+                [disabled]="busyAction()"
+                class="neo-btn neo-btn-sm flex-1 sm:flex-none bg-neo-lime text-xs sm:text-sm"
+              >
+                ✓ Đồng ý hòa
+              </button>
+              <button
+                type="button"
+                (click)="respondDraw(false)"
+                [disabled]="busyAction()"
+                class="neo-btn neo-btn-sm flex-1 sm:flex-none bg-white text-xs sm:text-sm"
+              >
+                ✕ Từ chối
+              </button>
+            </div>
+          </div>
+        }
+
+        <!-- Responsive Main Grid: Portrait Stack on Mobile, 2 Columns on Desktop -->
+        <div
+          class="flex flex-col items-center gap-2.5 lg:grid lg:grid-cols-[minmax(0,1fr)_350px] lg:items-start lg:gap-6"
+        >
+          <!-- LEFT COLUMN (Board + Mobile Top/Bottom Player Bars) -->
+          <div class="flex w-full flex-col items-center gap-2">
+            <!-- Mobile-Only Top Player Bar (Opponent) -->
+            @if (topSlot(); as top) {
+              <div
+                class="flex w-full max-w-[min(94vw,520px)] items-center justify-between gap-2 rounded-xl border-2 border-ink px-2.5 py-1.5 shadow-[3px_3px_0px_#111] lg:hidden"
+                [class]="top.isTurn && r.status === 'playing' ? 'bg-neo-yellow/75' : 'bg-white'"
+              >
+                <div class="flex items-center gap-2 min-w-0">
+                  <span
+                    class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border-2 border-ink text-base font-extrabold"
+                    [class]="top.color === 'white' ? 'bg-white text-ink' : 'bg-ink text-white'"
+                  >
+                    {{ top.color === 'white' ? '♔' : '♚' }}
+                  </span>
+                  <div class="min-w-0">
+                    <div class="flex items-center gap-1.5">
+                      <span
+                        class="h-2 w-2 shrink-0 rounded-full border border-ink"
+                        [class]="top.isOnline ? 'bg-neo-lime' : 'bg-neutral-300'"
+                      ></span>
+                      <span class="truncate text-xs sm:text-sm font-extrabold text-ink">
+                        {{ top.name }}
+                      </span>
+                    </div>
+                    <!-- Captured Pieces -->
+                    <div class="flex flex-wrap items-center gap-0.5 min-h-[14px]">
+                      @for (p of top.capturedPieces; track $index) {
+                        <span class="inline-block h-3.5 w-3.5">
+                          <app-chess-piece [type]="p" [color]="top.capturedColor" />
+                        </span>
+                      }
+                      @if (top.advantage > 0) {
+                        <span class="ml-0.5 font-mono text-[10px] font-extrabold text-ink/80">
+                          +{{ top.advantage }}
+                        </span>
+                      }
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Clock -->
+                <div
+                  class="shrink-0 rounded-lg border-2 border-ink px-2.5 py-1 font-mono text-base sm:text-lg font-extrabold tracking-tight"
+                  [class]="clockClass(top, r.status === 'playing')"
+                >
+                  {{ top.timeFormatted }}
+                </div>
+              </div>
+            }
+
+            <!-- Chess Board + Floating Emoji Layer -->
+            <div
+              class="relative w-full max-w-[min(94vw,520px)] lg:max-w-[min(78vh,610px)]"
+            >
+              <app-chess-board
+                [fen]="r.fen"
+                [flipped]="isBoardFlipped()"
+                [interactive]="canMoveNow()"
+                [allowedColor]="myChessJsColor()"
+                [lastMove]="parsedLastMove()"
+                (moveSelected)="onBoardMove($event)"
+                (promotionRequired)="onPromotionRequired($event)"
+              />
+
+              <!-- Floating Emojis Overlay -->
+              <div
+                class="pointer-events-none absolute inset-0 z-30 overflow-hidden rounded-xl"
+                aria-hidden="true"
+              >
+                @for (item of floatingEmojis(); track item.id) {
+                  <div
+                    class="animate-float-emoji absolute bottom-4 flex flex-col items-center"
+                    [style.left.%]="item.leftPercent"
+                  >
+                    <span class="text-4xl sm:text-5xl drop-shadow-[2px_2px_0px_#111]">
+                      {{ item.emoji }}
+                    </span>
+                    <span
+                      class="mt-0.5 max-w-[110px] truncate rounded-md border-2 border-ink bg-white px-1.5 py-0.5 text-[10px] font-extrabold text-ink shadow-[2px_2px_0px_#111]"
+                    >
+                      {{ item.senderName }}
+                    </span>
+                  </div>
+                }
+              </div>
+            </div>
+
+            <!-- Mobile-Only Bottom Player Bar (Self) -->
+            @if (bottomSlot(); as bottom) {
+              <div
+                class="flex w-full max-w-[min(94vw,520px)] items-center justify-between gap-2 rounded-xl border-2 border-ink px-2.5 py-1.5 shadow-[3px_3px_0px_#111] lg:hidden"
+                [class]="bottom.isTurn && r.status === 'playing' ? 'bg-neo-lime/80' : 'bg-white'"
+              >
+                <div class="flex items-center gap-2 min-w-0">
+                  <span
+                    class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border-2 border-ink text-base font-extrabold"
+                    [class]="bottom.color === 'white' ? 'bg-white text-ink' : 'bg-ink text-white'"
+                  >
+                    {{ bottom.color === 'white' ? '♔' : '♚' }}
+                  </span>
+                  <div class="min-w-0">
+                    <div class="flex items-center gap-1.5">
+                      <span
+                        class="h-2 w-2 shrink-0 rounded-full border border-ink"
+                        [class]="bottom.isOnline ? 'bg-neo-lime' : 'bg-neutral-300'"
+                      ></span>
+                      <span class="truncate text-xs sm:text-sm font-extrabold text-ink">
+                        {{ bottom.name }}
+                      </span>
+                      @if (bottom.isMe) {
+                        <span class="shrink-0 rounded border border-ink bg-neo-yellow px-1 text-[10px] font-extrabold">
+                          Bạn
+                        </span>
+                      }
+                    </div>
+                    <div class="flex flex-wrap items-center gap-0.5 min-h-[14px]">
+                      @for (p of bottom.capturedPieces; track $index) {
+                        <span class="inline-block h-3.5 w-3.5">
+                          <app-chess-piece [type]="p" [color]="bottom.capturedColor" />
+                        </span>
+                      }
+                      @if (bottom.advantage > 0) {
+                        <span class="ml-0.5 font-mono text-[10px] font-extrabold text-ink/80">
+                          +{{ bottom.advantage }}
+                        </span>
+                      }
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Clock -->
+                <div
+                  class="shrink-0 rounded-lg border-2 border-ink px-2.5 py-1 font-mono text-base sm:text-lg font-extrabold tracking-tight"
+                  [class]="clockClass(bottom, r.status === 'playing')"
+                >
+                  {{ bottom.timeFormatted }}
+                </div>
+              </div>
+            }
+          </div>
+
+          <!-- RIGHT COLUMN (Desktop Side Panel + Mobile Action & Emoji Bars) -->
+          <aside class="flex w-full max-w-[min(94vw,520px)] flex-col gap-2.5 lg:max-w-none">
+            <!-- Desktop-Only Player Cards & Match Status Panel -->
+            <div class="hidden lg:flex flex-col gap-3 neo-card-lg bg-white p-4">
+              <!-- Top Player Card -->
+              @if (topSlot(); as top) {
+                <div
+                  class="rounded-xl border-2 border-ink p-3 transition-colors"
+                  [class]="top.isTurn && r.status === 'playing' ? 'bg-neo-yellow/75' : 'bg-cream'"
+                >
+                  <div class="flex items-center justify-between gap-2 mb-1.5">
+                    <div class="flex items-center gap-2 min-w-0">
+                      <span
+                        class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border-2 border-ink text-lg font-extrabold"
+                        [class]="top.color === 'white' ? 'bg-white text-ink' : 'bg-ink text-white'"
+                      >
+                        {{ top.color === 'white' ? '♔' : '♚' }}
+                      </span>
+                      <div class="min-w-0">
+                        <div class="flex items-center gap-1.5">
+                          <span
+                            class="h-2.5 w-2.5 shrink-0 rounded-full border border-ink"
+                            [class]="top.isOnline ? 'bg-neo-lime' : 'bg-neutral-300'"
+                          ></span>
+                          <span class="truncate text-sm font-extrabold text-ink">
+                            {{ top.name }}
+                          </span>
+                        </div>
+                        <span class="text-[11px] font-bold text-neutral-600">
+                          Quân {{ top.color === 'white' ? 'Trắng' : 'Đen' }}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div
+                      class="shrink-0 rounded-lg border-2 border-ink px-3 py-1 font-mono text-xl font-extrabold"
+                      [class]="clockClass(top, r.status === 'playing')"
+                    >
+                      {{ top.timeFormatted }}
+                    </div>
+                  </div>
+
+                  <div class="flex flex-wrap items-center gap-0.5 min-h-[18px]">
+                    @for (p of top.capturedPieces; track $index) {
+                      <span class="inline-block h-4 w-4">
+                        <app-chess-piece [type]="p" [color]="top.capturedColor" />
+                      </span>
+                    }
+                    @if (top.advantage > 0) {
+                      <span class="ml-1 font-mono text-xs font-extrabold text-ink">
+                        +{{ top.advantage }}
+                      </span>
+                    }
+                  </div>
+                </div>
+              }
+
+              <!-- Turn / Status Strip -->
+              <div
+                class="flex items-center justify-between rounded-lg border-2 border-ink px-3 py-2 text-xs font-extrabold"
+                [class]="statusStripClass()"
+              >
+                <span>{{ matchStatusLabel() }}</span>
+                @if (isInCheck() && r.status === 'playing') {
+                  <span class="rounded bg-ink px-1.5 py-0.5 text-white">CHIẾU TƯỚNG!</span>
+                }
+              </div>
+
+              <!-- Bottom Player Card -->
+              @if (bottomSlot(); as bottom) {
+                <div
+                  class="rounded-xl border-2 border-ink p-3 transition-colors"
+                  [class]="bottom.isTurn && r.status === 'playing' ? 'bg-neo-lime/80' : 'bg-cream'"
+                >
+                  <div class="flex items-center justify-between gap-2 mb-1.5">
+                    <div class="flex items-center gap-2 min-w-0">
+                      <span
+                        class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border-2 border-ink text-lg font-extrabold"
+                        [class]="bottom.color === 'white' ? 'bg-white text-ink' : 'bg-ink text-white'"
+                      >
+                        {{ bottom.color === 'white' ? '♔' : '♚' }}
+                      </span>
+                      <div class="min-w-0">
+                        <div class="flex items-center gap-1.5">
+                          <span
+                            class="h-2.5 w-2.5 shrink-0 rounded-full border border-ink"
+                            [class]="bottom.isOnline ? 'bg-neo-lime' : 'bg-neutral-300'"
+                          ></span>
+                          <span class="truncate text-sm font-extrabold text-ink">
+                            {{ bottom.name }}
+                          </span>
+                          @if (bottom.isMe) {
+                            <span class="shrink-0 rounded border border-ink bg-neo-yellow px-1 text-[10px] font-extrabold">
+                              Bạn
+                            </span>
+                          }
+                        </div>
+                        <span class="text-[11px] font-bold text-neutral-600">
+                          Quân {{ bottom.color === 'white' ? 'Trắng' : 'Đen' }}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div
+                      class="shrink-0 rounded-lg border-2 border-ink px-3 py-1 font-mono text-xl font-extrabold"
+                      [class]="clockClass(bottom, r.status === 'playing')"
+                    >
+                      {{ bottom.timeFormatted }}
+                    </div>
+                  </div>
+
+                  <div class="flex flex-wrap items-center gap-0.5 min-h-[18px]">
+                    @for (p of bottom.capturedPieces; track $index) {
+                      <span class="inline-block h-4 w-4">
+                        <app-chess-piece [type]="p" [color]="bottom.capturedColor" />
+                      </span>
+                    }
+                    @if (bottom.advantage > 0) {
+                      <span class="ml-1 font-mono text-xs font-extrabold text-ink">
+                        +{{ bottom.advantage }}
+                      </span>
+                    }
+                  </div>
+                </div>
+              }
+            </div>
+
+            <!-- Mobile-Only Compact Turn Indicator -->
+            <div
+              class="flex lg:hidden items-center justify-between rounded-lg border-2 border-ink px-3 py-1.5 text-xs font-extrabold shadow-[2px_2px_0px_#111]"
+              [class]="statusStripClass()"
+            >
+              <span>{{ matchStatusLabel() }}</span>
+              @if (isInCheck() && r.status === 'playing') {
+                <span class="rounded bg-ink px-1.5 py-0.5 text-[11px] text-white">CHIẾU!</span>
+              }
+            </div>
+
+            <!-- Action Bar (Players vs Spectators) -->
+            <div class="neo-card bg-white p-2.5 sm:p-3">
+              @if (role() !== 'spectator') {
+                @if (r.status === 'finished') {
+                  <div class="flex gap-2">
+                    <button
+                      type="button"
+                      (click)="requestRematch()"
+                      [disabled]="busyAction() || hasRequestedRematch()"
+                      class="neo-btn flex-1 bg-neo-lime text-xs sm:text-sm"
+                    >
+                      @if (hasRequestedRematch()) {
+                        <span>⏳ Đang chờ đối thủ ({{ rematchCount() }}/2)</span>
+                      } @else if (opponentRequestedRematch()) {
+                        <span>🔁 Chấp nhận chơi lại! (1/2)</span>
+                      } @else {
+                        <span>🔁 Chơi lại (Đổi bên)</span>
+                      }
+                    </button>
+                    <button
+                      type="button"
+                      (click)="showGameOverModal.set(true)"
+                      class="neo-btn bg-neo-yellow px-3 text-xs sm:text-sm"
+                    >
+                      🏆 Kết quả
+                    </button>
+                  </div>
+                } @else {
+                  <div class="grid grid-cols-3 gap-2">
+                    <button
+                      type="button"
+                      (click)="addFiveMinutes()"
+                      [disabled]="r.status !== 'playing' || busyAction()"
+                      class="neo-btn bg-neo-sky px-2 text-xs sm:text-sm"
+                      title="Cộng thêm 5 phút cho đối thủ"
+                    >
+                      <span>⏱️</span>
+                      <span>+5p đối thủ</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      (click)="offerDraw()"
+                      [disabled]="
+                        r.status !== 'playing' || busyAction() || r.draw_offer_by === role()
+                      "
+                      class="neo-btn bg-neo-purple px-2 text-xs sm:text-sm"
+                    >
+                      <span>🤝</span>
+                      <span>{{ r.draw_offer_by === role() ? 'Đã gửi' : 'Cầu hòa' }}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      (click)="openResignConfirm()"
+                      [disabled]="r.status !== 'playing' || busyAction()"
+                      class="neo-btn bg-neo-coral px-2 text-xs sm:text-sm"
+                    >
+                      <span>🏳️</span>
+                      <span>Đầu hàng</span>
+                    </button>
+                  </div>
+                }
+              } @else {
+                <!-- Spectator Controls -->
+                <div class="flex items-center gap-2">
+                  <button
+                    type="button"
+                    (click)="toggleSpectatorFlip()"
+                    class="neo-btn flex-1 bg-neo-sky text-xs sm:text-sm"
+                  >
+                    <span>🔄</span>
+                    <span>Xoay bàn cờ</span>
+                  </button>
+                  @if (r.status === 'finished') {
+                    <button
+                      type="button"
+                      (click)="showGameOverModal.set(true)"
+                      class="neo-btn bg-neo-yellow px-3 text-xs sm:text-sm"
+                    >
+                      🏆 Kết quả
+                    </button>
+                  }
+                </div>
+              }
+            </div>
+
+            <!-- Emoji Reaction Bar (Thumb-friendly) -->
+            <div class="neo-card bg-white p-2.5 sm:p-3">
+              <div class="flex items-center justify-between mb-1.5">
+                <span class="text-[11px] font-extrabold uppercase tracking-wide text-neutral-600">
+                  Thả cảm xúc trực tiếp
+                </span>
+                <span class="text-[11px] font-bold text-neutral-500">Mọi người đều thấy</span>
+              </div>
+              <div class="grid grid-cols-5 gap-1.5 sm:gap-2">
+                @for (emo of emojis; track emo) {
+                  <button
+                    type="button"
+                    (click)="sendEmoji(emo)"
+                    [disabled]="emojiCooldown()"
+                    [attr.aria-label]="'Thả cảm xúc ' + emo"
+                    class="neo-btn bg-cream px-0 text-xl sm:text-2xl"
+                  >
+                    {{ emo }}
+                  </button>
+                }
+              </div>
+            </div>
+          </aside>
+        </div>
+      }
+    </div>
+
+    <!-- Modal 1: Pawn Promotion -->
+    @if (pendingPromotion(); as promo) {
+      <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-3 backdrop-blur-[2px]">
+        <div
+          class="animate-pop-in w-[92vw] max-w-sm rounded-xl border-[3px] border-ink bg-cream p-5 shadow-[6px_6px_0px_#111]"
+        >
+          <span class="neo-badge bg-neo-yellow mb-2">PHONG CẤP TỐT</span>
+          <h3 class="font-display text-xl font-extrabold text-ink mb-4">
+            Chọn quân cờ muốn phong cấp
+          </h3>
+
+          <div class="grid grid-cols-4 gap-2.5 mb-4">
+            @for (choice of promotionChoices; track choice.type) {
+              <button
+                type="button"
+                (click)="confirmPromotion(choice.type)"
+                class="neo-btn flex-col gap-1 bg-white p-2"
+              >
+                <div class="h-12 w-12">
+                  <app-chess-piece [type]="choice.type" [color]="promo.color" />
+                </div>
+                <span class="text-xs font-extrabold">{{ choice.label }}</span>
+              </button>
+            }
+          </div>
+
+          <button
+            type="button"
+            (click)="pendingPromotion.set(null)"
+            class="neo-btn neo-btn-sm w-full bg-neutral-200 text-xs"
+          >
+            Hủy nước đi
+          </button>
+        </div>
+      </div>
+    }
+
+    <!-- Modal 2: Resign Confirmation -->
+    @if (showResignModal()) {
+      <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-3 backdrop-blur-[2px]">
+        <div
+          class="animate-pop-in w-[92vw] max-w-sm rounded-xl border-[3px] border-ink bg-cream p-5 shadow-[6px_6px_0px_#111]"
+        >
+          <span class="neo-badge bg-neo-coral mb-2">XÁC NHẬN ĐẦU HÀNG</span>
+          <h3 class="font-display text-xl font-extrabold text-ink mb-2">
+            Bạn chắc chắn muốn đầu hàng?
+          </h3>
+          <p class="text-sm font-medium text-neutral-700 mb-5">
+            Đối thủ sẽ được xử thắng ngay lập tức. Bạn vẫn có thể bấm Chơi lại sau đó.
+          </p>
+          <div class="grid grid-cols-2 gap-2.5">
+            <button
+              type="button"
+              (click)="showResignModal.set(false)"
+              class="neo-btn bg-white text-sm"
+            >
+              Đánh tiếp
+            </button>
+            <button
+              type="button"
+              (click)="confirmResign()"
+              [disabled]="busyAction()"
+              class="neo-btn bg-neo-coral text-sm"
+            >
+              🏳️ Đầu hàng
+            </button>
+          </div>
+        </div>
+      </div>
+    }
+
+    <!-- Modal 3: Opponent Disconnected -->
+    @if (showDisconnectModal()) {
+      <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-3 backdrop-blur-[2px]">
+        <div
+          class="animate-pop-in w-[92vw] max-w-sm rounded-xl border-[3px] border-ink bg-cream p-5 shadow-[6px_6px_0px_#111]"
+        >
+          <span class="neo-badge bg-neo-coral mb-2">📡 ĐỐI THỦ ĐÃ RỜI PHÒNG</span>
+          <h3 class="font-display text-xl font-extrabold text-ink mb-2">
+            Đối thủ bị mất kết nối!
+          </h3>
+          <p class="text-sm font-medium text-neutral-700 mb-5">
+            Bạn có thể chờ đối thủ quay lại hoặc kết thúc ván cờ và nhận chiến thắng ngay bây giờ.
+          </p>
+          <div class="grid grid-cols-2 gap-2.5">
+            <button
+              type="button"
+              (click)="keepWaitingForOpponent()"
+              class="neo-btn bg-white text-sm"
+            >
+              ⏳ Chờ tiếp
+            </button>
+            <button
+              type="button"
+              (click)="claimWinByDisconnect()"
+              [disabled]="busyAction()"
+              class="neo-btn bg-neo-yellow text-sm"
+            >
+              🏆 Nhận thắng luôn
+            </button>
+          </div>
+        </div>
+      </div>
+    }
+
+    <!-- Modal 4: Game Over & Rematch -->
+    @if (showGameOverModal() && room(); as finishedRoom) {
+      @if (finishedRoom.status === 'finished') {
+        <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-3 backdrop-blur-[2px]">
+          <div
+            class="animate-pop-in w-[92vw] max-w-sm rounded-xl border-[3px] border-ink bg-cream p-5 text-center shadow-[6px_6px_0px_#111]"
+          >
+            <div class="text-5xl mb-2">{{ gameOverEmoji() }}</div>
+            <span class="neo-badge mb-2" [class]="gameOverBadgeClass()">
+              VÁN CỜ KẾT THÚC
+            </span>
+            <h3 class="font-display text-2xl font-extrabold text-ink mb-1">
+              {{ gameOverHeadline() }}
+            </h3>
+            <p class="text-sm font-bold text-neutral-700 mb-5">
+              {{ endReasonLabel(finishedRoom.end_reason) }}
+            </p>
+
+            <div class="space-y-2.5">
+              @if (role() !== 'spectator') {
+                <button
+                  type="button"
+                  (click)="requestRematch()"
+                  [disabled]="busyAction() || hasRequestedRematch()"
+                  class="neo-btn w-full bg-neo-lime text-base"
+                >
+                  @if (hasRequestedRematch()) {
+                    <span>⏳ Đang chờ đối thủ... ({{ rematchCount() }}/2)</span>
+                  } @else if (opponentRequestedRematch()) {
+                    <span>🔁 Đối thủ muốn tái đấu! Chơi lại (1/2)</span>
+                  } @else {
+                    <span>🔁 Chơi lại (Tự đổi bên)</span>
+                  }
+                </button>
+              }
+
+              <div class="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  (click)="showGameOverModal.set(false)"
+                  class="neo-btn bg-white text-xs sm:text-sm"
+                >
+                  👀 Xem bàn cờ
+                </button>
+                <a routerLink="/chess" class="neo-btn bg-neo-yellow text-xs sm:text-sm">
+                  🏠 Về sảnh
+                </a>
+              </div>
+            </div>
+          </div>
+        </div>
+      }
+    }
+  `,
+})
+export class ChessRoomComponent implements OnInit, OnDestroy {
+  private readonly route = inject(ActivatedRoute);
+  private readonly router = inject(Router);
+  private readonly chessService = inject(ChessService);
+  private readonly identity = inject(IdentityService);
+  private readonly toast = inject(ToastService);
+  readonly sound = inject(SoundService);
+
+  readonly emojis = EMOJI_REACTIONS;
+  readonly promotionChoices: { type: 'q' | 'r' | 'b' | 'n'; label: string }[] = [
+    { type: 'q', label: 'Hậu' },
+    { type: 'r', label: 'Xe' },
+    { type: 'b', label: 'Tượng' },
+    { type: 'n', label: 'Mã' },
+  ];
+
+  readonly roomCode = signal<string>('');
+  readonly loading = signal<boolean>(true);
+  readonly loadError = signal<string>('');
+  readonly room = signal<ChessRoom | null>(null);
+  readonly role = signal<PlayerRole>('spectator');
+  readonly spectatorFlipped = signal<boolean>(false);
+
+  // Realtime presence & emojis
+  readonly presences = signal<PresencePayload[]>([]);
+  readonly floatingEmojis = signal<FloatingEmoji[]>([]);
+  readonly emojiCooldown = signal<boolean>(false);
+
+  // Clocks
+  readonly whiteRemainingMs = signal<number>(DEFAULT_TIME_MS);
+  readonly blackRemainingMs = signal<number>(DEFAULT_TIME_MS);
+
+  // Modals & Action state
+  readonly busyAction = signal<boolean>(false);
+  readonly pendingPromotion = signal<PromotionRequestEvent | null>(null);
+  readonly showResignModal = signal<boolean>(false);
+  readonly showDisconnectModal = signal<boolean>(false);
+  readonly opponentDisconnected = signal<boolean>(false);
+  readonly choseKeepWaiting = signal<boolean>(false);
+  readonly showGameOverModal = signal<boolean>(false);
+
+  private channel: RealtimeChannel | null = null;
+  private clockInterval: ReturnType<typeof setInterval> | null = null;
+  private disconnectGraceTimer: ReturnType<typeof setTimeout> | null = null;
+  private opponentEverSeenOnline = false;
+  private timeoutClaimedForRoomFen: string | null = null;
+  private nextEmojiId = 1;
+
+  // Derived Chess state
+  private readonly chessState = computed(() => {
+    const fen = this.room()?.fen ?? INITIAL_CHESS_FEN;
+    try {
+      return new Chess(fen);
+    } catch {
+      return new Chess();
+    }
+  });
+
+  readonly currentTurn = computed<ChessColor>(() =>
+    this.chessState().turn() === 'w' ? 'white' : 'black'
+  );
+
+  readonly isInCheck = computed(() => this.chessState().inCheck());
+
+  readonly parsedLastMove = computed(() => parseLastMove(this.room()?.last_move));
+
+  readonly capturedSummary = computed(() =>
+    computeCapturedFromFen(this.room()?.fen ?? INITIAL_CHESS_FEN)
+  );
+
+  readonly myChessJsColor = computed<'w' | 'b' | null>(() => {
+    const r = this.role();
+    if (r === 'white') return 'w';
+    if (r === 'black') return 'b';
+    return null;
+  });
+
+  readonly isBoardFlipped = computed<boolean>(() => {
+    const r = this.role();
+    if (r === 'black') return true;
+    if (r === 'white') return false;
+    return this.spectatorFlipped();
+  });
+
+  readonly canMoveNow = computed<boolean>(() => {
+    const r = this.room();
+    const myRole = this.role();
+    if (!r || r.status !== 'playing') return false;
+    if (myRole === 'spectator') return false;
+    return this.currentTurn() === myRole && !this.busyAction();
+  });
+
+  readonly spectatorCount = computed<number>(() => {
+    const r = this.room();
+    const uniqueSpectators = new Set<string>();
+    for (const p of this.presences()) {
+      const isPlayer = r && (p.player_id === r.white_id || p.player_id === r.black_id);
+      if (!isPlayer) {
+        uniqueSpectators.add(p.player_id);
+      }
+    }
+    return uniqueSpectators.size;
+  });
+
+  private readonly onlinePlayerIds = computed<Set<string>>(() => {
+    const set = new Set<string>();
+    for (const p of this.presences()) {
+      set.add(p.player_id);
+    }
+    return set;
+  });
+
+  readonly topSlot = computed<PlayerDisplaySlot | null>(() => {
+    const color: ChessColor = this.isBoardFlipped() ? 'white' : 'black';
+    return this.buildPlayerSlot(color);
+  });
+
+  readonly bottomSlot = computed<PlayerDisplaySlot | null>(() => {
+    const color: ChessColor = this.isBoardFlipped() ? 'black' : 'white';
+    return this.buildPlayerSlot(color);
+  });
+
+  readonly incomingDrawOffer = computed<boolean>(() => {
+    const r = this.room();
+    const myRole = this.role();
+    if (!r || r.status !== 'playing' || myRole === 'spectator') return false;
+    return r.draw_offer_by !== null && r.draw_offer_by !== myRole;
+  });
+
+  readonly showWaitingReconnectBanner = computed<boolean>(() => {
+    const r = this.room();
+    return Boolean(
+      r &&
+        r.status === 'playing' &&
+        this.role() !== 'spectator' &&
+        this.opponentDisconnected() &&
+        this.choseKeepWaiting()
+    );
+  });
+
+  readonly hasRequestedRematch = computed<boolean>(() => {
+    const r = this.room();
+    const myRole = this.role();
+    if (!r || myRole === 'spectator') return false;
+    return myRole === 'white' ? Boolean(r.rematch_white) : Boolean(r.rematch_black);
+  });
+
+  readonly opponentRequestedRematch = computed<boolean>(() => {
+    const r = this.room();
+    const myRole = this.role();
+    if (!r || myRole === 'spectator') return false;
+    return myRole === 'white' ? Boolean(r.rematch_black) : Boolean(r.rematch_white);
+  });
+
+  readonly rematchCount = computed<number>(() => {
+    const r = this.room();
+    if (!r) return 0;
+    return (r.rematch_white ? 1 : 0) + (r.rematch_black ? 1 : 0);
+  });
+
+  readonly matchStatusLabel = computed<string>(() => {
+    const r = this.room();
+    if (!r) return '';
+    if (r.status === 'waiting') return '⏳ Đang chờ đối thủ tham gia...';
+    if (r.status === 'finished') {
+      if (r.winner === 'draw') return '🤝 Ván cờ hòa';
+      return r.winner === 'white' ? '🏆 Quân Trắng chiến thắng!' : '🏆 Quân Đen chiến thắng!';
+    }
+    const turn = this.currentTurn();
+    const myRole = this.role();
+    if (myRole !== 'spectator' && turn === myRole) {
+      return '⚡ Tới lượt bạn đi!';
+    }
+    return turn === 'white' ? '♔ Lượt quân Trắng' : '♚ Lượt quân Đen';
+  });
+
+  ngOnInit(): void {
+    const rawCode = (this.route.snapshot.paramMap.get('roomCode') ?? '').trim().toUpperCase();
+    if (!rawCode) {
+      this.router.navigateByUrl('/chess');
+      return;
+    }
+    this.roomCode.set(rawCode);
+
+    // Require player identity before entering room!
+    this.identity.requireIdentity(() => {
+      this.initializeRoom(rawCode);
+    }, true);
+  }
+
+  ngOnDestroy(): void {
+    this.cleanupSubscriptions();
+  }
+
+  retryLoad(): void {
+    const code = this.roomCode();
+    if (!code) return;
+    this.identity.requireIdentity(() => {
+      this.initializeRoom(code);
+    }, true);
+  }
+
+  private async initializeRoom(code: string): Promise<void> {
+    const player = this.identity.player();
+    if (!player) return;
+
+    this.loading.set(true);
+    this.loadError.set('');
+    this.cleanupSubscriptions();
+
+    const res = await this.chessService.joinRoom(code, player);
+    if (!res.ok || !res.data) {
+      this.loading.set(false);
+      this.loadError.set(res.error ?? 'Không thể tham gia phòng cờ.');
+      return;
+    }
+
+    const joinedRoom = res.data;
+    const assignedRole = res.role ?? this.chessService.resolveRole(joinedRoom, player.id);
+
+    this.room.set(joinedRoom);
+    this.role.set(assignedRole);
+    this.syncClocksFromRoom(joinedRoom);
+    this.loading.set(false);
+
+    if (joinedRoom.status === 'finished') {
+      this.showGameOverModal.set(true);
+    }
+
+    // Subscribe to Realtime (postgres_changes + presence + broadcast)
+    this.channel = this.chessService.subscribeToRoom(joinedRoom.room_code, player, assignedRole, {
+      onRoomChange: (updated) => this.handleRealtimeRoomUpdate(updated),
+      onPresenceSync: (list) => this.handlePresenceSync(list),
+      onEmojiBroadcast: (payload) => this.spawnFloatingEmoji(payload.emoji, payload.senderName),
+    });
+
+    // Start local 200ms clock tick
+    this.clockInterval = setInterval(() => this.onClockTick(), 200);
+  }
+
+  private cleanupSubscriptions(): void {
+    if (this.clockInterval) {
+      clearInterval(this.clockInterval);
+      this.clockInterval = null;
+    }
+    if (this.disconnectGraceTimer) {
+      clearTimeout(this.disconnectGraceTimer);
+      this.disconnectGraceTimer = null;
+    }
+    if (this.channel) {
+      this.chessService.removeChannel(this.channel);
+      this.channel = null;
+    }
+  }
+
+  private buildPlayerSlot(color: ChessColor): PlayerDisplaySlot | null {
+    const r = this.room();
+    if (!r) return null;
+
+    const myId = this.identity.player()?.id;
+    const slotId = color === 'white' ? r.white_id : r.black_id;
+    const slotName =
+      color === 'white'
+        ? r.white_name || 'Đang chờ quân Trắng...'
+        : r.black_name || 'Đang chờ quân Đen...';
+
+    const timeMs = color === 'white' ? this.whiteRemainingMs() : this.blackRemainingMs();
+    const captured = this.capturedSummary();
+
+    return {
+      color,
+      name: slotName,
+      isMe: Boolean(slotId && myId && slotId === myId),
+      isOnline: Boolean(slotId && this.onlinePlayerIds().has(slotId)),
+      isTurn: this.currentTurn() === color,
+      timeMs,
+      timeFormatted: formatChessClock(timeMs),
+      isLowTime: timeMs <= 30_000,
+      capturedPieces: color === 'white' ? captured.byWhite : captured.byBlack,
+      capturedColor: color === 'white' ? 'b' : 'w',
+      advantage: color === 'white' ? captured.whiteAdvantage : captured.blackAdvantage,
+    };
+  }
+
+  private handleRealtimeRoomUpdate(updated: ChessRoom): void {
+    const prev = this.room();
+    const myId = this.identity.player()?.id;
+
+    // Detect Rematch reset (finished -> playing & sides swapped)
+    const isRematchStart =
+      prev?.status === 'finished' && updated.status === 'playing';
+
+    if (myId) {
+      const nextRole = this.chessService.resolveRole(updated, myId);
+      if (nextRole !== this.role()) {
+        this.role.set(nextRole);
+        // Update presence payload role on rematch swap
+        const player = this.identity.player();
+        if (player && this.channel) {
+          this.channel
+            .track({
+              player_id: player.id,
+              player_name: player.name,
+              role: nextRole,
+              joined_at: new Date().toISOString(),
+            } satisfies PresencePayload)
+            .catch(() => {});
+        }
+      }
+    }
+
+    // Detect +5 min time bonus notification
+    if (prev && updated.status === 'playing' && prev.status === 'playing') {
+      const whiteDelta = (updated.white_time_ms ?? 0) - (prev.white_time_ms ?? 0);
+      const blackDelta = (updated.black_time_ms ?? 0) - (prev.black_time_ms ?? 0);
+      if (whiteDelta >= 250_000) {
+        this.toast.show('⏱️ Quân Trắng vừa được cộng thêm +5 phút!', 'info');
+      } else if (blackDelta >= 250_000) {
+        this.toast.show('⏱️ Quân Đen vừa được cộng thêm +5 phút!', 'info');
+      }
+    }
+
+    // Play move/capture/check audio on FEN change
+    if (prev && prev.fen !== updated.fen && !isRematchStart) {
+      this.playSoundForFenTransition(prev.fen, updated.fen);
+    }
+
+    // Opponent just joined waiting room
+    if (prev?.status === 'waiting' && updated.status === 'playing') {
+      this.sound.playCheck();
+      this.toast.show('⚔️ Đối thủ đã vào phòng! Trận đấu bắt đầu!', 'success');
+    }
+
+    this.room.set(updated);
+    this.syncClocksFromRoom(updated);
+
+    if (isRematchStart) {
+      this.showGameOverModal.set(false);
+      this.showDisconnectModal.set(false);
+      this.opponentDisconnected.set(false);
+      this.choseKeepWaiting.set(false);
+      this.timeoutClaimedForRoomFen = null;
+      this.sound.playClick();
+      this.toast.show('🔁 Ván mới bắt đầu! Hai bên đã tự động đổi màu quân.', 'success');
+    }
+
+    if (prev?.status !== 'finished' && updated.status === 'finished') {
+      this.showDisconnectModal.set(false);
+      this.showResignModal.set(false);
+      this.pendingPromotion.set(null);
+      this.showGameOverModal.set(true);
+      const myRole = this.role();
+      const won = myRole !== 'spectator' && updated.winner === myRole;
+      this.sound.playGameOver(won);
+    }
+  }
+
+  private playSoundForFenTransition(oldFen: string, newFen: string): void {
+    try {
+      const nextChess = new Chess(newFen);
+      if (nextChess.inCheck()) {
+        this.sound.playCheck();
+        return;
+      }
+      const oldPieces = (oldFen.split(' ')[0] ?? '').replace(/[^a-zA-Z]/g, '').length;
+      const newPieces = (newFen.split(' ')[0] ?? '').replace(/[^a-zA-Z]/g, '').length;
+      if (newPieces < oldPieces) {
+        this.sound.playCapture();
+      } else {
+        this.sound.playMove();
+      }
+    } catch {
+      this.sound.playMove();
+    }
+  }
+
+  private handlePresenceSync(list: PresencePayload[]): void {
+    this.presences.set(list);
+
+    const r = this.room();
+    const myRole = this.role();
+    if (!r || myRole === 'spectator') return;
+
+    const opponentId = myRole === 'white' ? r.black_id : r.white_id;
+    if (!opponentId) return;
+
+    const opponentOnline = list.some((p) => p.player_id === opponentId);
+
+    if (opponentOnline) {
+      this.opponentEverSeenOnline = true;
+      if (this.disconnectGraceTimer) {
+        clearTimeout(this.disconnectGraceTimer);
+        this.disconnectGraceTimer = null;
+      }
+      if (this.opponentDisconnected()) {
+        this.opponentDisconnected.set(false);
+        this.showDisconnectModal.set(false);
+        this.choseKeepWaiting.set(false);
+        this.toast.show('✅ Đối thủ đã quay lại phòng!', 'success');
+      }
+      return;
+    }
+
+    // Opponent is offline while playing (after having been online)
+    if (r.status === 'playing' && this.opponentEverSeenOnline && !this.opponentDisconnected()) {
+      if (!this.disconnectGraceTimer) {
+        this.disconnectGraceTimer = setTimeout(() => {
+          this.disconnectGraceTimer = null;
+          const latestRoom = this.room();
+          const stillOffline = !this.onlinePlayerIds().has(opponentId);
+          if (latestRoom?.status === 'playing' && stillOffline) {
+            this.opponentDisconnected.set(true);
+            if (!this.choseKeepWaiting()) {
+              this.showDisconnectModal.set(true);
+            }
+          }
+        }, 3000);
+      }
+    }
+  }
+
+  private syncClocksFromRoom(r: ChessRoom): void {
+    const { whiteMs, blackMs } = this.chessService.computeRemainingTimes(r);
+    this.whiteRemainingMs.set(whiteMs);
+    this.blackRemainingMs.set(blackMs);
+  }
+
+  private onClockTick(): void {
+    const r = this.room();
+    if (!r || r.status !== 'playing') return;
+
+    const { whiteMs, blackMs } = this.chessService.computeRemainingTimes(r);
+    this.whiteRemainingMs.set(whiteMs);
+    this.blackRemainingMs.set(blackMs);
+
+    // Trigger timeout once when either player's clock reaches 0
+    if ((whiteMs <= 0 || blackMs <= 0) && this.timeoutClaimedForRoomFen !== r.fen) {
+      const timedOutColor: ChessColor = whiteMs <= 0 ? 'white' : 'black';
+      // Only active players trigger the DB update to avoid spectator writes
+      if (this.role() !== 'spectator') {
+        this.timeoutClaimedForRoomFen = r.fen;
+        this.chessService.claimTimeout(r, timedOutColor).then((res) => {
+          if (res.ok && res.data) {
+            this.handleRealtimeRoomUpdate(res.data);
+          }
+        });
+      }
+    }
+  }
+
+  // Board Move & Promotion
+  onBoardMove(event: BoardMoveEvent): void {
+    this.executeMove(event.from, event.to);
+  }
+
+  onPromotionRequired(event: PromotionRequestEvent): void {
+    this.sound.playClick();
+    this.pendingPromotion.set(event);
+  }
+
+  confirmPromotion(piece: 'q' | 'r' | 'b' | 'n'): void {
+    const promo = this.pendingPromotion();
+    if (!promo) return;
+    this.pendingPromotion.set(null);
+    this.executeMove(promo.from, promo.to, piece);
+  }
+
+  private async executeMove(
+    from: Square,
+    to: Square,
+    promotion?: 'q' | 'r' | 'b' | 'n'
+  ): Promise<void> {
+    const r = this.room();
+    const myRole = this.role();
+    if (!r || r.status !== 'playing' || myRole === 'spectator' || this.busyAction()) return;
+
+    const chess = new Chess(r.fen);
+    let move;
+    try {
+      move = chess.move({ from, to, promotion: promotion ?? 'q' });
+    } catch {
+      return;
+    }
+    if (!move) return;
+
+    // Determine end of game
+    let status: 'playing' | 'finished' = 'playing';
+    let winner: ChessColor | 'draw' | null = null;
+    let endReason: string | null = null;
+
+    if (chess.isCheckmate()) {
+      status = 'finished';
+      winner = myRole;
+      endReason = 'checkmate';
+    } else if (chess.isStalemate()) {
+      status = 'finished';
+      winner = 'draw';
+      endReason = 'stalemate';
+    } else if (chess.isInsufficientMaterial()) {
+      status = 'finished';
+      winner = 'draw';
+      endReason = 'insufficient_material';
+    } else if (chess.isThreefoldRepetition()) {
+      status = 'finished';
+      winner = 'draw';
+      endReason = 'threefold_repetition';
+    } else if (chess.isDraw()) {
+      status = 'finished';
+      winner = 'draw';
+      endReason = 'draw';
+    }
+
+    this.busyAction.set(true);
+    try {
+      const res = await this.chessService.commitMove({
+        room: r,
+        nextFen: chess.fen(),
+        lastMove: { from, to },
+        status,
+        winner,
+        endReason,
+      });
+
+      if (!res.ok) {
+        this.toast.show(res.error ?? 'Không thể lưu nước đi.', 'danger');
+        return;
+      }
+      if (res.data) {
+        this.handleRealtimeRoomUpdate(res.data);
+      }
+    } finally {
+      this.busyAction.set(false);
+    }
+  }
+
+  // Match Actions
+  async addFiveMinutes(): Promise<void> {
+    const r = this.room();
+    const myRole = this.role();
+    if (!r || myRole === 'spectator' || r.status !== 'playing' || this.busyAction()) return;
+
+    this.sound.playClick();
+    this.busyAction.set(true);
+    try {
+      const res = await this.chessService.addTimeToOpponent(r, myRole);
+      if (!res.ok) {
+        this.toast.show(res.error ?? 'Không thể tăng giờ.', 'danger');
+        return;
+      }
+      if (res.data) {
+        this.room.set(res.data);
+        this.syncClocksFromRoom(res.data);
+      }
+      this.toast.show('⏱️ Đã cộng thêm +5 phút cho đối thủ!', 'success');
+    } finally {
+      this.busyAction.set(false);
+    }
+  }
+
+  async offerDraw(): Promise<void> {
+    const r = this.room();
+    const myRole = this.role();
+    if (!r || myRole === 'spectator' || r.status !== 'playing' || this.busyAction()) return;
+
+    this.sound.playClick();
+    this.busyAction.set(true);
+    try {
+      const res = await this.chessService.offerDraw(r, myRole);
+      if (!res.ok) {
+        this.toast.show(res.error ?? 'Không thể gửi đề nghị hòa.', 'danger');
+        return;
+      }
+      if (res.data) {
+        this.room.set(res.data);
+      }
+      this.toast.show('🤝 Đã gửi lời đề nghị hòa tới đối thủ.', 'info');
+    } finally {
+      this.busyAction.set(false);
+    }
+  }
+
+  async respondDraw(accept: boolean): Promise<void> {
+    const r = this.room();
+    if (!r || this.busyAction()) return;
+
+    this.sound.playClick();
+    this.busyAction.set(true);
+    try {
+      const res = await this.chessService.respondDraw(r, accept);
+      if (!res.ok) {
+        this.toast.show(res.error ?? 'Không thể phản hồi đề nghị hòa.', 'danger');
+        return;
+      }
+      if (res.data) {
+        this.handleRealtimeRoomUpdate(res.data);
+      }
+      if (!accept) {
+        this.toast.show('Đã từ chối đề nghị hòa. Tiếp tục trận đấu!', 'info');
+      }
+    } finally {
+      this.busyAction.set(false);
+    }
+  }
+
+  openResignConfirm(): void {
+    this.sound.playClick();
+    this.showResignModal.set(true);
+  }
+
+  async confirmResign(): Promise<void> {
+    const r = this.room();
+    const myRole = this.role();
+    if (!r || myRole === 'spectator' || this.busyAction()) return;
+
+    this.showResignModal.set(false);
+    this.busyAction.set(true);
+    try {
+      const res = await this.chessService.resign(r, myRole);
+      if (!res.ok) {
+        this.toast.show(res.error ?? 'Không thể đầu hàng.', 'danger');
+        return;
+      }
+      if (res.data) {
+        this.handleRealtimeRoomUpdate(res.data);
+      }
+    } finally {
+      this.busyAction.set(false);
+    }
+  }
+
+  keepWaitingForOpponent(): void {
+    this.sound.playClick();
+    this.showDisconnectModal.set(false);
+    this.choseKeepWaiting.set(true);
+  }
+
+  async claimWinByDisconnect(): Promise<void> {
+    const r = this.room();
+    const myRole = this.role();
+    if (!r || myRole === 'spectator' || this.busyAction()) return;
+
+    this.showDisconnectModal.set(false);
+    this.busyAction.set(true);
+    try {
+      const res = await this.chessService.claimDisconnectWin(r, myRole);
+      if (!res.ok) {
+        this.toast.show(res.error ?? 'Không thể xử thắng.', 'danger');
+        return;
+      }
+      if (res.data) {
+        this.handleRealtimeRoomUpdate(res.data);
+      }
+    } finally {
+      this.busyAction.set(false);
+    }
+  }
+
+  async requestRematch(): Promise<void> {
+    const r = this.room();
+    const myRole = this.role();
+    if (!r || myRole === 'spectator' || r.status !== 'finished' || this.busyAction()) return;
+
+    this.sound.playClick();
+    this.busyAction.set(true);
+    try {
+      const res = await this.chessService.requestRematch(r, myRole);
+      if (!res.ok) {
+        this.toast.show(res.error ?? 'Không thể tạo ván chơi lại.', 'danger');
+        return;
+      }
+      if (res.data) {
+        this.handleRealtimeRoomUpdate(res.data);
+      }
+    } finally {
+      this.busyAction.set(false);
+    }
+  }
+
+  toggleSpectatorFlip(): void {
+    this.sound.playClick();
+    this.spectatorFlipped.update((v) => !v);
+  }
+
+  async copyInviteLink(): Promise<void> {
+    this.sound.playClick();
+    const url = window.location.href;
+    try {
+      await navigator.clipboard.writeText(url);
+      this.toast.show('Đã copy link!', 'success');
+    } catch {
+      // Fallback for older mobile browsers
+      const input = document.createElement('input');
+      input.value = url;
+      document.body.appendChild(input);
+      input.select();
+      document.execCommand('copy');
+      document.body.removeChild(input);
+      this.toast.show('Đã copy link!', 'success');
+    }
+  }
+
+  async sendEmoji(emoji: string): Promise<void> {
+    if (this.emojiCooldown()) return;
+    const senderName = this.identity.player()?.name ?? 'Người chơi';
+
+    this.emojiCooldown.set(true);
+    setTimeout(() => this.emojiCooldown.set(false), 550);
+
+    await this.chessService.sendEmoji(this.channel, emoji, senderName);
+  }
+
+  private spawnFloatingEmoji(emoji: string, senderName: string): void {
+    this.sound.playEmoji();
+    const id = this.nextEmojiId++;
+    const leftPercent = 18 + Math.random() * 64;
+    this.floatingEmojis.update((list) => [...list, { id, emoji, senderName, leftPercent }]);
+
+    setTimeout(() => {
+      this.floatingEmojis.update((list) => list.filter((e) => e.id !== id));
+    }, 2400);
+  }
+
+  // Visual Helpers
+  clockClass(slot: PlayerDisplaySlot, isPlaying: boolean): string {
+    if (isPlaying && slot.isTurn && slot.isLowTime) {
+      return 'bg-neo-coral text-ink animate-pulse';
+    }
+    if (isPlaying && slot.isTurn) {
+      return 'bg-ink text-neo-yellow';
+    }
+    return 'bg-white text-ink';
+  }
+
+  statusStripClass(): string {
+    const r = this.room();
+    if (!r) return 'bg-white';
+    if (r.status === 'finished') return 'bg-neo-purple';
+    if (this.isInCheck()) return 'bg-neo-coral';
+    if (this.canMoveNow()) return 'bg-neo-lime';
+    return 'bg-cream-dark';
+  }
+
+  gameOverEmoji(): string {
+    const r = this.room();
+    const myRole = this.role();
+    if (!r) return '♟️';
+    if (r.winner === 'draw') return '🤝';
+    if (myRole === 'spectator') return '🏆';
+    return r.winner === myRole ? '🏆' : '💪';
+  }
+
+  gameOverBadgeClass(): string {
+    const r = this.room();
+    const myRole = this.role();
+    if (!r || r.winner === 'draw') return 'bg-neo-sky';
+    if (myRole === 'spectator') return 'bg-neo-yellow';
+    return r.winner === myRole ? 'bg-neo-lime' : 'bg-neo-coral';
+  }
+
+  gameOverHeadline(): string {
+    const r = this.room();
+    const myRole = this.role();
+    if (!r) return '';
+    if (r.winner === 'draw') return 'Ván cờ hòa!';
+    if (myRole === 'spectator') {
+      return r.winner === 'white'
+        ? `${r.white_name || 'Quân Trắng'} thắng!`
+        : `${r.black_name || 'Quân Đen'} thắng!`;
+    }
+    return r.winner === myRole ? 'Bạn đã chiến thắng!' : 'Bạn đã thua ván này!';
+  }
+
+  endReasonLabel(reason: string | null): string {
+    switch (reason) {
+      case 'checkmate':
+        return 'Chiếu hết (Checkmate)';
+      case 'timeout':
+        return 'Hết thời gian (Timeout)';
+      case 'resign':
+        return 'Đối thủ đã đầu hàng';
+      case 'draw_agreement':
+        return 'Hai bên đồng ý hòa';
+      case 'opponent_left':
+        return 'Đối thủ đã rời phòng / mất kết nối';
+      case 'stalemate':
+        return 'Hòa cờ — Hết nước đi hợp lệ (Stalemate)';
+      case 'insufficient_material':
+        return 'Hòa cờ — Không đủ lực lượng chiếu hết';
+      case 'threefold_repetition':
+        return 'Hòa cờ — Lặp lại thế cờ 3 lần';
+      default:
+        return 'Trận đấu đã khép lại';
+    }
+  }
+}

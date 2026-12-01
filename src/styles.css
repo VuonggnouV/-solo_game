@@ -1,0 +1,186 @@
+@import 'tailwindcss';
+
+@theme {
+  --font-sans: 'Lexend', 'Space Grotesk', system-ui, -apple-system, sans-serif;
+  --font-display: 'Space Grotesk', 'Lexend', system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+
+  --color-cream: #FFFDF5;
+  --color-cream-dark: #FAF4E8;
+  --color-ink: #111111;
+  --color-neo-yellow: #FFD600;
+  --color-neo-lime: #A3E635;
+  --color-neo-purple: #C4B5FD;
+  --color-neo-pink: #F9A8D4;
+  --color-neo-coral: #FF6B6B;
+  --color-neo-sky: #7DD3FC;
+  --color-board-light: #FFFBEB;
+  --color-board-dark: #86EFAC;
+  --color-board-last: #FDE047;
+}
+
+@layer base {
+  html,
+  body {
+    font-family: var(--font-sans);
+    background-color: #FFFDF5;
+    color: #111111;
+    overflow-x: hidden;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  body {
+    background-image: radial-gradient(rgba(17, 17, 17, 0.1) 1.25px, transparent 1.25px);
+    background-size: 20px 20px;
+  }
+}
+
+/* Neo-Brutalism Signature Reusable Classes */
+.neo-card {
+  background-color: #ffffff;
+  border: 2px solid #111111;
+  border-radius: 0.75rem;
+  box-shadow: 4px 4px 0px #111111;
+}
+
+@media (min-width: 768px) {
+  .neo-card-lg {
+    border-width: 3px;
+    box-shadow: 6px 6px 0px #111111;
+  }
+}
+
+.neo-card-lg {
+  background-color: #ffffff;
+  border: 2.5px solid #111111;
+  border-radius: 0.75rem;
+  box-shadow: 5px 5px 0px #111111;
+}
+
+.neo-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  min-height: 44px;
+  padding: 0.5rem 1rem;
+  font-weight: 700;
+  color: #111111;
+  border: 2px solid #111111;
+  border-radius: 0.5rem;
+  box-shadow: 4px 4px 0px #111111;
+  transition: transform 0.1s ease, box-shadow 0.1s ease, background-color 0.15s ease;
+  cursor: pointer;
+  user-select: none;
+}
+
+.neo-btn:hover:not(:disabled) {
+  transform: translate(1px, 1px);
+  box-shadow: 3px 3px 0px #111111;
+}
+
+.neo-btn:active:not(:disabled) {
+  transform: translate(3px, 3px);
+  box-shadow: 0px 0px 0px #111111;
+}
+
+.neo-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+  box-shadow: 2px 2px 0px #111111;
+}
+
+.neo-btn-sm {
+  min-height: 38px;
+  padding: 0.35rem 0.75rem;
+  box-shadow: 3px 3px 0px #111111;
+}
+
+.neo-btn-sm:active:not(:disabled) {
+  transform: translate(2px, 2px);
+  box-shadow: 0px 0px 0px #111111;
+}
+
+.neo-input {
+  width: 100%;
+  min-height: 44px;
+  padding: 0.5rem 0.875rem;
+  background-color: #ffffff;
+  color: #111111;
+  font-weight: 600;
+  border: 2px solid #111111;
+  border-radius: 0.5rem;
+  box-shadow: 3px 3px 0px #111111;
+  outline: none;
+  transition: box-shadow 0.12s ease, transform 0.12s ease;
+}
+
+.neo-input:focus {
+  background-color: #FFFDF5;
+  box-shadow: 4px 4px 0px #111111;
+}
+
+.neo-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.15rem 0.55rem;
+  font-size: 0.75rem;
+  font-weight: 700;
+  border: 2px solid #111111;
+  border-radius: 0.5rem;
+  box-shadow: 2px 2px 0px #111111;
+}
+
+/* Keyframes */
+@keyframes checkPulse {
+  0%,
+  100% {
+    background-color: #FF6B6B;
+  }
+  50% {
+    background-color: #FCA5A5;
+  }
+}
+
+.animate-check-pulse {
+  animation: checkPulse 1s ease-in-out infinite;
+}
+
+@keyframes floatEmojiUp {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, 16px) scale(0.6) rotate(-8deg);
+  }
+  15% {
+    opacity: 1;
+    transform: translate(-50%, -10px) scale(1.18) rotate(6deg);
+  }
+  80% {
+    opacity: 1;
+    transform: translate(-50%, -140px) scale(1) rotate(-4deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -190px) scale(0.85) rotate(8deg);
+  }
+}
+
+.animate-float-emoji {
+  animation: floatEmojiUp 2.3s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes popIn {
+  0% {
+    opacity: 0;
+    transform: scale(0.92) translateY(8px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+.animate-pop-in {
+  animation: popIn 0.18s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
