@@ -212,7 +212,7 @@ export class MonopolyService {
     callbacks: {
       onRoomChange: (room: MonopolyRoom) => void;
       onPresenceSync: (presences: MonopolyPresence[]) => void;
-      onReactionBroadcast: (payload: { text: string; senderName: string }) => void;
+      onReactionBroadcast: (payload: { text: string; senderName: string; senderId: string }) => void;
       onSubscribed?: () => void;
     }
   ): RealtimeChannel {
@@ -254,11 +254,14 @@ export class MonopolyService {
         callbacks.onPresenceSync(flat);
       })
       .on('broadcast', { event: 'reaction' }, (payload) => {
-        const data = payload['payload'] as { text?: string; senderName?: string } | undefined;
+        const data = payload['payload'] as
+          | { text?: string; senderName?: string; senderId?: string }
+          | undefined;
         if (data?.text) {
           callbacks.onReactionBroadcast({
             text: data.text,
             senderName: data.senderName ?? 'Người chơi',
+            senderId: data.senderId ?? '',
           });
         }
       })
@@ -289,13 +292,14 @@ export class MonopolyService {
   async sendReaction(
     channel: RealtimeChannel | null,
     text: string,
-    senderName: string
+    senderName: string,
+    senderId: string
   ): Promise<void> {
     if (!channel) return;
     await channel.send({
       type: 'broadcast',
       event: 'reaction',
-      payload: { text, senderName },
+      payload: { text, senderName, senderId },
     });
   }
 

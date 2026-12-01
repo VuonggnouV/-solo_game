@@ -1,10 +1,11 @@
 import { Component, OnDestroy, OnInit, computed, inject, signal } from '@angular/core';
+import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { RealtimeChannel } from '@supabase/supabase-js';
 import { IdentityService } from '../../core/services/identity.service';
 import { SoundService } from '../../core/services/sound.service';
 import { ToastService } from '../../core/services/toast.service';
-import { MonopolyBoardComponent } from './monopoly-board.component';
+import { BoardChatBubble, MonopolyBoardComponent } from './monopoly-board.component';
 import { STREET_GROUP_COLORS, getTileById } from './monopoly.data';
 import {
   buildHouseOnTile,
@@ -69,7 +70,7 @@ const QUICK_REACTIONS = [
 @Component({
   selector: 'app-monopoly-room',
   standalone: true,
-  imports: [RouterLink, MonopolyBoardComponent, MonopolyGuideModalComponent],
+  imports: [FormsModule, RouterLink, MonopolyBoardComponent, MonopolyGuideModalComponent],
   template: `
     <div
       class="mono-theme relative overflow-x-hidden pb-6"
@@ -285,20 +286,7 @@ const QUICK_REACTIONS = [
               </div>
             }
 
-            <!-- Floating Text Reactions Overlay -->
-            <div class="pointer-events-none fixed inset-x-0 bottom-20 z-40 overflow-hidden h-52" aria-hidden="true">
-              @for (item of floatingReactions(); track item.id) {
-                <div
-                  class="animate-float-emoji absolute bottom-2 rounded-2xl border-2 border-slate-900 bg-white px-3 py-1.5 text-xs sm:text-sm font-black text-slate-900 shadow-[0_4px_0_#0F172A]"
-                  [style.left.%]="item.leftPercent"
-                >
-                  <span class="text-sky-700 mr-1">{{ item.senderName }}:</span>
-                  <span>{{ item.text }}</span>
-                </div>
-              }
-            </div>
-
-            <!-- 4 Player Cards Grid (Compact 2x2 on Mobile, 4 Corners around Board on Desktop) -->
+            <!-- 4 Player Cards Grid -->
             <div class="grid grid-cols-2 gap-2 mb-2 lg:grid-cols-4 lg:gap-3 lg:mb-0">
               @for (p of r.game_state.players; track p.id; let idx = $index) {
                 <div
@@ -407,9 +395,10 @@ const QUICK_REACTIONS = [
               </div>
             }
 
-            <!-- Center 3D Isometric Diamond Board -->
+            <!-- Center Square Board (with Comic Tile Callout & Pawn-Anchored Chat Bubbles) -->
             <app-monopoly-board
               [state]="r.game_state"
+              [myPlayerId]="myId()"
               [displayPositions]="displayPositions()"
               [hoppingPlayerId]="hoppingPlayerId()"
               [displayedDice]="displayedDice()"
@@ -424,47 +413,74 @@ const QUICK_REACTIONS = [
               [phaseCountdownSec]="phaseCountdownSec()"
               [centerStatusHint]="centerStatusHint()"
               [compactLandscape]="landscapeMode()"
+              [inspectedTileId]="inspectedTileId()"
+              [chatBubbles]="floatingReactions()"
               (rollTap)="onRollTap()"
               (endTurnTap)="onEndTurn()"
               (tileSelected)="onTileClick($event)"
+              (calloutClosed)="inspectedTileId.set(null)"
+              (manageOwnedClicked)="openPropertyManager()"
             />
 
-            <!-- Bottom Controls Bar: Property Manager + Quick Text Reactions -->
-            <div class="mx-auto mt-2 flex max-w-3xl flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-              <div class="flex items-center gap-2">
-                @if (myPlayer() && !myPlayer()!.bankrupt) {
-                  <button
-                    type="button"
-                    (click)="openPropertyManager()"
-                    class="mono-candy-btn mono-candy-btn-sm bg-violet-300 text-xs sm:text-sm text-slate-950"
-                  >
-                    Quản lý tài sản ({{ myOwnedTileIds().length }} ô)
-                  </button>
-                }
-                @if (r.status === 'finished') {
-                  <button
-                    type="button"
-                    (click)="showVictoryModal.set(true)"
-                    class="mono-candy-btn mono-candy-btn-sm bg-amber-400 text-xs sm:text-sm text-slate-950"
-                  >
-                    Xem bảng xếp hạng
-                  </button>
-                }
+            <!-- Bottom Controls Bar: Property Manager + Quick Chat + Custom Chat Input -->
+            <div class="mx-auto mt-2 flex max-w-3xl flex-col gap-2">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="flex items-center gap-2">
+                  @if (myPlayer() && !myPlayer()!.bankrupt) {
+                    <button
+                      type="button"
+                      (click)="openPropertyManager()"
+                      class="mono-candy-btn mono-candy-btn-sm bg-violet-300 text-xs sm:text-sm text-slate-950"
+                    >
+                      Quản lý tài sản ({{ myOwnedTileIds().length }} ô)
+                    </button>
+                  }
+                  @if (r.status === 'finished') {
+                    <button
+                      type="button"
+                      (click)="showVictoryModal.set(true)"
+                      class="mono-candy-btn mono-candy-btn-sm bg-amber-400 text-xs sm:text-sm text-slate-950"
+                    >
+                      Xem bảng xếp hạng
+                    </button>
+                  }
+                </div>
+
+                <!-- Quick Text Reactions -->
+                <div class="flex flex-wrap items-center gap-1.5">
+                  @for (txt of quickReactions; track txt) {
+                    <button
+                      type="button"
+                      (click)="sendReaction(txt)"
+                      [disabled]="reactionCooldown()"
+                      class="mono-candy-btn mono-candy-btn-sm bg-white text-[11px] sm:text-xs text-slate-800 px-2.5"
+                    >
+                      {{ txt }}
+                    </button>
+                  }
+                </div>
               </div>
 
-              <!-- Quick Text Reactions (Clean text, no emoji clutter) -->
-              <div class="flex flex-wrap items-center gap-1.5">
-                @for (txt of quickReactions; track txt) {
-                  <button
-                    type="button"
-                    (click)="sendReaction(txt)"
-                    [disabled]="reactionCooldown()"
-                    class="mono-candy-btn mono-candy-btn-sm bg-white text-[11px] sm:text-xs text-slate-800 px-2.5"
-                  >
-                    {{ txt }}
-                  </button>
-                }
-              </div>
+              <!-- Custom Chat Input (Floats above sender's pawn on the board!) -->
+              <form (ngSubmit)="sendCustomChat()" class="flex items-center gap-2">
+                <input
+                  type="text"
+                  name="customChat"
+                  maxlength="40"
+                  [ngModel]="customChatText()"
+                  (ngModelChange)="customChatText.set($event)"
+                  placeholder="Nhập lời chọc ghẹo hoặc chat nhanh (tối đa 40 ký tự)..."
+                  autocomplete="off"
+                  class="flex-1 min-h-[38px] rounded-xl border-2 border-slate-900 bg-white px-3 py-1.5 text-xs sm:text-sm font-bold text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-sky-400"
+                />
+                <button
+                  type="submit"
+                  [disabled]="reactionCooldown() || !customChatText().trim()"
+                  class="mono-candy-btn mono-candy-btn-sm bg-sky-300 text-xs sm:text-sm text-slate-950 shrink-0 px-4"
+                >
+                  Gửi
+                </button>
+              </form>
             </div>
           </main>
         }
@@ -523,83 +539,6 @@ const QUICK_REACTIONS = [
                     Mua {{ money(tile.price ?? 0) }}
                   </button>
                 </div>
-              </div>
-            </div>
-          </div>
-        }
-
-        <!-- POPOVER: TILE INFO (Tap anywhere to dismiss) -->
-        @if (inspectedTile(); as infoTile) {
-          <div
-            class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/35 p-4"
-            (click)="inspectedTileId.set(null)"
-          >
-            <div
-              class="mono-card animate-pop-in w-[86vw] max-w-xs overflow-hidden bg-white"
-              (click)="inspectedTileId.set(null)"
-            >
-              <div
-                class="border-b-2 border-slate-900 px-3.5 py-2.5 text-center"
-                [style.background-color]="tileHeaderColor(infoTile.id)"
-              >
-                <div class="rounded-lg bg-white/90 px-2 py-1 text-sm sm:text-base font-black text-slate-900">
-                  {{ infoTile.name }}
-                </div>
-              </div>
-
-              <div class="p-3.5 text-xs sm:text-sm font-bold text-slate-800 space-y-1.5">
-                @if (infoTile.price) {
-                  <div class="flex justify-between">
-                    <span class="text-slate-500">Chủ sở hữu:</span>
-                    <span class="font-black text-slate-900">{{ tileOwnerLabel(infoTile.id) }}</span>
-                  </div>
-                  <div class="flex justify-between">
-                    <span class="text-slate-500">Trạng thái:</span>
-                    <span class="font-black text-sky-700">{{ propertyStatusText(infoTile.id) }}</span>
-                  </div>
-                  <div class="flex justify-between">
-                    <span class="text-slate-500">Giá mua:</span>
-                    <span class="font-mono font-black text-emerald-700">{{ money(infoTile.price) }}</span>
-                  </div>
-                  @if (infoTile.type === 'street' && infoTile.rents) {
-                    <div class="flex justify-between">
-                      <span class="text-slate-500">Thuê trống / KS:</span>
-                      <span class="font-mono">{{ money(infoTile.rents[0]) }} / {{ money(infoTile.rents[5]) }}</span>
-                    </div>
-                    <div class="flex justify-between">
-                      <span class="text-slate-500">Giá xây nhà:</span>
-                      <span class="font-mono">{{ money(infoTile.buildCost ?? 0) }}</span>
-                    </div>
-                  }
-                } @else if (infoTile.taxAmount) {
-                  <p class="text-center text-rose-700 font-black">Đóng thuế: -{{ money(infoTile.taxAmount) }}</p>
-                } @else if (infoTile.type === 'go') {
-                  <p class="text-center text-emerald-700 font-black">Đi qua hoặc dừng lại nhận +200k</p>
-                } @else if (infoTile.type === 'parking') {
-                  <p class="text-center text-slate-700">Dừng tại đây bị mất 1 lượt kế tiếp.</p>
-                } @else if (infoTile.type === 'jail') {
-                  <p class="text-center text-slate-700">Vùng ngoài: Thăm tù • Ô song sắt: Trong tù.</p>
-                } @else if (infoTile.type === 'goto_jail') {
-                  <p class="text-center text-rose-700 font-black">Vào thẳng Trong tù (ô 10), không nhận 200k.</p>
-                } @else {
-                  <p class="text-center text-slate-700">Rút 1 thẻ {{ infoTile.type === 'chance' ? 'Cơ Hội' : 'Khí Vận' }} tuần tự.</p>
-                }
-
-                @if (isOwnedByMe(infoTile.id)) {
-                  <div class="pt-2" (click)="$event.stopPropagation()">
-                    <button
-                      type="button"
-                      (click)="inspectedTileId.set(null); openPropertyManager()"
-                      class="mono-candy-btn mono-candy-btn-sm w-full bg-violet-300 text-xs text-slate-950"
-                    >
-                      Xây nhà / Thế chấp ô này
-                    </button>
-                  </div>
-                }
-
-                <p class="pt-1 text-center text-[10px] font-bold text-slate-400">
-                  Chạm bất kỳ đâu để đóng
-                </p>
               </div>
             </div>
           </div>
@@ -986,8 +925,9 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
   readonly isRollLocked = signal<boolean>(false);
   readonly diceJustLanded = signal<boolean>(false);
   readonly moneyPopups = signal<FloatingMoneyPopup[]>([]);
-  readonly floatingReactions = signal<FloatingReaction[]>([]);
+  readonly floatingReactions = signal<BoardChatBubble[]>([]);
   readonly reactionCooldown = signal<boolean>(false);
+  readonly customChatText = signal<string>('');
 
   // Spam-Tap 5s Dice State
   readonly spamTapActive = signal<boolean>(false);
@@ -1226,7 +1166,8 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
           this.refreshRoomFromDb();
         }
       },
-      onReactionBroadcast: (payload) => this.spawnReaction(payload.text, payload.senderName),
+      onReactionBroadcast: (payload) =>
+        this.spawnReaction(payload.text, payload.senderName, payload.senderId),
       onSubscribed: () => {
         const latest = this.room();
         if (latest) {
@@ -1668,7 +1609,8 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
 
   onTileClick(tileId: number): void {
     this.sound.playClick();
-    this.inspectedTileId.set(tileId);
+    // Toggle behavior: clicking the same tile again closes the comic speech-bubble callout!
+    this.inspectedTileId.update((curr) => (curr === tileId ? null : tileId));
   }
 
   tileOwnerLabel(tileId: number): string {
@@ -1740,12 +1682,20 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
     }
   }
 
+  async sendCustomChat(): Promise<void> {
+    const text = this.customChatText().trim().slice(0, 40);
+    if (!text || this.reactionCooldown()) return;
+    this.customChatText.set('');
+    await this.sendReaction(text);
+  }
+
   async sendReaction(text: string): Promise<void> {
     if (this.reactionCooldown()) return;
     const name = this.identity.player()?.name ?? 'Người chơi';
+    const senderId = this.myId();
     this.reactionCooldown.set(true);
     setTimeout(() => this.reactionCooldown.set(false), 700);
-    await this.monopolyService.sendReaction(this.channel, text, name);
+    await this.monopolyService.sendReaction(this.channel, text, name, senderId);
   }
 
   private spawnMoneyPopup(playerId: string, delta: number): void {
@@ -1758,14 +1708,13 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
     }, 1850);
   }
 
-  private spawnReaction(text: string, senderName: string): void {
+  private spawnReaction(text: string, senderName: string, senderId: string): void {
     this.sound.playEmoji();
     const id = this.reactionNextId++;
-    const leftPercent = 20 + Math.random() * 60;
-    this.floatingReactions.update((list) => [...list, { id, text, senderName, leftPercent }]);
+    this.floatingReactions.update((list) => [...list, { id, text, senderName, senderId }]);
     setTimeout(() => {
       this.floatingReactions.update((list) => list.filter((r) => r.id !== id));
-    }, 2350);
+    }, 2400);
   }
 
   private triggerConfetti(): void {

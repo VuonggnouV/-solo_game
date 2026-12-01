@@ -355,25 +355,32 @@ function resolveTileLanding(
   player: MonopolyPlayer,
   diceSum: number,
   now: number,
-  options?: { doubleTransport?: boolean; forceSupermarket10x?: boolean }
+  options?: { doubleTransport?: boolean; forceSupermarket10x?: boolean; autoEndTurn?: boolean }
 ): void {
   const tile = getTileById(player.position);
-  const nextPhaseIfDone: 'await_roll' | 'turn_end' = state.extraRollEarned
-    ? 'await_roll'
-    : 'turn_end';
+  const autoEnd = Boolean(options?.autoEndTurn);
+  const nextPhaseIfDone: 'await_roll' | 'turn_end' =
+    !autoEnd && state.extraRollEarned ? 'await_roll' : 'turn_end';
+
+  const finishOrAdvance = () => {
+    if (autoEnd) {
+      advanceTurnInternal(state, now);
+    } else {
+      state.phase = nextPhaseIfDone;
+      state.phaseDeadlineAt = now + PHASE_TIMEOUT_MS;
+    }
+  };
 
   switch (tile.type) {
     case 'go': {
       state.lastMessage = `${player.name} dừng tại ô Bắt đầu (+${formatMonopolyMoney(PASS_GO_BONUS)}).`;
-      state.phase = nextPhaseIfDone;
-      state.phaseDeadlineAt = now + PHASE_TIMEOUT_MS;
+      finishOrAdvance();
       return;
     }
 
     case 'jail': {
       state.lastMessage = `${player.name} ghé thăm nhà tù Quy Nhơn.`;
-      state.phase = nextPhaseIfDone;
-      state.phaseDeadlineAt = now + PHASE_TIMEOUT_MS;
+      finishOrAdvance();
       return;
     }
 
@@ -382,8 +389,12 @@ function resolveTileLanding(
       state.extraRollEarned = false;
       player.consecutiveDoubles = 0;
       state.lastMessage = `${player.name} vào Bãi đậu xe miễn phí — bị mất 1 lượt kế tiếp!`;
-      state.phase = 'turn_end';
-      state.phaseDeadlineAt = now + PHASE_TIMEOUT_MS;
+      if (autoEnd) {
+        advanceTurnInternal(state, now);
+      } else {
+        state.phase = 'turn_end';
+        state.phaseDeadlineAt = now + PHASE_TIMEOUT_MS;
+      }
       return;
     }
 
@@ -397,7 +408,11 @@ function resolveTileLanding(
       player.cash -= tax;
       pushMoneyDelta(state, player.id, -tax);
       state.lastMessage = `${player.name} đóng ${tile.name}: -${formatMonopolyMoney(tax)}.`;
-      setDebtOrContinue(state, player, null, tile.name, now, nextPhaseIfDone);
+      if (autoEnd && player.cash >= 0) {
+        advanceTurnInternal(state, now);
+      } else {
+        setDebtOrContinue(state, player, null, tile.name, now, nextPhaseIfDone);
+      }
       return;
     }
 
@@ -432,15 +447,13 @@ function resolveTileLanding(
 
       if (prop.ownerId === player.id) {
         state.lastMessage = `${player.name} ghé thăm tài sản của mình tại ${tile.name}.`;
-        state.phase = nextPhaseIfDone;
-        state.phaseDeadlineAt = now + PHASE_TIMEOUT_MS;
+        finishOrAdvance();
         return;
       }
 
       if (prop.mortgaged) {
         state.lastMessage = `${tile.name} đang thế chấp — ${player.name} không phải trả tiền thuê.`;
-        state.phase = nextPhaseIfDone;
-        state.phaseDeadlineAt = now + PHASE_TIMEOUT_MS;
+        finishOrAdvance();
         return;
       }
 
@@ -462,7 +475,11 @@ function resolveTileLanding(
         pushMoneyDelta(state, owner.id, rent);
       }
       state.lastMessage = `${player.name} trả ${formatMonopolyMoney(rent)} tiền thuê tại ${tile.name} cho ${owner?.name ?? 'chủ đất'}.`;
-      setDebtOrContinue(state, player, owner?.id ?? null, `Tiền thuê ${tile.name}`, now, nextPhaseIfDone);
+      if (autoEnd && player.cash >= 0) {
+        advanceTurnInternal(state, now);
+      } else {
+        setDebtOrContinue(state, player, owner?.id ?? null, `Tiền thuê ${tile.name}`, now, nextPhaseIfDone);
+      }
     }
   }
 }
@@ -524,7 +541,7 @@ export function resolveDiceRoll(
         isDouble: true,
         rolledAt: now,
       };
-      resolveTileLanding(next, player, diceSum, now);
+      resolveTileLanding(next, player, diceSum, now, { autoEndTurn: isAfkAuto });
       return bumpVersion(next);
     }
 
@@ -590,7 +607,11 @@ export function resolveDiceRoll(
     rolledAt: now,
   };
 
-  resolveTileLanding(next, player, diceSum, now);
+  if (isAfkAuto) {
+    next.extraRollEarned = false;
+  }
+
+  resolveTileLanding(next, player, diceSum, now, { autoEndTurn: isAfkAuto });
   return bumpVersion(next);
 }
 
@@ -854,8 +875,13 @@ export function skipPendingProperty(
   const tile = getTileById(tileId);
   next.pendingBuyTileId = null;
   next.lastMessage = `${player.name} bỏ qua không mua ${tile.name}.`;
-  next.phase = next.extraRollEarned ? 'await_roll' : 'turn_end';
-  next.phaseDeadlineAt = now + PHASE_TIMEOUT_MS;
+  if (isAfkAuto) {
+    // AFK timeout on buy decision -> advance directly to next player without waiting for End Turn
+    advanceTurnInternal(next, now);
+  } else {
+    next.phase = next.extraRollEarned ? 'await_roll' : 'turn_end';
+    next.phaseDeadlineAt = now + PHASE_TIMEOUT_MS;
+  }
   return bumpVersion(next);
 }
 
@@ -1175,7 +1201,12 @@ export function handlePhaseTimeout(state: MonopolyGameState, now = Date.now()): 
   }
 
   if (state.phase === 'card_reveal') {
-    return confirmActiveCard(state, now);
+    const confirmed = confirmActiveCard(state, now);
+    // If card finished into turn_end during AFK timeout, advance directly to next player
+    if (confirmed.phase === 'turn_end') {
+      return endPlayerTurn(confirmed, now);
+    }
+    return confirmed;
   }
 
   const player = getActivePlayer(state);
@@ -1183,13 +1214,15 @@ export function handlePhaseTimeout(state: MonopolyGameState, now = Date.now()): 
 
   const next = cloneState(state);
   const active = next.players[next.currentTurnIndex];
-  active.afkCount += 1;
-
-  if (active.afkCount >= 3) {
-    return declareBankruptcy(next, active.id, null, 'AFK 3 lượt liên tiếp', now);
-  }
 
   if (next.phase === 'await_roll' || next.phase === 'utility_card_roll') {
+    // Only auto-roll counts toward the 3-AFK bankruptcy strike limit!
+    if (next.phase === 'await_roll') {
+      active.afkCount += 1;
+      if (active.afkCount >= 3) {
+        return declareBankruptcy(next, active.id, null, 'AFK tự thảy xúc xắc 3 lần', now);
+      }
+    }
     const d1 = Math.floor(Math.random() * 6) + 1;
     const d2 = Math.floor(Math.random() * 6) + 1;
     return resolveDiceRoll(next, d1, d2, now, true);
