@@ -1,12 +1,9 @@
 -- ============================================================================
--- PlayBox Mini-Game Hub — Supabase Schema & Anon Permissions
--- Chạy file này trong Supabase SQL Editor để tạo bảng xiangqi_rooms (Cờ Tướng),
--- bật Realtime và cấp quyền cho role anon.
+-- PlayBox Mini-Game Hub — Unified Supabase Schema & Permissions
+-- An toàn để chạy lại nhiều lần (Idempotent), không làm mất dữ liệu cũ.
 -- ============================================================================
 
-create extension if not exists pgcrypto;
-
--- 1. Bảng accounts
+-- 1. Bảng tài khoản người chơi (accounts)
 create table if not exists public.accounts (
   id uuid primary key default gen_random_uuid(),
   username text unique not null,
@@ -15,15 +12,15 @@ create table if not exists public.accounts (
   created_at timestamptz not null default now()
 );
 
--- 2. Bảng chess_rooms (Cờ Vua)
+-- 2. Bảng phòng Cờ Vua (chess_rooms)
 create table if not exists public.chess_rooms (
   room_code text primary key,
   white_id text,
   white_name text,
-  white_is_guest boolean,
+  white_is_guest boolean default true,
   black_id text,
   black_name text,
-  black_is_guest boolean,
+  black_is_guest boolean default true,
   fen text not null default 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1',
   last_move jsonb,
   status text not null default 'waiting',
@@ -38,8 +35,8 @@ create table if not exists public.chess_rooms (
   updated_at timestamptz not null default now()
 );
 
-alter table public.chess_rooms add column if not exists white_is_guest boolean;
-alter table public.chess_rooms add column if not exists black_is_guest boolean;
+alter table public.chess_rooms add column if not exists white_is_guest boolean default true;
+alter table public.chess_rooms add column if not exists black_is_guest boolean default true;
 alter table public.chess_rooms add column if not exists end_reason text;
 alter table public.chess_rooms add column if not exists draw_offer_by text;
 alter table public.chess_rooms add column if not exists rematch_white boolean not null default false;
@@ -49,15 +46,15 @@ alter table public.chess_rooms add column if not exists black_time_ms integer no
 alter table public.chess_rooms add column if not exists last_move_at timestamptz;
 alter table public.chess_rooms add column if not exists updated_at timestamptz not null default now();
 
--- 3. Bảng xiangqi_rooms (Cờ Tướng)
+-- 3. Bảng phòng Cờ Tướng (xiangqi_rooms)
 create table if not exists public.xiangqi_rooms (
   room_code text primary key,
   red_id text,
   red_name text,
-  red_is_guest boolean,
+  red_is_guest boolean default true,
   black_id text,
   black_name text,
-  black_is_guest boolean,
+  black_is_guest boolean default true,
   fen text not null default 'rnbakabnr/9/1c5c1/p1p1p1p1p/9/9/P1P1P1P1P/1C5C1/9/RNBAKABNR r',
   last_move jsonb,
   status text not null default 'waiting',
@@ -72,7 +69,18 @@ create table if not exists public.xiangqi_rooms (
   updated_at timestamptz not null default now()
 );
 
--- 4. RPC dọn phòng quá 1 giờ
+alter table public.xiangqi_rooms add column if not exists red_is_guest boolean default true;
+alter table public.xiangqi_rooms add column if not exists black_is_guest boolean default true;
+alter table public.xiangqi_rooms add column if not exists end_reason text;
+alter table public.xiangqi_rooms add column if not exists draw_offer_by text;
+alter table public.xiangqi_rooms add column if not exists rematch_red boolean not null default false;
+alter table public.xiangqi_rooms add column if not exists rematch_black boolean not null default false;
+alter table public.xiangqi_rooms add column if not exists red_time_ms integer not null default 600000;
+alter table public.xiangqi_rooms add column if not exists black_time_ms integer not null default 600000;
+alter table public.xiangqi_rooms add column if not exists last_move_at timestamptz;
+alter table public.xiangqi_rooms add column if not exists updated_at timestamptz not null default now();
+
+-- 4. Các hàm RPC dọn phòng rác quá 1 giờ không cập nhật
 create or replace function public.cleanup_old_chess_rooms()
 returns void
 language plpgsql
@@ -95,7 +103,7 @@ begin
 end;
 $$;
 
--- 5. Bật Realtime cho chess_rooms & xiangqi_rooms
+-- 5. Bật Realtime đồng bộ đa thiết bị cho cả 2 bảng phòng
 alter table public.chess_rooms replica identity full;
 alter table public.xiangqi_rooms replica identity full;
 
@@ -116,14 +124,18 @@ begin
   end if;
 end $$;
 
--- 6. Cấp quyền cho role anon (publishable key)
+-- 6. Tắt RLS và cấp full quyền thao tác cho role anon & authenticated
+alter table public.accounts disable row level security;
+alter table public.chess_rooms disable row level security;
+alter table public.xiangqi_rooms disable row level security;
+
 grant usage on schema public to anon, authenticated;
 grant select, insert, update, delete on table public.accounts to anon, authenticated;
 grant select, insert, update, delete on table public.chess_rooms to anon, authenticated;
 grant select, insert, update, delete on table public.xiangqi_rooms to anon, authenticated;
+grant usage, select on all sequences in schema public to anon, authenticated;
 grant execute on function public.cleanup_old_chess_rooms() to anon, authenticated;
 grant execute on function public.cleanup_old_xiangqi_rooms() to anon, authenticated;
 
-alter table public.accounts disable row level security;
-alter table public.chess_rooms disable row level security;
-alter table public.xiangqi_rooms disable row level security;
+-- 7. Ép Supabase API nạp lại schema & quyền mới ngay lập tức
+notify pgrst, 'reload schema';

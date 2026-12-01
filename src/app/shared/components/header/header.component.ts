@@ -2,15 +2,14 @@ import { Component, computed, inject } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { IdentityService } from '../../../core/services/identity.service';
 import { SoundService } from '../../../core/services/sound.service';
+import { ThemeService } from '../../../core/services/theme.service';
 
 @Component({
   selector: 'app-header',
   standalone: true,
   imports: [RouterLink],
   template: `
-    <header
-      class="sticky top-0 z-40 w-full border-b border-slate-800/90 bg-[#0B1120]/90 backdrop-blur-md"
-    >
+    <header class="arena-header sticky top-0 z-40 w-full">
       <div
         class="mx-auto flex max-w-6xl items-center justify-between gap-2 px-3 py-2.5 sm:px-5"
       >
@@ -21,23 +20,38 @@ import { SoundService } from '../../../core/services/sound.service';
           class="group flex items-center gap-2.5 focus:outline-none shrink-0"
         >
           <span
-            class="flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-xl border border-cyan-400/40 bg-gradient-to-br from-cyan-500/20 to-emerald-500/20 text-lg sm:text-xl shadow-[0_0_16px_rgba(6,182,212,0.28)] transition-all group-hover:border-cyan-400 group-hover:shadow-[0_0_22px_rgba(6,182,212,0.45)]"
+            class="flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-xl border-2 border-cyan-500/60 bg-cyan-500/15 text-lg sm:text-xl shadow-[0_2px_0_rgba(6,182,212,0.45)] transition-transform group-active:translate-y-0.5"
             aria-hidden="true"
           >
             🎮
           </span>
           <div class="leading-tight">
-            <div class="font-display text-lg sm:text-xl font-extrabold tracking-wider text-slate-50">
-              PLAY<span class="bg-gradient-to-r from-cyan-400 to-emerald-400 bg-clip-text text-transparent">BOX</span>
+            <div class="font-display text-lg sm:text-xl font-extrabold tracking-wider text-main">
+              PLAY<span class="text-cyan-500">BOX</span>
             </div>
-            <div class="hidden sm:block text-[10px] font-bold uppercase tracking-[0.18em] text-slate-400">
+            <div class="hidden sm:block text-[10px] font-bold uppercase tracking-[0.18em] text-muted">
               Tactical Arena
             </div>
           </div>
         </a>
 
         <!-- Right HUD Controls -->
-        <div class="flex items-center gap-2 min-w-0">
+        <div class="flex items-center gap-1.5 sm:gap-2 min-w-0">
+          <!-- Light / Dark Mode Toggle -->
+          <button
+            type="button"
+            (click)="toggleTheme()"
+            [attr.aria-label]="
+              themeService.theme() === 'dark' ? 'Chuyển sang chế độ Sáng' : 'Chuyển sang chế độ Tối'
+            "
+            [title]="
+              themeService.theme() === 'dark' ? 'Chế độ Sáng (Light)' : 'Chế độ Tối (Dark)'
+            "
+            class="arena-btn arena-btn-sm arena-btn-secondary shrink-0 px-2.5 text-sm"
+          >
+            <span>{{ themeService.theme() === 'dark' ? '☀️' : '🌙' }}</span>
+          </button>
+
           <!-- Sound Toggle -->
           <button
             type="button"
@@ -54,30 +68,28 @@ import { SoundService } from '../../../core/services/sound.service';
             <button
               type="button"
               (click)="openIdentity()"
-              class="group flex min-h-[38px] items-center gap-2 rounded-xl border border-slate-700/90 bg-[#111827] px-2 py-1 pr-2.5 text-left transition-all hover:border-cyan-400/70 hover:shadow-[0_0_14px_rgba(6,182,212,0.2)] cursor-pointer min-w-0 max-w-[215px] sm:max-w-[280px]"
+              class="arena-subpanel group flex min-h-[38px] items-center gap-2 px-2 py-1 pr-2.5 text-left transition-all hover:border-cyan-500 cursor-pointer min-w-0 max-w-[190px] sm:max-w-[270px]"
             >
               <span
-                class="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border text-xs font-extrabold uppercase"
+                class="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border-2 text-xs font-extrabold uppercase"
                 [class]="
                   user.isGuest
-                    ? 'border-violet-400/50 bg-violet-500/20 text-violet-200'
-                    : 'border-emerald-400/50 bg-emerald-500/20 text-emerald-200'
+                    ? 'border-violet-500/60 bg-violet-500/15 text-violet-500'
+                    : 'border-emerald-500/60 bg-emerald-500/15 text-emerald-500'
                 "
               >
                 {{ avatarLetter() }}
               </span>
               <div class="min-w-0 leading-tight">
-                <div class="truncate text-xs sm:text-sm font-bold text-slate-100">
+                <div class="truncate text-xs sm:text-sm font-extrabold text-main">
                   {{ user.name }}
                 </div>
-                <div class="flex items-center gap-1">
-                  <span
-                    class="inline-block text-[9px] font-extrabold uppercase tracking-wider"
-                    [class]="user.isGuest ? 'text-violet-300' : 'text-emerald-400'"
-                  >
-                    {{ user.isGuest ? 'GUEST' : 'PRO MEMBER' }}
-                  </span>
-                </div>
+                <span
+                  class="block text-[9px] font-extrabold uppercase tracking-wider"
+                  [class]="user.isGuest ? 'text-violet-500' : 'text-emerald-500'"
+                >
+                  {{ user.isGuest ? 'GUEST' : 'PRO MEMBER' }}
+                </span>
               </div>
             </button>
           } @else {
@@ -98,11 +110,17 @@ import { SoundService } from '../../../core/services/sound.service';
 export class HeaderComponent {
   readonly identity = inject(IdentityService);
   readonly sound = inject(SoundService);
+  readonly themeService = inject(ThemeService);
 
   readonly avatarLetter = computed(() => {
     const name = this.identity.player()?.name?.trim() ?? '';
     return name ? name.charAt(0).toUpperCase() : '?';
   });
+
+  toggleTheme(): void {
+    this.sound.playClick();
+    this.themeService.toggle();
+  }
 
   openIdentity(): void {
     this.sound.playClick();

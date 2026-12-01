@@ -57,10 +57,10 @@ interface PlayerDisplaySlot {
       @if (loading()) {
         <div class="arena-panel mx-auto mt-10 max-w-md p-8 text-center">
           <div class="text-4xl mb-3 animate-bounce">♟️</div>
-          <h2 class="font-display text-xl font-extrabold text-slate-50 mb-1">
+          <h2 class="font-display text-xl font-extrabold text-main mb-1">
             Đang kết nối phòng {{ roomCode() }}...
           </h2>
-          <p class="text-sm text-slate-400">Vui lòng chờ trong giây lát</p>
+          <p class="text-sm text-muted">Vui lòng chờ trong giây lát</p>
         </div>
       }
 
@@ -68,10 +68,10 @@ interface PlayerDisplaySlot {
       @else if (loadError()) {
         <div class="arena-panel mx-auto mt-10 max-w-md p-6 text-center">
           <div class="text-4xl mb-3">😵</div>
-          <h2 class="font-display text-xl font-extrabold text-slate-50 mb-2">
+          <h2 class="font-display text-xl font-extrabold text-main mb-2">
             Không thể vào phòng
           </h2>
-          <p class="text-sm text-slate-300 mb-5">{{ loadError() }}</p>
+          <p class="text-sm text-sub mb-5">{{ loadError() }}</p>
           <div class="flex flex-col sm:flex-row gap-2.5 justify-center">
             <a routerLink="/chess" class="arena-btn arena-btn-primary text-sm">
               ← Về sảnh Cờ Vua
@@ -104,7 +104,7 @@ interface PlayerDisplaySlot {
             <button
               type="button"
               (click)="copyInviteLink()"
-              class="arena-btn arena-btn-sm border-cyan-500/40 bg-cyan-500/15 text-cyan-200 hover:bg-cyan-500/25 px-2.5 text-xs sm:text-sm"
+              class="arena-btn arena-btn-sm border-cyan-500/50 bg-cyan-500/15 text-cyan-500 hover:bg-cyan-500/25 px-2.5 text-xs sm:text-sm"
               title="Bấm để copy link mời"
             >
               <span class="font-mono font-extrabold tracking-wider">{{ r.room_code }}</span>
@@ -116,13 +116,13 @@ interface PlayerDisplaySlot {
           <div class="flex items-center gap-1.5 sm:gap-2">
             <!-- Role Badge -->
             <span
-              class="inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] sm:text-xs font-bold"
+              class="inline-flex items-center gap-1 rounded-lg border-2 px-2 py-1 text-[11px] sm:text-xs font-extrabold"
               [class]="
                 role() === 'spectator'
-                  ? 'border-cyan-500/40 bg-cyan-500/15 text-cyan-300'
+                  ? 'border-cyan-500/50 bg-cyan-500/15 text-cyan-500'
                   : role() === 'white'
-                    ? 'border-slate-500/60 bg-slate-200/15 text-slate-100'
-                    : 'border-violet-500/50 bg-violet-500/15 text-violet-200'
+                    ? 'arena-chip text-main'
+                    : 'border-violet-500/50 bg-violet-500/15 text-violet-500'
               "
             >
               @if (role() === 'white') {
@@ -136,12 +136,12 @@ interface PlayerDisplaySlot {
 
             <!-- Spectator Count -->
             <span
-              class="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-[#060911] px-2 py-1 text-[11px] sm:text-xs font-bold text-slate-300"
+              class="arena-chip inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] sm:text-xs font-bold"
               [title]="spectatorCount() + ' khán giả đang xem'"
             >
               <span>👁️</span>
-              <span class="font-mono text-cyan-300">{{ spectatorCount() }}</span>
-              <span class="hidden sm:inline text-slate-400">khán giả</span>
+              <span class="font-mono text-cyan-500 font-extrabold">{{ spectatorCount() }}</span>
+              <span class="hidden sm:inline text-muted">khán giả</span>
             </span>
 
             <!-- Sound Toggle -->
@@ -159,16 +159,16 @@ interface PlayerDisplaySlot {
         <!-- Waiting Opponent Banner -->
         @if (r.status === 'waiting') {
           <div
-            class="mb-2.5 flex flex-col sm:flex-row items-center justify-between gap-2.5 rounded-xl border border-amber-500/50 bg-amber-500/10 px-3.5 py-2.5 shadow-[0_0_24px_rgba(245,158,11,0.12)]"
+            class="mb-2.5 flex flex-col sm:flex-row items-center justify-between gap-2.5 rounded-xl border-2 border-amber-500/60 bg-amber-500/12 px-3.5 py-2.5"
           >
             <div class="flex items-center gap-2.5 text-center sm:text-left">
               <span class="text-xl animate-pulse">⏳</span>
               <div>
-                <p class="text-xs sm:text-sm font-extrabold text-amber-200">
+                <p class="text-xs sm:text-sm font-extrabold text-amber-500">
                   Đang chờ đối thủ vào phòng...
                 </p>
-                <p class="text-[11px] sm:text-xs text-slate-300">
-                  Gửi mã <span class="font-mono font-extrabold text-amber-300">{{ r.room_code }}</span> hoặc copy link mời bạn bè!
+                <p class="text-[11px] sm:text-xs font-medium text-sub">
+                  Gửi mã <span class="font-mono font-extrabold text-amber-500">{{ r.room_code }}</span> hoặc copy link mời bạn bè!
                 </p>
               </div>
             </div>
@@ -186,9 +186,9 @@ interface PlayerDisplaySlot {
         <!-- Persistent Opponent Disconnected Banner -->
         @if (showWaitingReconnectBanner()) {
           <div
-            class="mb-2.5 flex flex-col sm:flex-row items-center justify-between gap-2 rounded-xl border border-red-500/60 bg-red-500/15 px-3.5 py-2.5 animate-pop-in"
+            class="mb-2.5 flex flex-col sm:flex-row items-center justify-between gap-2 rounded-xl border-2 border-red-500/60 bg-red-500/15 px-3.5 py-2.5 animate-pop-in"
           >
-            <p class="text-xs sm:text-sm font-bold text-red-200 text-center sm:text-left">
+            <p class="text-xs sm:text-sm font-bold text-red-500 text-center sm:text-left">
               📡 Đối thủ đang mất kết nối / rời phòng.
             </p>
             <button
@@ -205,9 +205,9 @@ interface PlayerDisplaySlot {
         <!-- Incoming Draw Offer Banner -->
         @if (incomingDrawOffer()) {
           <div
-            class="mb-2.5 flex flex-col sm:flex-row items-center justify-between gap-2 rounded-xl border border-violet-500/60 bg-violet-500/15 px-3.5 py-2.5 animate-pop-in"
+            class="mb-2.5 flex flex-col sm:flex-row items-center justify-between gap-2 rounded-xl border-2 border-violet-500/60 bg-violet-500/15 px-3.5 py-2.5 animate-pop-in"
           >
-            <p class="text-xs sm:text-sm font-bold text-violet-100">
+            <p class="text-xs sm:text-sm font-bold text-main">
               🤝 Đối thủ đang đề nghị hòa ván cờ này!
             </p>
             <div class="flex items-center gap-2 w-full sm:w-auto">
@@ -240,16 +240,16 @@ interface PlayerDisplaySlot {
             <!-- Mobile-Only Top Player HUD Bar -->
             @if (topSlot(); as top) {
               <div
-                class="flex w-full max-w-[min(94vw,520px)] items-center justify-between gap-2 rounded-xl border bg-[#111827] px-2.5 py-1.5 transition-all lg:hidden"
+                class="arena-panel flex w-full max-w-[min(94vw,520px)] items-center justify-between gap-2 px-2.5 py-1.5 transition-all lg:hidden"
                 [class]="
                   top.isTurn && r.status === 'playing'
-                    ? 'border-amber-400/90 shadow-[0_0_18px_rgba(245,158,11,0.28)]'
-                    : 'border-slate-800'
+                    ? '!border-amber-500 shadow-[0_0_16px_rgba(245,158,11,0.28)]'
+                    : ''
                 "
               >
                 <div class="flex items-center gap-2 min-w-0">
                   <span
-                    class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border text-base font-extrabold"
+                    class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border-2 text-base font-extrabold"
                     [class]="
                       top.color === 'white'
                         ? 'border-slate-400 bg-slate-100 text-slate-900'
@@ -262,14 +262,14 @@ interface PlayerDisplaySlot {
                     <div class="flex items-center gap-1.5">
                       <span
                         class="h-2 w-2 shrink-0 rounded-full"
-                        [class]="top.isOnline ? 'bg-emerald-400 shadow-[0_0_6px_#34D399]' : 'bg-slate-600'"
+                        [class]="top.isOnline ? 'bg-emerald-500' : 'bg-slate-400'"
                       ></span>
-                      <span class="truncate text-xs sm:text-sm font-bold text-slate-100">
+                      <span class="truncate text-xs sm:text-sm font-extrabold text-main">
                         {{ top.name }}
                       </span>
                       @if (top.isTurn && r.status === 'playing') {
                         <span
-                          class="shrink-0 rounded bg-amber-500/20 border border-amber-400/50 px-1.5 py-0.5 text-[9px] font-extrabold uppercase text-amber-300"
+                          class="shrink-0 rounded bg-amber-500/20 border border-amber-500/60 px-1.5 py-0.5 text-[9px] font-extrabold uppercase text-amber-500"
                         >
                           ĐANG NGHĨ
                         </span>
@@ -283,7 +283,7 @@ interface PlayerDisplaySlot {
                         </span>
                       }
                       @if (top.advantage > 0) {
-                        <span class="ml-0.5 font-mono text-[10px] font-bold text-emerald-400">
+                        <span class="ml-0.5 font-mono text-[10px] font-extrabold text-emerald-500">
                           +{{ top.advantage }}
                         </span>
                       }
@@ -323,11 +323,11 @@ interface PlayerDisplaySlot {
                     class="animate-float-emoji absolute bottom-4 flex flex-col items-center"
                     [style.left.%]="item.leftPercent"
                   >
-                    <span class="text-4xl sm:text-5xl drop-shadow-[0_4px_12px_rgba(0,0,0,0.8)]">
+                    <span class="text-4xl sm:text-5xl drop-shadow-[0_4px_12px_rgba(0,0,0,0.65)]">
                       {{ item.emoji }}
                     </span>
                     <span
-                      class="mt-0.5 max-w-[115px] truncate rounded-md border border-slate-700 bg-[#090D16]/90 px-2 py-0.5 text-[10px] font-bold text-cyan-200 shadow-lg"
+                      class="arena-panel mt-0.5 max-w-[115px] truncate px-2 py-0.5 text-[10px] font-extrabold text-cyan-500"
                     >
                       {{ item.senderName }}
                     </span>
@@ -339,16 +339,16 @@ interface PlayerDisplaySlot {
             <!-- Mobile-Only Bottom Player HUD Bar -->
             @if (bottomSlot(); as bottom) {
               <div
-                class="flex w-full max-w-[min(94vw,520px)] items-center justify-between gap-2 rounded-xl border bg-[#111827] px-2.5 py-1.5 transition-all lg:hidden"
+                class="arena-panel flex w-full max-w-[min(94vw,520px)] items-center justify-between gap-2 px-2.5 py-1.5 transition-all lg:hidden"
                 [class]="
                   bottom.isTurn && r.status === 'playing'
-                    ? 'border-cyan-400/90 shadow-[0_0_18px_rgba(6,182,212,0.3)]'
-                    : 'border-slate-800'
+                    ? '!border-cyan-500 shadow-[0_0_16px_rgba(6,182,212,0.28)]'
+                    : ''
                 "
               >
                 <div class="flex items-center gap-2 min-w-0">
                   <span
-                    class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border text-base font-extrabold"
+                    class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border-2 text-base font-extrabold"
                     [class]="
                       bottom.color === 'white'
                         ? 'border-slate-400 bg-slate-100 text-slate-900'
@@ -361,14 +361,14 @@ interface PlayerDisplaySlot {
                     <div class="flex items-center gap-1.5">
                       <span
                         class="h-2 w-2 shrink-0 rounded-full"
-                        [class]="bottom.isOnline ? 'bg-emerald-400 shadow-[0_0_6px_#34D399]' : 'bg-slate-600'"
+                        [class]="bottom.isOnline ? 'bg-emerald-500' : 'bg-slate-400'"
                       ></span>
-                      <span class="truncate text-xs sm:text-sm font-bold text-slate-100">
+                      <span class="truncate text-xs sm:text-sm font-extrabold text-main">
                         {{ bottom.name }}
                       </span>
                       @if (bottom.isTurn && r.status === 'playing') {
                         <span
-                          class="shrink-0 rounded bg-cyan-500/20 border border-cyan-400/50 px-1.5 py-0.5 text-[9px] font-extrabold uppercase text-cyan-300"
+                          class="shrink-0 rounded bg-cyan-500/20 border border-cyan-500/60 px-1.5 py-0.5 text-[9px] font-extrabold uppercase text-cyan-500"
                         >
                           {{ bottom.isMe ? 'LƯỢT BẠN' : 'ĐANG NGHĨ' }}
                         </span>
@@ -381,7 +381,7 @@ interface PlayerDisplaySlot {
                         </span>
                       }
                       @if (bottom.advantage > 0) {
-                        <span class="ml-0.5 font-mono text-[10px] font-bold text-emerald-400">
+                        <span class="ml-0.5 font-mono text-[10px] font-extrabold text-emerald-500">
                           +{{ bottom.advantage }}
                         </span>
                       }
@@ -407,17 +407,17 @@ interface PlayerDisplaySlot {
               <!-- Top Player Card -->
               @if (topSlot(); as top) {
                 <div
-                  class="rounded-xl border bg-[#0B1120] p-3 transition-all"
+                  class="arena-subpanel p-3 transition-all"
                   [class]="
                     top.isTurn && r.status === 'playing'
-                      ? 'border-amber-400/90 shadow-[0_0_20px_rgba(245,158,11,0.25)]'
-                      : 'border-slate-800'
+                      ? '!border-amber-500 shadow-[0_0_18px_rgba(245,158,11,0.24)]'
+                      : ''
                   "
                 >
                   <div class="flex items-center justify-between gap-2 mb-1.5">
                     <div class="flex items-center gap-2.5 min-w-0">
                       <span
-                        class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border text-lg font-extrabold"
+                        class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border-2 text-lg font-extrabold"
                         [class]="
                           top.color === 'white'
                             ? 'border-slate-400 bg-slate-100 text-slate-900'
@@ -430,19 +430,19 @@ interface PlayerDisplaySlot {
                         <div class="flex items-center gap-1.5">
                           <span
                             class="h-2.5 w-2.5 shrink-0 rounded-full"
-                            [class]="top.isOnline ? 'bg-emerald-400 shadow-[0_0_6px_#34D399]' : 'bg-slate-600'"
+                            [class]="top.isOnline ? 'bg-emerald-500' : 'bg-slate-400'"
                           ></span>
-                          <span class="truncate text-sm font-bold text-slate-100">
+                          <span class="truncate text-sm font-extrabold text-main">
                             {{ top.name }}
                           </span>
                         </div>
                         <div class="flex items-center gap-1.5 mt-0.5">
-                          <span class="text-[11px] text-slate-400">
+                          <span class="text-[11px] font-semibold text-muted">
                             Quân {{ top.color === 'white' ? 'Trắng' : 'Đen' }}
                           </span>
                           @if (top.isTurn && r.status === 'playing') {
                             <span
-                              class="rounded bg-amber-500/20 border border-amber-400/50 px-1.5 py-0.2 text-[9px] font-extrabold uppercase text-amber-300"
+                              class="rounded bg-amber-500/20 border border-amber-500/60 px-1.5 py-0.2 text-[9px] font-extrabold uppercase text-amber-500"
                             >
                               ĐANG NGHĨ
                             </span>
@@ -466,7 +466,7 @@ interface PlayerDisplaySlot {
                       </span>
                     }
                     @if (top.advantage > 0) {
-                      <span class="ml-1 font-mono text-xs font-bold text-emerald-400">
+                      <span class="ml-1 font-mono text-xs font-extrabold text-emerald-500">
                         +{{ top.advantage }}
                       </span>
                     }
@@ -476,7 +476,7 @@ interface PlayerDisplaySlot {
 
               <!-- Turn / Status Strip -->
               <div
-                class="flex items-center justify-between rounded-lg border px-3 py-2 text-xs font-extrabold"
+                class="flex items-center justify-between rounded-lg border-2 px-3 py-2 text-xs font-extrabold"
                 [class]="statusStripClass()"
               >
                 <span>{{ matchStatusLabel() }}</span>
@@ -488,17 +488,17 @@ interface PlayerDisplaySlot {
               <!-- Bottom Player Card -->
               @if (bottomSlot(); as bottom) {
                 <div
-                  class="rounded-xl border bg-[#0B1120] p-3 transition-all"
+                  class="arena-subpanel p-3 transition-all"
                   [class]="
                     bottom.isTurn && r.status === 'playing'
-                      ? 'border-cyan-400/90 shadow-[0_0_20px_rgba(6,182,212,0.28)]'
-                      : 'border-slate-800'
+                      ? '!border-cyan-500 shadow-[0_0_18px_rgba(6,182,212,0.26)]'
+                      : ''
                   "
                 >
                   <div class="flex items-center justify-between gap-2 mb-1.5">
                     <div class="flex items-center gap-2.5 min-w-0">
                       <span
-                        class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border text-lg font-extrabold"
+                        class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border-2 text-lg font-extrabold"
                         [class]="
                           bottom.color === 'white'
                             ? 'border-slate-400 bg-slate-100 text-slate-900'
@@ -511,19 +511,19 @@ interface PlayerDisplaySlot {
                         <div class="flex items-center gap-1.5">
                           <span
                             class="h-2.5 w-2.5 shrink-0 rounded-full"
-                            [class]="bottom.isOnline ? 'bg-emerald-400 shadow-[0_0_6px_#34D399]' : 'bg-slate-600'"
+                            [class]="bottom.isOnline ? 'bg-emerald-500' : 'bg-slate-400'"
                           ></span>
-                          <span class="truncate text-sm font-bold text-slate-100">
+                          <span class="truncate text-sm font-extrabold text-main">
                             {{ bottom.name }}
                           </span>
                         </div>
                         <div class="flex items-center gap-1.5 mt-0.5">
-                          <span class="text-[11px] text-slate-400">
+                          <span class="text-[11px] font-semibold text-muted">
                             Quân {{ bottom.color === 'white' ? 'Trắng' : 'Đen' }}
                           </span>
                           @if (bottom.isTurn && r.status === 'playing') {
                             <span
-                              class="rounded bg-cyan-500/20 border border-cyan-400/50 px-1.5 py-0.2 text-[9px] font-extrabold uppercase text-cyan-300"
+                              class="rounded bg-cyan-500/20 border border-cyan-500/60 px-1.5 py-0.2 text-[9px] font-extrabold uppercase text-cyan-500"
                             >
                               {{ bottom.isMe ? 'LƯỢT BẠN' : 'ĐANG NGHĨ' }}
                             </span>
@@ -547,7 +547,7 @@ interface PlayerDisplaySlot {
                       </span>
                     }
                     @if (bottom.advantage > 0) {
-                      <span class="ml-1 font-mono text-xs font-bold text-emerald-400">
+                      <span class="ml-1 font-mono text-xs font-extrabold text-emerald-500">
                         +{{ bottom.advantage }}
                       </span>
                     }
@@ -558,7 +558,7 @@ interface PlayerDisplaySlot {
 
             <!-- Mobile-Only Compact Turn Indicator -->
             <div
-              class="flex lg:hidden items-center justify-between rounded-lg border px-3 py-1.5 text-xs font-extrabold"
+              class="flex lg:hidden items-center justify-between rounded-lg border-2 px-3 py-1.5 text-xs font-extrabold"
               [class]="statusStripClass()"
             >
               <span>{{ matchStatusLabel() }}</span>
@@ -600,7 +600,7 @@ interface PlayerDisplaySlot {
                       type="button"
                       (click)="addFiveMinutes()"
                       [disabled]="r.status !== 'playing' || busyAction()"
-                      class="arena-btn arena-btn-secondary px-2 text-xs sm:text-sm text-cyan-200"
+                      class="arena-btn arena-btn-secondary px-2 text-xs sm:text-sm"
                       title="Cộng thêm 5 phút cho đối thủ"
                     >
                       <span>⏱️</span>
@@ -613,7 +613,7 @@ interface PlayerDisplaySlot {
                       [disabled]="
                         r.status !== 'playing' || busyAction() || r.draw_offer_by === role()
                       "
-                      class="arena-btn arena-btn-secondary px-2 text-xs sm:text-sm text-violet-200"
+                      class="arena-btn arena-btn-secondary px-2 text-xs sm:text-sm"
                     >
                       <span>🤝</span>
                       <span>{{ r.draw_offer_by === role() ? 'Đã gửi' : 'Cầu hòa' }}</span>
@@ -636,7 +636,7 @@ interface PlayerDisplaySlot {
                   <button
                     type="button"
                     (click)="toggleSpectatorFlip()"
-                    class="arena-btn arena-btn-secondary flex-1 text-xs sm:text-sm text-cyan-200"
+                    class="arena-btn arena-btn-secondary flex-1 text-xs sm:text-sm"
                   >
                     <span>🔄</span>
                     <span>Xoay bàn cờ</span>
@@ -654,13 +654,13 @@ interface PlayerDisplaySlot {
               }
             </div>
 
-            <!-- Frosted Glass Emoji Reaction Bar -->
-            <div class="rounded-xl border border-slate-800 bg-[#111827]/75 p-2.5 sm:p-3 backdrop-blur-md">
+            <!-- Emoji Reaction Bar -->
+            <div class="arena-panel p-2.5 sm:p-3">
               <div class="flex items-center justify-between mb-1.5">
-                <span class="text-[10px] font-extrabold uppercase tracking-widest text-slate-400">
+                <span class="text-[10px] font-extrabold uppercase tracking-widest text-muted">
                   Emoji Reaction
                 </span>
-                <span class="text-[10px] font-semibold text-slate-500">Live Broadcast</span>
+                <span class="text-[10px] font-semibold text-muted">Live Broadcast</span>
               </div>
               <div class="grid grid-cols-5 gap-1.5 sm:gap-2">
                 @for (emo of emojis; track emo) {
@@ -683,16 +683,14 @@ interface PlayerDisplaySlot {
 
     <!-- Modal 1: Pawn Promotion -->
     @if (pendingPromotion(); as promo) {
-      <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-3 backdrop-blur-sm">
-        <div
-          class="animate-pop-in w-[92vw] max-w-sm rounded-2xl border border-slate-700 bg-[#111827] p-5 shadow-[0_0_40px_rgba(6,182,212,0.2)]"
-        >
+      <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-3 backdrop-blur-xs">
+        <div class="arena-panel animate-pop-in w-[92vw] max-w-sm p-5">
           <span
-            class="inline-block rounded-full border border-amber-400/40 bg-amber-500/15 px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-widest text-amber-300 mb-2"
+            class="inline-block rounded-md border border-amber-500/50 bg-amber-500/15 px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-widest text-amber-500 mb-2"
           >
             PHONG CẤP TỐT
           </span>
-          <h3 class="font-display text-xl font-extrabold text-slate-50 mb-4">
+          <h3 class="font-display text-xl font-extrabold text-main mb-4">
             Chọn quân cờ muốn phong cấp
           </h3>
 
@@ -706,7 +704,7 @@ interface PlayerDisplaySlot {
                 <div class="h-12 w-12">
                   <app-chess-piece [type]="choice.type" [color]="promo.color" />
                 </div>
-                <span class="text-xs font-bold text-slate-200">{{ choice.label }}</span>
+                <span class="text-xs font-extrabold">{{ choice.label }}</span>
               </button>
             }
           </div>
@@ -714,7 +712,7 @@ interface PlayerDisplaySlot {
           <button
             type="button"
             (click)="pendingPromotion.set(null)"
-            class="arena-btn arena-btn-sm arena-btn-secondary w-full text-xs text-slate-400"
+            class="arena-btn arena-btn-sm arena-btn-secondary w-full text-xs text-muted"
           >
             Hủy nước đi
           </button>
@@ -724,19 +722,17 @@ interface PlayerDisplaySlot {
 
     <!-- Modal 2: Resign Confirmation -->
     @if (showResignModal()) {
-      <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-3 backdrop-blur-sm">
-        <div
-          class="animate-pop-in w-[92vw] max-w-sm rounded-2xl border border-red-500/40 bg-[#111827] p-5 shadow-[0_0_40px_rgba(239,68,68,0.2)]"
-        >
+      <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-3 backdrop-blur-xs">
+        <div class="arena-panel animate-pop-in w-[92vw] max-w-sm !border-red-500/60 p-5">
           <span
-            class="inline-block rounded-full border border-red-500/40 bg-red-500/15 px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-widest text-red-300 mb-2"
+            class="inline-block rounded-md border border-red-500/50 bg-red-500/15 px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-widest text-red-500 mb-2"
           >
             XÁC NHẬN ĐẦU HÀNG
           </span>
-          <h3 class="font-display text-xl font-extrabold text-slate-50 mb-2">
+          <h3 class="font-display text-xl font-extrabold text-main mb-2">
             Bạn chắc chắn muốn đầu hàng?
           </h3>
-          <p class="text-sm text-slate-300 mb-5">
+          <p class="text-sm text-sub mb-5">
             Đối thủ sẽ được xử thắng ngay lập tức. Bạn vẫn có thể bấm Chơi lại sau đó.
           </p>
           <div class="grid grid-cols-2 gap-2.5">
@@ -762,19 +758,17 @@ interface PlayerDisplaySlot {
 
     <!-- Modal 3: Opponent Disconnected -->
     @if (showDisconnectModal()) {
-      <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-3 backdrop-blur-sm">
-        <div
-          class="animate-pop-in w-[92vw] max-w-sm rounded-2xl border border-red-500/40 bg-[#111827] p-5 shadow-[0_0_40px_rgba(239,68,68,0.2)]"
-        >
+      <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-3 backdrop-blur-xs">
+        <div class="arena-panel animate-pop-in w-[92vw] max-w-sm !border-red-500/60 p-5">
           <span
-            class="inline-block rounded-full border border-red-500/40 bg-red-500/15 px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-widest text-red-300 mb-2"
+            class="inline-block rounded-md border border-red-500/50 bg-red-500/15 px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-widest text-red-500 mb-2"
           >
             📡 ĐỐI THỦ ĐÃ RỜI PHÒNG
           </span>
-          <h3 class="font-display text-xl font-extrabold text-slate-50 mb-2">
+          <h3 class="font-display text-xl font-extrabold text-main mb-2">
             Đối thủ bị mất kết nối!
           </h3>
-          <p class="text-sm text-slate-300 mb-5">
+          <p class="text-sm text-sub mb-5">
             Bạn có thể chờ đối thủ quay lại hoặc kết thúc ván cờ và nhận chiến thắng ngay bây giờ.
           </p>
           <div class="grid grid-cols-2 gap-2.5">
@@ -801,21 +795,19 @@ interface PlayerDisplaySlot {
     <!-- Modal 4: Game Over & Rematch -->
     @if (showGameOverModal() && room(); as finishedRoom) {
       @if (finishedRoom.status === 'finished') {
-        <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-3 backdrop-blur-sm">
-          <div
-            class="animate-pop-in w-[92vw] max-w-sm rounded-2xl border border-slate-700 bg-[#111827] p-5 text-center shadow-[0_0_50px_rgba(6,182,212,0.22)]"
-          >
+        <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-3 backdrop-blur-xs">
+          <div class="arena-panel animate-pop-in w-[92vw] max-w-sm p-5 text-center">
             <div class="text-5xl mb-2">{{ gameOverEmoji() }}</div>
             <span
-              class="inline-block rounded-full border px-3 py-0.5 text-[10px] font-extrabold uppercase tracking-widest mb-2"
+              class="inline-block rounded-md border px-3 py-0.5 text-[10px] font-extrabold uppercase tracking-widest mb-2"
               [class]="gameOverBadgeClass()"
             >
               VÁN CỜ KẾT THÚC
             </span>
-            <h3 class="font-display text-2xl font-extrabold text-slate-50 mb-1">
+            <h3 class="font-display text-2xl font-extrabold text-main mb-1">
               {{ gameOverHeadline() }}
             </h3>
-            <p class="text-sm font-semibold text-slate-400 mb-5">
+            <p class="text-sm font-semibold text-muted mb-5">
               {{ endReasonLabel(finishedRoom.end_reason) }}
             </p>
 
@@ -1654,23 +1646,23 @@ export class ChessRoomComponent implements OnInit, OnDestroy {
   // Visual Helpers
   clockClass(slot: PlayerDisplaySlot, isPlaying: boolean): string {
     if (isPlaying && slot.isTurn && slot.isLowTime) {
-      return 'border-red-500/80 bg-red-950/80 text-red-300 shadow-[0_0_16px_rgba(239,68,68,0.45)] animate-pulse';
+      return '!border-red-500 !bg-red-600 !text-white animate-pulse';
     }
     if (isPlaying && slot.isTurn) {
       return slot.isMe
-        ? 'border-cyan-400/60 text-cyan-300 shadow-[0_0_12px_rgba(6,182,212,0.2)]'
-        : 'border-amber-400/60 text-amber-300 shadow-[0_0_12px_rgba(245,158,11,0.2)]';
+        ? '!border-cyan-500 !text-cyan-500'
+        : '!border-amber-500 !text-amber-500';
     }
-    return 'border-slate-800 text-slate-400';
+    return '';
   }
 
   statusStripClass(): string {
     const r = this.room();
-    if (!r) return 'border-slate-800 bg-[#090D16] text-slate-300';
-    if (r.status === 'finished') return 'border-violet-500/50 bg-violet-500/15 text-violet-200';
-    if (this.isInCheck()) return 'border-red-500/60 bg-red-500/15 text-red-200';
-    if (this.canMoveNow()) return 'border-cyan-500/50 bg-cyan-500/15 text-cyan-200';
-    return 'border-slate-800 bg-[#090D16] text-slate-300';
+    if (!r) return 'arena-chip';
+    if (r.status === 'finished') return 'border-violet-500/60 bg-violet-500/15 text-violet-500';
+    if (this.isInCheck()) return 'border-red-500/60 bg-red-500/15 text-red-500';
+    if (this.canMoveNow()) return 'border-cyan-500/60 bg-cyan-500/15 text-cyan-500';
+    return 'arena-chip';
   }
 
   gameOverEmoji(): string {
@@ -1685,11 +1677,11 @@ export class ChessRoomComponent implements OnInit, OnDestroy {
   gameOverBadgeClass(): string {
     const r = this.room();
     const myRole = this.role();
-    if (!r || r.winner === 'draw') return 'border-cyan-400/50 bg-cyan-500/15 text-cyan-300';
-    if (myRole === 'spectator') return 'border-amber-400/50 bg-amber-500/15 text-amber-300';
+    if (!r || r.winner === 'draw') return 'border-cyan-500/50 bg-cyan-500/15 text-cyan-500';
+    if (myRole === 'spectator') return 'border-amber-500/50 bg-amber-500/15 text-amber-500';
     return r.winner === myRole
-      ? 'border-emerald-400/50 bg-emerald-500/15 text-emerald-300'
-      : 'border-red-400/50 bg-red-500/15 text-red-300';
+      ? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-500'
+      : 'border-red-500/50 bg-red-500/15 text-red-500';
   }
 
   gameOverHeadline(): string {
