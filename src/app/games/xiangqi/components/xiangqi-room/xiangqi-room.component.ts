@@ -58,36 +58,36 @@ interface XiangqiSlotVM {
   template: `
     <div class="mx-auto w-full max-w-6xl px-2.5 py-2.5 sm:px-5 sm:py-4">
       @if (loading()) {
-        <div class="neo-card-lg mx-auto mt-10 max-w-md bg-white p-8 text-center">
+        <div class="arena-panel mx-auto mt-10 max-w-md p-8 text-center">
           <div class="text-4xl mb-3 animate-bounce">🏯</div>
-          <h2 class="font-display text-xl font-extrabold text-ink mb-1">
+          <h2 class="font-display text-xl font-extrabold text-slate-50 mb-1">
             Đang kết nối phòng {{ roomCode() }}...
           </h2>
-          <p class="text-sm font-medium text-neutral-600">Vui lòng chờ trong giây lát</p>
+          <p class="text-sm text-slate-400">Vui lòng chờ trong giây lát</p>
         </div>
       } @else if (loadError()) {
-        <div class="neo-card-lg mx-auto mt-10 max-w-md bg-white p-6 text-center">
+        <div class="arena-panel mx-auto mt-10 max-w-md p-6 text-center">
           <div class="text-4xl mb-3">😵</div>
-          <h2 class="font-display text-xl font-extrabold text-ink mb-2">Không thể vào phòng</h2>
-          <p class="text-sm font-semibold text-neutral-700 mb-5">{{ loadError() }}</p>
+          <h2 class="font-display text-xl font-extrabold text-slate-50 mb-2">Không thể vào phòng</h2>
+          <p class="text-sm text-slate-300 mb-5">{{ loadError() }}</p>
           <div class="flex flex-col sm:flex-row gap-2.5 justify-center">
-            <a routerLink="/xiangqi" class="neo-btn bg-neo-yellow text-sm">← Về sảnh Cờ Tướng</a>
-            <button type="button" (click)="retryLoad()" class="neo-btn bg-white text-sm">
+            <a routerLink="/xiangqi" class="arena-btn arena-btn-primary text-sm">← Về sảnh Cờ Tướng</a>
+            <button type="button" (click)="retryLoad()" class="arena-btn arena-btn-secondary text-sm">
               🔄 Thử lại
             </button>
           </div>
         </div>
       } @else if (room(); as r) {
-        <!-- Compact Top Bar -->
+        <!-- Compact Match HUD Top Bar -->
         <div
-          class="mb-2.5 flex flex-wrap items-center justify-between gap-1.5 sm:gap-2 rounded-xl border-2 border-ink bg-white px-2.5 py-1.5 sm:px-3.5 sm:py-2 shadow-[3px_3px_0px_#111]"
+          class="arena-panel mb-2.5 flex flex-wrap items-center justify-between gap-1.5 sm:gap-2 px-2.5 py-1.5 sm:px-3.5 sm:py-2"
         >
           <div class="flex items-center gap-1.5 sm:gap-2">
             <a
               routerLink="/xiangqi"
               (click)="sound.playClick()"
               aria-label="Quay lại sảnh Cờ Tướng"
-              class="neo-btn neo-btn-sm bg-cream px-2.5 text-xs sm:text-sm"
+              class="arena-btn arena-btn-sm arena-btn-secondary px-2.5 text-xs sm:text-sm"
             >
               <span>←</span>
               <span class="hidden sm:inline">Sảnh</span>
@@ -96,24 +96,24 @@ interface XiangqiSlotVM {
             <button
               type="button"
               (click)="copyInviteLink()"
-              class="neo-btn neo-btn-sm bg-neo-sky px-2.5 text-xs sm:text-sm"
+              class="arena-btn arena-btn-sm border-cyan-500/40 bg-cyan-500/15 text-cyan-200 hover:bg-cyan-500/25 px-2.5 text-xs sm:text-sm"
               title="Bấm để copy link mời"
             >
               <span class="font-mono font-extrabold tracking-wider">{{ r.room_code }}</span>
               <span class="text-xs">🔗</span>
-              <span class="hidden sm:inline text-xs font-extrabold">Copy link</span>
+              <span class="hidden sm:inline text-xs font-bold">Copy link</span>
             </button>
           </div>
 
           <div class="flex items-center gap-1.5 sm:gap-2">
             <span
-              class="neo-badge text-[11px] sm:text-xs"
+              class="inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] sm:text-xs font-bold"
               [class]="
                 role() === 'spectator'
-                  ? 'bg-neo-sky'
+                  ? 'border-cyan-500/40 bg-cyan-500/15 text-cyan-300'
                   : role() === 'red'
-                    ? 'bg-neo-coral/80'
-                    : 'bg-neo-purple'
+                    ? 'border-red-500/50 bg-red-500/15 text-red-200'
+                    : 'border-violet-500/50 bg-violet-500/15 text-violet-200'
               "
             >
               @if (role() === 'red') {
@@ -125,16 +125,16 @@ interface XiangqiSlotVM {
               }
             </span>
 
-            <span class="neo-badge bg-cream text-[11px] sm:text-xs">
+            <span class="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-[#060911] px-2 py-1 text-[11px] sm:text-xs font-bold text-slate-300">
               <span>👁️</span>
-              <span class="font-mono">{{ spectatorCount() }}</span>
-              <span class="hidden sm:inline">khán giả</span>
+              <span class="font-mono text-cyan-300">{{ spectatorCount() }}</span>
+              <span class="hidden sm:inline text-slate-400">khán giả</span>
             </span>
 
             <button
               type="button"
               (click)="sound.toggle()"
-              class="neo-btn neo-btn-sm bg-white px-2 text-sm"
+              class="arena-btn arena-btn-sm arena-btn-secondary px-2 text-sm"
             >
               {{ sound.enabled() ? '🔊' : '🔇' }}
             </button>
@@ -144,23 +144,23 @@ interface XiangqiSlotVM {
         <!-- Waiting Opponent Banner -->
         @if (r.status === 'waiting') {
           <div
-            class="mb-2.5 flex flex-col sm:flex-row items-center justify-between gap-2.5 rounded-xl border-2 border-ink bg-neo-yellow px-3.5 py-2.5 shadow-[4px_4px_0px_#111]"
+            class="mb-2.5 flex flex-col sm:flex-row items-center justify-between gap-2.5 rounded-xl border border-amber-500/50 bg-amber-500/10 px-3.5 py-2.5 shadow-[0_0_24px_rgba(245,158,11,0.12)]"
           >
-            <div class="flex items-center gap-2 text-center sm:text-left">
+            <div class="flex items-center gap-2.5 text-center sm:text-left">
               <span class="text-xl animate-pulse">⏳</span>
               <div>
-                <p class="text-xs sm:text-sm font-extrabold text-ink">
+                <p class="text-xs sm:text-sm font-extrabold text-amber-200">
                   Đang chờ đối thủ vào phòng Cờ Tướng...
                 </p>
-                <p class="text-[11px] sm:text-xs font-semibold text-ink/80">
-                  Gửi mã <span class="font-mono font-extrabold">{{ r.room_code }}</span> hoặc copy link mời bạn bè!
+                <p class="text-[11px] sm:text-xs text-slate-300">
+                  Gửi mã <span class="font-mono font-extrabold text-amber-300">{{ r.room_code }}</span> hoặc copy link mời bạn bè!
                 </p>
               </div>
             </div>
             <button
               type="button"
               (click)="copyInviteLink()"
-              class="neo-btn neo-btn-sm bg-white text-xs sm:text-sm shrink-0 w-full sm:w-auto"
+              class="arena-btn arena-btn-sm arena-btn-gold text-xs sm:text-sm shrink-0 w-full sm:w-auto"
             >
               <span>📋</span>
               <span>Copy link mời ngay</span>
@@ -171,16 +171,16 @@ interface XiangqiSlotVM {
         <!-- Persistent Disconnect Banner -->
         @if (showWaitingReconnectBanner()) {
           <div
-            class="mb-2.5 flex flex-col sm:flex-row items-center justify-between gap-2 rounded-xl border-2 border-ink bg-neo-coral px-3.5 py-2.5 shadow-[4px_4px_0px_#111] animate-pop-in"
+            class="mb-2.5 flex flex-col sm:flex-row items-center justify-between gap-2 rounded-xl border border-red-500/60 bg-red-500/15 px-3.5 py-2.5 animate-pop-in"
           >
-            <p class="text-xs sm:text-sm font-extrabold text-ink text-center sm:text-left">
+            <p class="text-xs sm:text-sm font-bold text-red-200 text-center sm:text-left">
               📡 Đối thủ đang mất kết nối / rời phòng.
             </p>
             <button
               type="button"
               (click)="claimWinByDisconnect()"
               [disabled]="busyAction()"
-              class="neo-btn neo-btn-sm bg-neo-yellow text-xs sm:text-sm shrink-0 w-full sm:w-auto"
+              class="arena-btn arena-btn-sm arena-btn-gold text-xs sm:text-sm shrink-0 w-full sm:w-auto"
             >
               🏆 Đối thủ chưa quay lại? Nhận thắng luôn
             </button>
@@ -190,9 +190,9 @@ interface XiangqiSlotVM {
         <!-- Incoming Draw Offer Banner -->
         @if (incomingDrawOffer()) {
           <div
-            class="mb-2.5 flex flex-col sm:flex-row items-center justify-between gap-2 rounded-xl border-2 border-ink bg-neo-purple px-3.5 py-2.5 shadow-[4px_4px_0px_#111] animate-pop-in"
+            class="mb-2.5 flex flex-col sm:flex-row items-center justify-between gap-2 rounded-xl border border-violet-500/60 bg-violet-500/15 px-3.5 py-2.5 animate-pop-in"
           >
-            <p class="text-xs sm:text-sm font-extrabold text-ink">
+            <p class="text-xs sm:text-sm font-bold text-violet-100">
               🤝 Đối thủ đang đề nghị hòa ván cờ này!
             </p>
             <div class="flex items-center gap-2 w-full sm:w-auto">
@@ -200,7 +200,7 @@ interface XiangqiSlotVM {
                 type="button"
                 (click)="respondDraw(true)"
                 [disabled]="busyAction()"
-                class="neo-btn neo-btn-sm flex-1 sm:flex-none bg-neo-lime text-xs sm:text-sm"
+                class="arena-btn arena-btn-sm arena-btn-primary flex-1 sm:flex-none text-xs sm:text-sm"
               >
                 ✓ Đồng ý hòa
               </button>
@@ -208,7 +208,7 @@ interface XiangqiSlotVM {
                 type="button"
                 (click)="respondDraw(false)"
                 [disabled]="busyAction()"
-                class="neo-btn neo-btn-sm flex-1 sm:flex-none bg-white text-xs sm:text-sm"
+                class="arena-btn arena-btn-sm arena-btn-secondary flex-1 sm:flex-none text-xs sm:text-sm"
               >
                 ✕ Từ chối
               </button>
@@ -218,23 +218,27 @@ interface XiangqiSlotVM {
 
         <!-- Responsive Layout: Portrait Stack on Mobile, 2 Columns on Desktop -->
         <div
-          class="flex flex-col items-center gap-2.5 lg:grid lg:grid-cols-[minmax(0,1fr)_350px] lg:items-start lg:gap-6"
+          class="flex flex-col items-center gap-2.5 lg:grid lg:grid-cols-[minmax(0,1fr)_355px] lg:items-start lg:gap-6"
         >
           <!-- LEFT COLUMN: Mobile Bars + Xiangqi Board -->
           <div class="flex w-full flex-col items-center gap-2">
-            <!-- Mobile-Only Top Bar -->
+            <!-- Mobile-Only Top Player HUD Bar -->
             @if (topSlot(); as top) {
               <div
-                class="flex w-full max-w-[min(94vw,490px)] items-center justify-between gap-2 rounded-xl border-2 border-ink px-2.5 py-1.5 shadow-[3px_3px_0px_#111] lg:hidden"
-                [class]="top.isTurn && r.status === 'playing' ? 'bg-neo-yellow/75' : 'bg-white'"
+                class="flex w-full max-w-[min(94vw,490px)] items-center justify-between gap-2 rounded-xl border bg-[#111827] px-2.5 py-1.5 transition-all lg:hidden"
+                [class]="
+                  top.isTurn && r.status === 'playing'
+                    ? 'border-amber-400/90 shadow-[0_0_18px_rgba(245,158,11,0.28)]'
+                    : 'border-slate-800'
+                "
               >
                 <div class="flex items-center gap-2 min-w-0">
                   <span
-                    class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border-2 border-ink text-base font-extrabold"
+                    class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border-2 text-base font-extrabold"
                     [class]="
                       top.side === 'red'
-                        ? 'bg-[#FFFDF5] text-[#DC2626]'
-                        : 'bg-ink text-white'
+                        ? 'border-[#DC2626] bg-[#FFFDF5] text-[#DC2626]'
+                        : 'border-slate-500 bg-[#F5EBD6] text-[#1E293B]'
                     "
                   >
                     {{ top.side === 'red' ? '帥' : '將' }}
@@ -242,28 +246,35 @@ interface XiangqiSlotVM {
                   <div class="min-w-0">
                     <div class="flex items-center gap-1.5">
                       <span
-                        class="h-2 w-2 shrink-0 rounded-full border border-ink"
-                        [class]="top.isOnline ? 'bg-neo-lime' : 'bg-neutral-300'"
+                        class="h-2 w-2 shrink-0 rounded-full"
+                        [class]="top.isOnline ? 'bg-emerald-400 shadow-[0_0_6px_#34D399]' : 'bg-slate-600'"
                       ></span>
-                      <span class="truncate text-xs sm:text-sm font-extrabold text-ink">
+                      <span class="truncate text-xs sm:text-sm font-bold text-slate-100">
                         {{ top.name }}
                       </span>
+                      @if (top.isTurn && r.status === 'playing') {
+                        <span
+                          class="shrink-0 rounded bg-amber-500/20 border border-amber-400/50 px-1.5 py-0.5 text-[9px] font-extrabold uppercase text-amber-300"
+                        >
+                          ĐANG NGHĨ
+                        </span>
+                      }
                     </div>
                     <div class="flex flex-wrap items-center gap-0.5 min-h-[14px]">
                       @for (han of top.capturedHan; track $index) {
                         <span
-                          class="inline-flex h-4 w-4 items-center justify-center rounded-full border border-ink text-[9px] font-extrabold leading-none"
+                          class="inline-flex h-4 w-4 items-center justify-center rounded-full border text-[9px] font-extrabold leading-none"
                           [class]="
                             top.capturedSide === 'red'
-                              ? 'bg-[#FFFDF5] text-[#DC2626]'
-                              : 'bg-neutral-200 text-ink'
+                              ? 'border-red-500/70 bg-[#FFFDF5] text-[#DC2626]'
+                              : 'border-slate-500 bg-slate-200 text-slate-900'
                           "
                         >
                           {{ han }}
                         </span>
                       }
                       @if (top.advantage > 0) {
-                        <span class="ml-0.5 font-mono text-[10px] font-extrabold text-ink/80">
+                        <span class="ml-0.5 font-mono text-[10px] font-bold text-emerald-400">
                           +{{ top.advantage }}
                         </span>
                       }
@@ -272,7 +283,7 @@ interface XiangqiSlotVM {
                 </div>
 
                 <div
-                  class="shrink-0 rounded-lg border-2 border-ink px-2.5 py-1 font-mono text-base sm:text-lg font-extrabold tracking-tight"
+                  class="arena-clock shrink-0 rounded-lg px-2.5 py-1 text-base sm:text-lg font-extrabold tracking-tight"
                   [class]="clockClass(top, r.status === 'playing')"
                 >
                   {{ top.timeFormatted }}
@@ -301,11 +312,11 @@ interface XiangqiSlotVM {
                     class="animate-float-emoji absolute bottom-4 flex flex-col items-center"
                     [style.left.%]="item.leftPercent"
                   >
-                    <span class="text-4xl sm:text-5xl drop-shadow-[2px_2px_0px_#111]">
+                    <span class="text-4xl sm:text-5xl drop-shadow-[0_4px_12px_rgba(0,0,0,0.8)]">
                       {{ item.emoji }}
                     </span>
                     <span
-                      class="mt-0.5 max-w-[110px] truncate rounded-md border-2 border-ink bg-white px-1.5 py-0.5 text-[10px] font-extrabold text-ink shadow-[2px_2px_0px_#111]"
+                      class="mt-0.5 max-w-[115px] truncate rounded-md border border-slate-700 bg-[#090D16]/90 px-2 py-0.5 text-[10px] font-bold text-cyan-200 shadow-lg"
                     >
                       {{ item.senderName }}
                     </span>
@@ -314,19 +325,23 @@ interface XiangqiSlotVM {
               </div>
             </div>
 
-            <!-- Mobile-Only Bottom Bar -->
+            <!-- Mobile-Only Bottom Player HUD Bar -->
             @if (bottomSlot(); as bottom) {
               <div
-                class="flex w-full max-w-[min(94vw,490px)] items-center justify-between gap-2 rounded-xl border-2 border-ink px-2.5 py-1.5 shadow-[3px_3px_0px_#111] lg:hidden"
-                [class]="bottom.isTurn && r.status === 'playing' ? 'bg-neo-lime/80' : 'bg-white'"
+                class="flex w-full max-w-[min(94vw,490px)] items-center justify-between gap-2 rounded-xl border bg-[#111827] px-2.5 py-1.5 transition-all lg:hidden"
+                [class]="
+                  bottom.isTurn && r.status === 'playing'
+                    ? 'border-cyan-400/90 shadow-[0_0_18px_rgba(6,182,212,0.3)]'
+                    : 'border-slate-800'
+                "
               >
                 <div class="flex items-center gap-2 min-w-0">
                   <span
-                    class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border-2 border-ink text-base font-extrabold"
+                    class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border-2 text-base font-extrabold"
                     [class]="
                       bottom.side === 'red'
-                        ? 'bg-[#FFFDF5] text-[#DC2626]'
-                        : 'bg-ink text-white'
+                        ? 'border-[#DC2626] bg-[#FFFDF5] text-[#DC2626]'
+                        : 'border-slate-500 bg-[#F5EBD6] text-[#1E293B]'
                     "
                   >
                     {{ bottom.side === 'red' ? '帥' : '將' }}
@@ -334,33 +349,35 @@ interface XiangqiSlotVM {
                   <div class="min-w-0">
                     <div class="flex items-center gap-1.5">
                       <span
-                        class="h-2 w-2 shrink-0 rounded-full border border-ink"
-                        [class]="bottom.isOnline ? 'bg-neo-lime' : 'bg-neutral-300'"
+                        class="h-2 w-2 shrink-0 rounded-full"
+                        [class]="bottom.isOnline ? 'bg-emerald-400 shadow-[0_0_6px_#34D399]' : 'bg-slate-600'"
                       ></span>
-                      <span class="truncate text-xs sm:text-sm font-extrabold text-ink">
+                      <span class="truncate text-xs sm:text-sm font-bold text-slate-100">
                         {{ bottom.name }}
                       </span>
-                      @if (bottom.isMe) {
-                        <span class="shrink-0 rounded border border-ink bg-neo-yellow px-1 text-[10px] font-extrabold">
-                          Bạn
+                      @if (bottom.isTurn && r.status === 'playing') {
+                        <span
+                          class="shrink-0 rounded bg-cyan-500/20 border border-cyan-400/50 px-1.5 py-0.5 text-[9px] font-extrabold uppercase text-cyan-300"
+                        >
+                          {{ bottom.isMe ? 'LƯỢT BẠN' : 'ĐANG NGHĨ' }}
                         </span>
                       }
                     </div>
                     <div class="flex flex-wrap items-center gap-0.5 min-h-[14px]">
                       @for (han of bottom.capturedHan; track $index) {
                         <span
-                          class="inline-flex h-4 w-4 items-center justify-center rounded-full border border-ink text-[9px] font-extrabold leading-none"
+                          class="inline-flex h-4 w-4 items-center justify-center rounded-full border text-[9px] font-extrabold leading-none"
                           [class]="
                             bottom.capturedSide === 'red'
-                              ? 'bg-[#FFFDF5] text-[#DC2626]'
-                              : 'bg-neutral-200 text-ink'
+                              ? 'border-red-500/70 bg-[#FFFDF5] text-[#DC2626]'
+                              : 'border-slate-500 bg-slate-200 text-slate-900'
                           "
                         >
                           {{ han }}
                         </span>
                       }
                       @if (bottom.advantage > 0) {
-                        <span class="ml-0.5 font-mono text-[10px] font-extrabold text-ink/80">
+                        <span class="ml-0.5 font-mono text-[10px] font-bold text-emerald-400">
                           +{{ bottom.advantage }}
                         </span>
                       }
@@ -369,7 +386,7 @@ interface XiangqiSlotVM {
                 </div>
 
                 <div
-                  class="shrink-0 rounded-lg border-2 border-ink px-2.5 py-1 font-mono text-base sm:text-lg font-extrabold tracking-tight"
+                  class="arena-clock shrink-0 rounded-lg px-2.5 py-1 text-base sm:text-lg font-extrabold tracking-tight"
                   [class]="clockClass(bottom, r.status === 'playing')"
                 >
                   {{ bottom.timeFormatted }}
@@ -381,20 +398,24 @@ interface XiangqiSlotVM {
           <!-- RIGHT COLUMN: Desktop Player Cards + Action & Emoji Bars -->
           <aside class="flex w-full max-w-[min(94vw,490px)] flex-col gap-2.5 lg:max-w-none">
             <!-- Desktop Player Cards -->
-            <div class="hidden lg:flex flex-col gap-3 neo-card-lg bg-white p-4">
+            <div class="hidden lg:flex flex-col gap-3 arena-panel p-4">
               @if (topSlot(); as top) {
                 <div
-                  class="rounded-xl border-2 border-ink p-3 transition-colors"
-                  [class]="top.isTurn && r.status === 'playing' ? 'bg-neo-yellow/75' : 'bg-cream'"
+                  class="rounded-xl border bg-[#0B1120] p-3 transition-all"
+                  [class]="
+                    top.isTurn && r.status === 'playing'
+                      ? 'border-amber-400/90 shadow-[0_0_20px_rgba(245,158,11,0.25)]'
+                      : 'border-slate-800'
+                  "
                 >
                   <div class="flex items-center justify-between gap-2 mb-1.5">
-                    <div class="flex items-center gap-2 min-w-0">
+                    <div class="flex items-center gap-2.5 min-w-0">
                       <span
-                        class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border-2 border-ink text-lg font-extrabold"
+                        class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border-2 text-lg font-extrabold"
                         [class]="
                           top.side === 'red'
-                            ? 'bg-[#FFFDF5] text-[#DC2626]'
-                            : 'bg-ink text-white'
+                            ? 'border-[#DC2626] bg-[#FFFDF5] text-[#DC2626]'
+                            : 'border-slate-500 bg-[#F5EBD6] text-[#1E293B]'
                         "
                       >
                         {{ top.side === 'red' ? '帥' : '將' }}
@@ -402,21 +423,30 @@ interface XiangqiSlotVM {
                       <div class="min-w-0">
                         <div class="flex items-center gap-1.5">
                           <span
-                            class="h-2.5 w-2.5 shrink-0 rounded-full border border-ink"
-                            [class]="top.isOnline ? 'bg-neo-lime' : 'bg-neutral-300'"
+                            class="h-2.5 w-2.5 shrink-0 rounded-full"
+                            [class]="top.isOnline ? 'bg-emerald-400 shadow-[0_0_6px_#34D399]' : 'bg-slate-600'"
                           ></span>
-                          <span class="truncate text-sm font-extrabold text-ink">
+                          <span class="truncate text-sm font-bold text-slate-100">
                             {{ top.name }}
                           </span>
                         </div>
-                        <span class="text-[11px] font-bold text-neutral-600">
-                          Quân {{ top.side === 'red' ? 'Đỏ (Đi trước)' : 'Đen' }}
-                        </span>
+                        <div class="flex items-center gap-1.5 mt-0.5">
+                          <span class="text-[11px] text-slate-400">
+                            Quân {{ top.side === 'red' ? 'Đỏ (Đi trước)' : 'Đen' }}
+                          </span>
+                          @if (top.isTurn && r.status === 'playing') {
+                            <span
+                              class="rounded bg-amber-500/20 border border-amber-400/50 px-1.5 py-0.2 text-[9px] font-extrabold uppercase text-amber-300"
+                            >
+                              ĐANG NGHĨ
+                            </span>
+                          }
+                        </div>
                       </div>
                     </div>
 
                     <div
-                      class="shrink-0 rounded-lg border-2 border-ink px-3 py-1 font-mono text-xl font-extrabold"
+                      class="arena-clock shrink-0 rounded-lg px-3 py-1 text-xl font-extrabold"
                       [class]="clockClass(top, r.status === 'playing')"
                     >
                       {{ top.timeFormatted }}
@@ -426,18 +456,18 @@ interface XiangqiSlotVM {
                   <div class="flex flex-wrap items-center gap-1 min-h-[18px]">
                     @for (han of top.capturedHan; track $index) {
                       <span
-                        class="inline-flex h-4 w-4 items-center justify-center rounded-full border border-ink text-[10px] font-extrabold leading-none"
+                        class="inline-flex h-4 w-4 items-center justify-center rounded-full border text-[10px] font-extrabold leading-none"
                         [class]="
                           top.capturedSide === 'red'
-                            ? 'bg-[#FFFDF5] text-[#DC2626]'
-                            : 'bg-neutral-200 text-ink'
+                            ? 'border-red-500/70 bg-[#FFFDF5] text-[#DC2626]'
+                            : 'border-slate-500 bg-slate-200 text-slate-900'
                         "
                       >
                         {{ han }}
                       </span>
                     }
                     @if (top.advantage > 0) {
-                      <span class="ml-1 font-mono text-xs font-extrabold text-ink">
+                      <span class="ml-1 font-mono text-xs font-bold text-emerald-400">
                         +{{ top.advantage }}
                       </span>
                     }
@@ -446,28 +476,32 @@ interface XiangqiSlotVM {
               }
 
               <div
-                class="flex items-center justify-between rounded-lg border-2 border-ink px-3 py-2 text-xs font-extrabold"
+                class="flex items-center justify-between rounded-lg border px-3 py-2 text-xs font-extrabold"
                 [class]="statusStripClass()"
               >
                 <span>{{ matchStatusLabel() }}</span>
                 @if (isInCheck() && r.status === 'playing') {
-                  <span class="rounded bg-ink px-1.5 py-0.5 text-white">CHIẾU TƯỚNG!</span>
+                  <span class="rounded bg-red-600 px-1.5 py-0.5 text-white animate-pulse">CHIẾU TƯỚNG!</span>
                 }
               </div>
 
               @if (bottomSlot(); as bottom) {
                 <div
-                  class="rounded-xl border-2 border-ink p-3 transition-colors"
-                  [class]="bottom.isTurn && r.status === 'playing' ? 'bg-neo-lime/80' : 'bg-cream'"
+                  class="rounded-xl border bg-[#0B1120] p-3 transition-all"
+                  [class]="
+                    bottom.isTurn && r.status === 'playing'
+                      ? 'border-cyan-400/90 shadow-[0_0_20px_rgba(6,182,212,0.28)]'
+                      : 'border-slate-800'
+                  "
                 >
                   <div class="flex items-center justify-between gap-2 mb-1.5">
-                    <div class="flex items-center gap-2 min-w-0">
+                    <div class="flex items-center gap-2.5 min-w-0">
                       <span
-                        class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border-2 border-ink text-lg font-extrabold"
+                        class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border-2 text-lg font-extrabold"
                         [class]="
                           bottom.side === 'red'
-                            ? 'bg-[#FFFDF5] text-[#DC2626]'
-                            : 'bg-ink text-white'
+                            ? 'border-[#DC2626] bg-[#FFFDF5] text-[#DC2626]'
+                            : 'border-slate-500 bg-[#F5EBD6] text-[#1E293B]'
                         "
                       >
                         {{ bottom.side === 'red' ? '帥' : '將' }}
@@ -475,26 +509,30 @@ interface XiangqiSlotVM {
                       <div class="min-w-0">
                         <div class="flex items-center gap-1.5">
                           <span
-                            class="h-2.5 w-2.5 shrink-0 rounded-full border border-ink"
-                            [class]="bottom.isOnline ? 'bg-neo-lime' : 'bg-neutral-300'"
+                            class="h-2.5 w-2.5 shrink-0 rounded-full"
+                            [class]="bottom.isOnline ? 'bg-emerald-400 shadow-[0_0_6px_#34D399]' : 'bg-slate-600'"
                           ></span>
-                          <span class="truncate text-sm font-extrabold text-ink">
+                          <span class="truncate text-sm font-bold text-slate-100">
                             {{ bottom.name }}
                           </span>
-                          @if (bottom.isMe) {
-                            <span class="shrink-0 rounded border border-ink bg-neo-yellow px-1 text-[10px] font-extrabold">
-                              Bạn
+                        </div>
+                        <div class="flex items-center gap-1.5 mt-0.5">
+                          <span class="text-[11px] text-slate-400">
+                            Quân {{ bottom.side === 'red' ? 'Đỏ (Đi trước)' : 'Đen' }}
+                          </span>
+                          @if (bottom.isTurn && r.status === 'playing') {
+                            <span
+                              class="rounded bg-cyan-500/20 border border-cyan-400/50 px-1.5 py-0.2 text-[9px] font-extrabold uppercase text-cyan-300"
+                            >
+                              {{ bottom.isMe ? 'LƯỢT BẠN' : 'ĐANG NGHĨ' }}
                             </span>
                           }
                         </div>
-                        <span class="text-[11px] font-bold text-neutral-600">
-                          Quân {{ bottom.side === 'red' ? 'Đỏ (Đi trước)' : 'Đen' }}
-                        </span>
                       </div>
                     </div>
 
                     <div
-                      class="shrink-0 rounded-lg border-2 border-ink px-3 py-1 font-mono text-xl font-extrabold"
+                      class="arena-clock shrink-0 rounded-lg px-3 py-1 text-xl font-extrabold"
                       [class]="clockClass(bottom, r.status === 'playing')"
                     >
                       {{ bottom.timeFormatted }}
@@ -504,18 +542,18 @@ interface XiangqiSlotVM {
                   <div class="flex flex-wrap items-center gap-1 min-h-[18px]">
                     @for (han of bottom.capturedHan; track $index) {
                       <span
-                        class="inline-flex h-4 w-4 items-center justify-center rounded-full border border-ink text-[10px] font-extrabold leading-none"
+                        class="inline-flex h-4 w-4 items-center justify-center rounded-full border text-[10px] font-extrabold leading-none"
                         [class]="
                           bottom.capturedSide === 'red'
-                            ? 'bg-[#FFFDF5] text-[#DC2626]'
-                            : 'bg-neutral-200 text-ink'
+                            ? 'border-red-500/70 bg-[#FFFDF5] text-[#DC2626]'
+                            : 'border-slate-500 bg-slate-200 text-slate-900'
                         "
                       >
                         {{ han }}
                       </span>
                     }
                     @if (bottom.advantage > 0) {
-                      <span class="ml-1 font-mono text-xs font-extrabold text-ink">
+                      <span class="ml-1 font-mono text-xs font-bold text-emerald-400">
                         +{{ bottom.advantage }}
                       </span>
                     }
@@ -526,17 +564,17 @@ interface XiangqiSlotVM {
 
             <!-- Mobile Turn Strip -->
             <div
-              class="flex lg:hidden items-center justify-between rounded-lg border-2 border-ink px-3 py-1.5 text-xs font-extrabold shadow-[2px_2px_0px_#111]"
+              class="flex lg:hidden items-center justify-between rounded-lg border px-3 py-1.5 text-xs font-extrabold"
               [class]="statusStripClass()"
             >
               <span>{{ matchStatusLabel() }}</span>
               @if (isInCheck() && r.status === 'playing') {
-                <span class="rounded bg-ink px-1.5 py-0.5 text-[11px] text-white">CHIẾU!</span>
+                <span class="rounded bg-red-600 px-1.5 py-0.5 text-[11px] text-white animate-pulse">CHIẾU!</span>
               }
             </div>
 
-            <!-- Action Bar -->
-            <div class="neo-card bg-white p-2.5 sm:p-3">
+            <!-- HUD Action Bar -->
+            <div class="arena-panel p-2.5 sm:p-3">
               @if (role() !== 'spectator') {
                 @if (r.status === 'finished') {
                   <div class="flex gap-2">
@@ -544,7 +582,7 @@ interface XiangqiSlotVM {
                       type="button"
                       (click)="requestRematch()"
                       [disabled]="busyAction() || hasRequestedRematch()"
-                      class="neo-btn flex-1 bg-neo-lime text-xs sm:text-sm"
+                      class="arena-btn arena-btn-primary flex-1 text-xs sm:text-sm"
                     >
                       @if (hasRequestedRematch()) {
                         <span>⏳ Đang chờ đối thủ ({{ rematchCount() }}/2)</span>
@@ -557,7 +595,7 @@ interface XiangqiSlotVM {
                     <button
                       type="button"
                       (click)="showGameOverModal.set(true)"
-                      class="neo-btn bg-neo-yellow px-3 text-xs sm:text-sm"
+                      class="arena-btn arena-btn-gold px-3 text-xs sm:text-sm"
                     >
                       🏆 Kết quả
                     </button>
@@ -568,10 +606,10 @@ interface XiangqiSlotVM {
                       type="button"
                       (click)="addFiveMinutes()"
                       [disabled]="r.status !== 'playing' || busyAction()"
-                      class="neo-btn bg-neo-sky px-2 text-xs sm:text-sm"
+                      class="arena-btn arena-btn-secondary px-2 text-xs sm:text-sm text-cyan-200"
                     >
                       <span>⏱️</span>
-                      <span>+5p đối thủ</span>
+                      <span>+5p</span>
                     </button>
 
                     <button
@@ -580,7 +618,7 @@ interface XiangqiSlotVM {
                       [disabled]="
                         r.status !== 'playing' || busyAction() || r.draw_offer_by === role()
                       "
-                      class="neo-btn bg-neo-purple px-2 text-xs sm:text-sm"
+                      class="arena-btn arena-btn-secondary px-2 text-xs sm:text-sm text-violet-200"
                     >
                       <span>🤝</span>
                       <span>{{ r.draw_offer_by === role() ? 'Đã gửi' : 'Cầu hòa' }}</span>
@@ -590,7 +628,7 @@ interface XiangqiSlotVM {
                       type="button"
                       (click)="openResignConfirm()"
                       [disabled]="r.status !== 'playing' || busyAction()"
-                      class="neo-btn bg-neo-coral px-2 text-xs sm:text-sm"
+                      class="arena-btn arena-btn-danger px-2 text-xs sm:text-sm"
                     >
                       <span>🏳️</span>
                       <span>Đầu hàng</span>
@@ -602,7 +640,7 @@ interface XiangqiSlotVM {
                   <button
                     type="button"
                     (click)="toggleSpectatorFlip()"
-                    class="neo-btn flex-1 bg-neo-sky text-xs sm:text-sm"
+                    class="arena-btn arena-btn-secondary flex-1 text-xs sm:text-sm text-cyan-200"
                   >
                     <span>🔄</span>
                     <span>Xoay bàn cờ</span>
@@ -611,7 +649,7 @@ interface XiangqiSlotVM {
                     <button
                       type="button"
                       (click)="showGameOverModal.set(true)"
-                      class="neo-btn bg-neo-yellow px-3 text-xs sm:text-sm"
+                      class="arena-btn arena-btn-gold px-3 text-xs sm:text-sm"
                     >
                       🏆 Kết quả
                     </button>
@@ -620,13 +658,13 @@ interface XiangqiSlotVM {
               }
             </div>
 
-            <!-- Emoji Reaction Bar -->
-            <div class="neo-card bg-white p-2.5 sm:p-3">
+            <!-- Frosted Glass Emoji Reaction Bar -->
+            <div class="rounded-xl border border-slate-800 bg-[#111827]/75 p-2.5 sm:p-3 backdrop-blur-md">
               <div class="flex items-center justify-between mb-1.5">
-                <span class="text-[11px] font-extrabold uppercase tracking-wide text-neutral-600">
-                  Thả cảm xúc trực tiếp
+                <span class="text-[10px] font-extrabold uppercase tracking-widest text-slate-400">
+                  Emoji Reaction
                 </span>
-                <span class="text-[11px] font-bold text-neutral-500">Mọi người đều thấy</span>
+                <span class="text-[10px] font-semibold text-slate-500">Live Broadcast</span>
               </div>
               <div class="grid grid-cols-5 gap-1.5 sm:gap-2">
                 @for (emo of emojis; track emo) {
@@ -635,7 +673,7 @@ interface XiangqiSlotVM {
                     (click)="sendEmoji(emo)"
                     [disabled]="emojiCooldown()"
                     [attr.aria-label]="'Thả cảm xúc ' + emo"
-                    class="neo-btn bg-cream px-0 text-xl sm:text-2xl"
+                    class="arena-btn arena-btn-secondary px-0 text-xl sm:text-2xl hover:scale-105"
                   >
                     {{ emo }}
                   </button>
@@ -649,26 +687,30 @@ interface XiangqiSlotVM {
 
     <!-- Resign Confirm Modal -->
     @if (showResignModal()) {
-      <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-3 backdrop-blur-[2px]">
+      <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-3 backdrop-blur-sm">
         <div
-          class="animate-pop-in w-[92vw] max-w-sm rounded-xl border-[3px] border-ink bg-cream p-5 shadow-[6px_6px_0px_#111]"
+          class="animate-pop-in w-[92vw] max-w-sm rounded-2xl border border-red-500/40 bg-[#111827] p-5 shadow-[0_0_40px_rgba(239,68,68,0.2)]"
         >
-          <span class="neo-badge bg-neo-coral mb-2">XÁC NHẬN ĐẦU HÀNG</span>
-          <h3 class="font-display text-xl font-extrabold text-ink mb-2">
+          <span
+            class="inline-block rounded-full border border-red-500/40 bg-red-500/15 px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-widest text-red-300 mb-2"
+          >
+            XÁC NHẬN ĐẦU HÀNG
+          </span>
+          <h3 class="font-display text-xl font-extrabold text-slate-50 mb-2">
             Bạn chắc chắn muốn nhận thua?
           </h3>
-          <p class="text-sm font-medium text-neutral-700 mb-5">
+          <p class="text-sm text-slate-300 mb-5">
             Đối thủ sẽ được xử thắng ngay lập tức. Bạn vẫn có thể bấm Chơi lại sau đó.
           </p>
           <div class="grid grid-cols-2 gap-2.5">
-            <button type="button" (click)="showResignModal.set(false)" class="neo-btn bg-white text-sm">
+            <button type="button" (click)="showResignModal.set(false)" class="arena-btn arena-btn-secondary text-sm">
               Đánh tiếp
             </button>
             <button
               type="button"
               (click)="confirmResign()"
               [disabled]="busyAction()"
-              class="neo-btn bg-neo-coral text-sm"
+              class="arena-btn arena-btn-danger text-sm"
             >
               🏳️ Đầu hàng
             </button>
@@ -679,22 +721,26 @@ interface XiangqiSlotVM {
 
     <!-- Opponent Disconnected Modal -->
     @if (showDisconnectModal()) {
-      <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-3 backdrop-blur-[2px]">
+      <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-3 backdrop-blur-sm">
         <div
-          class="animate-pop-in w-[92vw] max-w-sm rounded-xl border-[3px] border-ink bg-cream p-5 shadow-[6px_6px_0px_#111]"
+          class="animate-pop-in w-[92vw] max-w-sm rounded-2xl border border-red-500/40 bg-[#111827] p-5 shadow-[0_0_40px_rgba(239,68,68,0.2)]"
         >
-          <span class="neo-badge bg-neo-coral mb-2">📡 ĐỐI THỦ ĐÃ RỜI PHÒNG</span>
-          <h3 class="font-display text-xl font-extrabold text-ink mb-2">
+          <span
+            class="inline-block rounded-full border border-red-500/40 bg-red-500/15 px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-widest text-red-300 mb-2"
+          >
+            📡 ĐỐI THỦ ĐÃ RỜI PHÒNG
+          </span>
+          <h3 class="font-display text-xl font-extrabold text-slate-50 mb-2">
             Đối thủ bị mất kết nối!
           </h3>
-          <p class="text-sm font-medium text-neutral-700 mb-5">
+          <p class="text-sm text-slate-300 mb-5">
             Bạn có thể chờ đối thủ quay lại hoặc kết thúc ván cờ và nhận chiến thắng ngay bây giờ.
           </p>
           <div class="grid grid-cols-2 gap-2.5">
             <button
               type="button"
               (click)="keepWaitingForOpponent()"
-              class="neo-btn bg-white text-sm"
+              class="arena-btn arena-btn-secondary text-sm"
             >
               ⏳ Chờ tiếp
             </button>
@@ -702,7 +748,7 @@ interface XiangqiSlotVM {
               type="button"
               (click)="claimWinByDisconnect()"
               [disabled]="busyAction()"
-              class="neo-btn bg-neo-yellow text-sm"
+              class="arena-btn arena-btn-gold text-sm"
             >
               🏆 Nhận thắng luôn
             </button>
@@ -714,16 +760,21 @@ interface XiangqiSlotVM {
     <!-- Game Over Modal -->
     @if (showGameOverModal() && room(); as finishedRoom) {
       @if (finishedRoom.status === 'finished') {
-        <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-3 backdrop-blur-[2px]">
+        <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-3 backdrop-blur-sm">
           <div
-            class="animate-pop-in w-[92vw] max-w-sm rounded-xl border-[3px] border-ink bg-cream p-5 text-center shadow-[6px_6px_0px_#111]"
+            class="animate-pop-in w-[92vw] max-w-sm rounded-2xl border border-slate-700 bg-[#111827] p-5 text-center shadow-[0_0_50px_rgba(6,182,212,0.22)]"
           >
             <div class="text-5xl mb-2">{{ gameOverEmoji() }}</div>
-            <span class="neo-badge mb-2" [class]="gameOverBadgeClass()">VÁN CỜ KẾT THÚC</span>
-            <h3 class="font-display text-2xl font-extrabold text-ink mb-1">
+            <span
+              class="inline-block rounded-full border px-3 py-0.5 text-[10px] font-extrabold uppercase tracking-widest mb-2"
+              [class]="gameOverBadgeClass()"
+            >
+              VÁN CỜ KẾT THÚC
+            </span>
+            <h3 class="font-display text-2xl font-extrabold text-slate-50 mb-1">
               {{ gameOverHeadline() }}
             </h3>
-            <p class="text-sm font-bold text-neutral-700 mb-5">
+            <p class="text-sm font-semibold text-slate-400 mb-5">
               {{ endReasonLabel(finishedRoom.end_reason) }}
             </p>
 
@@ -733,7 +784,7 @@ interface XiangqiSlotVM {
                   type="button"
                   (click)="requestRematch()"
                   [disabled]="busyAction() || hasRequestedRematch()"
-                  class="neo-btn w-full bg-neo-lime text-base"
+                  class="arena-btn arena-btn-primary w-full text-base"
                 >
                   @if (hasRequestedRematch()) {
                     <span>⏳ Đang chờ đối thủ... ({{ rematchCount() }}/2)</span>
@@ -749,11 +800,11 @@ interface XiangqiSlotVM {
                 <button
                   type="button"
                   (click)="showGameOverModal.set(false)"
-                  class="neo-btn bg-white text-xs sm:text-sm"
+                  class="arena-btn arena-btn-secondary text-xs sm:text-sm"
                 >
                   👀 Xem bàn cờ
                 </button>
-                <a routerLink="/xiangqi" class="neo-btn bg-neo-yellow text-xs sm:text-sm">
+                <a routerLink="/xiangqi" class="arena-btn arena-btn-gold text-xs sm:text-sm">
                   🏠 Về sảnh
                 </a>
               </div>
@@ -1445,21 +1496,23 @@ export class XiangqiRoomComponent implements OnInit, OnDestroy {
 
   clockClass(slot: XiangqiSlotVM, isPlaying: boolean): string {
     if (isPlaying && slot.isTurn && slot.isLowTime) {
-      return 'bg-neo-coral text-ink animate-pulse';
+      return 'border-red-500/80 bg-red-950/80 text-red-300 shadow-[0_0_16px_rgba(239,68,68,0.45)] animate-pulse';
     }
     if (isPlaying && slot.isTurn) {
-      return 'bg-ink text-neo-yellow';
+      return slot.isMe
+        ? 'border-cyan-400/60 text-cyan-300 shadow-[0_0_12px_rgba(6,182,212,0.2)]'
+        : 'border-amber-400/60 text-amber-300 shadow-[0_0_12px_rgba(245,158,11,0.2)]';
     }
-    return 'bg-white text-ink';
+    return 'border-slate-800 text-slate-400';
   }
 
   statusStripClass(): string {
     const r = this.room();
-    if (!r) return 'bg-white';
-    if (r.status === 'finished') return 'bg-neo-purple';
-    if (this.isInCheck()) return 'bg-neo-coral';
-    if (this.canMoveNow()) return 'bg-neo-lime';
-    return 'bg-cream-dark';
+    if (!r) return 'border-slate-800 bg-[#090D16] text-slate-300';
+    if (r.status === 'finished') return 'border-violet-500/50 bg-violet-500/15 text-violet-200';
+    if (this.isInCheck()) return 'border-red-500/60 bg-red-500/15 text-red-200';
+    if (this.canMoveNow()) return 'border-cyan-500/50 bg-cyan-500/15 text-cyan-200';
+    return 'border-slate-800 bg-[#090D16] text-slate-300';
   }
 
   gameOverEmoji(): string {
@@ -1474,9 +1527,11 @@ export class XiangqiRoomComponent implements OnInit, OnDestroy {
   gameOverBadgeClass(): string {
     const r = this.room();
     const myRole = this.role();
-    if (!r || r.winner === 'draw') return 'bg-neo-sky';
-    if (myRole === 'spectator') return 'bg-neo-yellow';
-    return r.winner === myRole ? 'bg-neo-lime' : 'bg-neo-coral';
+    if (!r || r.winner === 'draw') return 'border-cyan-400/50 bg-cyan-500/15 text-cyan-300';
+    if (myRole === 'spectator') return 'border-amber-400/50 bg-amber-500/15 text-amber-300';
+    return r.winner === myRole
+      ? 'border-emerald-400/50 bg-emerald-500/15 text-emerald-300'
+      : 'border-red-400/50 bg-red-500/15 text-red-300';
   }
 
   gameOverHeadline(): string {

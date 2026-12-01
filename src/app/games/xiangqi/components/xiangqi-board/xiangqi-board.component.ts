@@ -32,42 +32,50 @@ interface XiangqiCellVM {
   standalone: true,
   template: `
     <div
-      class="relative aspect-[9/10] w-full overflow-hidden rounded-xl border-[3px] border-ink bg-[#FFF5D6] shadow-[6px_6px_0px_#111] select-none touch-manipulation"
+      class="relative aspect-[9/10] w-full overflow-hidden rounded-xl border border-amber-900/70 bg-gradient-to-b from-[#D4A373] via-[#CC9E6E] to-[#C69C6D] p-1 shadow-[0_14px_45px_rgba(0,0,0,0.68),inset_0_1px_0_rgba(255,255,255,0.25)] select-none touch-manipulation"
     >
-      <!-- SVG Traditional Xiangqi Grid -->
+      <!-- SVG Luxury Wood Xiangqi Grid -->
       <svg
         viewBox="0 0 90 100"
         class="pointer-events-none absolute inset-0 h-full w-full"
         aria-hidden="true"
       >
-        <!-- Outer border inside board -->
-        <rect x="5" y="5" width="80" height="90" fill="#FFF8E1" stroke="#111111" stroke-width="0.9" />
+        <!-- Outer subtle bevel border -->
+        <rect
+          x="5"
+          y="5"
+          width="80"
+          height="90"
+          fill="rgba(255, 248, 225, 0.14)"
+          stroke="#4A2C16"
+          stroke-width="0.95"
+        />
 
         <!-- River Band (y: 45..55) -->
-        <rect x="5" y="45" width="80" height="10" fill="#7DD3FC" fill-opacity="0.38" />
+        <rect x="5" y="45" width="80" height="10" fill="rgba(74, 44, 22, 0.1)" />
 
         <!-- Horizontal lines (10 ranks) -->
         @for (y of rankLines; track y) {
-          <line x1="5" [attr.y1]="y" x2="85" [attr.y2]="y" stroke="#111111" stroke-width="0.55" />
+          <line x1="5" [attr.y1]="y" x2="85" [attr.y2]="y" stroke="#4A2C16" stroke-width="0.6" />
         }
 
         <!-- Vertical lines (inner 7 files broken across river) -->
         @for (x of innerFileLines; track x) {
-          <line [attr.x1]="x" y1="5" [attr.x2]="x" y2="45" stroke="#111111" stroke-width="0.55" />
-          <line [attr.x1]="x" y1="55" [attr.x2]="x" y2="95" stroke="#111111" stroke-width="0.55" />
+          <line [attr.x1]="x" y1="5" [attr.x2]="x" y2="45" stroke="#4A2C16" stroke-width="0.6" />
+          <line [attr.x1]="x" y1="55" [attr.x2]="x" y2="95" stroke="#4A2C16" stroke-width="0.6" />
         }
 
         <!-- Top Palace Diagonals -->
-        <line x1="35" y1="5" x2="55" y2="25" stroke="#111111" stroke-width="0.55" />
-        <line x1="55" y1="5" x2="35" y2="25" stroke="#111111" stroke-width="0.55" />
+        <line x1="35" y1="5" x2="55" y2="25" stroke="#4A2C16" stroke-width="0.6" />
+        <line x1="55" y1="5" x2="35" y2="25" stroke="#4A2C16" stroke-width="0.6" />
 
         <!-- Bottom Palace Diagonals -->
-        <line x1="35" y1="75" x2="55" y2="95" stroke="#111111" stroke-width="0.55" />
-        <line x1="55" y1="75" x2="35" y2="95" stroke="#111111" stroke-width="0.55" />
+        <line x1="35" y1="75" x2="55" y2="95" stroke="#4A2C16" stroke-width="0.6" />
+        <line x1="55" y1="75" x2="35" y2="95" stroke="#4A2C16" stroke-width="0.6" />
 
         <!-- Star-point Markers (Cannon & Soldier positions) -->
         @for (pt of starPoints; track $index) {
-          <circle [attr.cx]="pt.x" [attr.cy]="pt.y" r="0.9" fill="#111111" fill-opacity="0.45" />
+          <circle [attr.cx]="pt.x" [attr.cy]="pt.y" r="0.9" fill="#4A2C16" fill-opacity="0.6" />
         }
 
         <!-- River Labels -->
@@ -75,10 +83,10 @@ interface XiangqiCellVM {
           x="24"
           y="51.6"
           text-anchor="middle"
-          font-size="4.4"
+          font-size="4.3"
           font-weight="800"
-          fill="#111111"
-          fill-opacity="0.78"
+          fill="#3B210E"
+          fill-opacity="0.82"
         >
           楚 河 · SỞ HÀ
         </text>
@@ -86,10 +94,10 @@ interface XiangqiCellVM {
           x="66"
           y="51.6"
           text-anchor="middle"
-          font-size="4.4"
+          font-size="4.3"
           font-weight="800"
-          fill="#111111"
-          fill-opacity="0.78"
+          fill="#3B210E"
+          fill-opacity="0.82"
         >
           漢 界 · HÁN GIỚI
         </text>
@@ -108,43 +116,43 @@ interface XiangqiCellVM {
             <!-- Last Move Origin Marker -->
             @if (cell.isLastFrom && !cell.piece) {
               <span
-                class="pointer-events-none h-[34%] w-[34%] rounded-full border-2 border-ink bg-board-last/90"
+                class="pointer-events-none h-[34%] w-[34%] rounded-full border-2 border-amber-400 bg-amber-400/50 shadow-[0_0_10px_rgba(245,158,11,0.6)]"
               ></span>
             }
 
             <!-- Legal Move Dot (Empty intersection) -->
             @if (cell.isLegalTarget && !cell.isLegalCapture) {
               <span
-                class="pointer-events-none z-20 h-[32%] w-[32%] rounded-full bg-ink/85 ring-2 ring-white"
+                class="pointer-events-none z-20 h-[32%] w-[32%] rounded-full bg-cyan-400/90 ring-2 ring-[#090D16] shadow-[0_0_10px_rgba(6,182,212,0.75)]"
               ></span>
             }
 
             <!-- Legal Capture Ring -->
             @if (cell.isLegalCapture) {
               <span
-                class="pointer-events-none absolute inset-[3%] z-30 rounded-full border-[3px] border-neo-coral ring-2 ring-ink"
+                class="pointer-events-none absolute inset-[2%] z-30 rounded-full border-[3px] border-amber-400 shadow-[0_0_14px_rgba(245,158,11,0.85)]"
               ></span>
             }
 
-            <!-- Xiangqi Piece Token -->
+            <!-- 3D Raised Xiangqi Piece Token -->
             @if (cell.piece; as p) {
               <div
-                class="relative z-20 flex h-[86%] w-[86%] flex-col items-center justify-center rounded-full border-[2px] sm:border-[2.5px] border-ink transition-transform duration-100"
+                class="relative z-20 flex h-[86%] w-[86%] flex-col items-center justify-center rounded-full border-[2px] sm:border-[2.5px] transition-transform duration-100"
                 [class]="pieceContainerClass(cell, p)"
               >
                 <div
                   class="flex h-[84%] w-[84%] flex-col items-center justify-center rounded-full border-[1.5px]"
-                  [class]="p.side === 'red' ? 'border-[#DC2626]' : 'border-ink'"
+                  [class]="p.side === 'red' ? 'border-[#DC2626]' : 'border-[#1E293B]'"
                 >
                   <span
                     class="text-[clamp(14px,4.4vw,24px)] font-extrabold leading-none"
-                    [class]="p.side === 'red' ? 'text-[#DC2626]' : 'text-ink'"
+                    [class]="p.side === 'red' ? 'text-[#DC2626]' : 'text-[#1E293B]'"
                   >
                     {{ cell.han }}
                   </span>
                   <span
                     class="hidden sm:block text-[7px] font-extrabold leading-none mt-0.5 uppercase tracking-tighter"
-                    [class]="p.side === 'red' ? 'text-[#DC2626]/85' : 'text-ink/75'"
+                    [class]="p.side === 'red' ? 'text-[#DC2626]/90' : 'text-[#1E293B]/85'"
                   >
                     {{ cell.vi }}
                   </span>
@@ -251,17 +259,18 @@ export class XiangqiBoardComponent {
   }
 
   pieceContainerClass(cell: XiangqiCellVM, p: XiangqiPiece): string {
-    const baseShadow = 'shadow-[2px_2px_0px_#111]';
+    const sideBorder = p.side === 'red' ? 'border-[#DC2626]' : 'border-[#1E293B]';
+    const base3d = 'bg-gradient-to-b from-[#FFFDF7] to-[#F5EBD6] shadow-[0_3px_0_#785A3A,0_4px_9px_rgba(0,0,0,0.45)]';
     if (cell.isGeneralInCheck) {
-      return `animate-check-pulse bg-neo-coral ${baseShadow} scale-105`;
+      return `${sideBorder} animate-check-pulse bg-[#FEE2E2] shadow-[0_0_18px_rgba(239,68,68,0.85)] scale-105`;
     }
     if (cell.isSelected) {
-      return `bg-neo-purple ${baseShadow} scale-110 -translate-y-0.5`;
+      return `${sideBorder} ${base3d} ring-2 ring-cyan-400 shadow-[0_0_18px_rgba(6,182,212,0.75)] scale-110 -translate-y-0.5`;
     }
     if (cell.isLastTo) {
-      return `bg-board-last ${baseShadow}`;
+      return `${sideBorder} ${base3d} ring-2 ring-amber-400`;
     }
-    return p.side === 'red' ? `bg-[#FFFDF5] ${baseShadow}` : `bg-[#F3F4F6] ${baseShadow}`;
+    return `${sideBorder} ${base3d}`;
   }
 
   onCellTap(cell: XiangqiCellVM): void {

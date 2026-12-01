@@ -27,8 +27,8 @@ export const GAMES_REGISTRY: readonly GameEntry[] = [
     icon: '♟️',
     playersLabel: '2 người + Khán giả',
     durationLabel: '~10 phút',
-    accentBg: 'bg-neo-yellow',
-    badgeText: 'Đang mở',
+    accentBg: 'from-cyan-500/25 via-slate-900 to-indigo-950/90',
+    badgeText: 'ONLINE • MULTIPLAYER',
     status: 'active',
   },
   {
@@ -40,8 +40,8 @@ export const GAMES_REGISTRY: readonly GameEntry[] = [
     icon: '⭕',
     playersLabel: '2 người',
     durationLabel: '~3 phút',
-    accentBg: 'bg-neutral-200',
-    badgeText: 'Sắp ra mắt',
+    accentBg: 'from-slate-800/60 to-slate-900/90',
+    badgeText: 'LOCKED',
     status: 'coming_soon',
   },
   {
@@ -54,8 +54,8 @@ export const GAMES_REGISTRY: readonly GameEntry[] = [
     icon: '🏯',
     playersLabel: '2 người + Khán giả',
     durationLabel: '~10 phút',
-    accentBg: 'bg-neo-coral/80',
-    badgeText: 'Đang mở',
+    accentBg: 'from-amber-500/25 via-red-950/60 to-slate-950/95',
+    badgeText: 'ONLINE • MULTIPLAYER',
     status: 'active',
   },
   {
@@ -67,8 +67,8 @@ export const GAMES_REGISTRY: readonly GameEntry[] = [
     icon: '💬',
     playersLabel: '2–8 người',
     durationLabel: '~5 phút',
-    accentBg: 'bg-neutral-200',
-    badgeText: 'Sắp ra mắt',
+    accentBg: 'from-slate-800/60 to-slate-900/90',
+    badgeText: 'LOCKED',
     status: 'coming_soon',
   },
 ] as const;

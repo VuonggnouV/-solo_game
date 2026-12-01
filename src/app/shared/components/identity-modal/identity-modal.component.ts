@@ -15,11 +15,11 @@ import { ToastService } from '../../../core/services/toast.service';
   template: `
     @if (identity.showIdentityModal()) {
       <div
-        class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-3 backdrop-blur-[2px]"
+        class="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-3 backdrop-blur-sm"
         (click)="onBackdropClick($event)"
       >
         <div
-          class="animate-pop-in relative w-[92vw] max-w-md max-h-[90dvh] overflow-y-auto rounded-xl border-[3px] border-ink bg-cream p-5 shadow-[6px_6px_0px_#111]"
+          class="animate-pop-in relative w-[92vw] max-w-md max-h-[90dvh] overflow-y-auto rounded-2xl border border-slate-700/90 bg-[#111827] p-5 shadow-[0_0_45px_rgba(6,182,212,0.18)]"
           role="dialog"
           aria-modal="true"
           aria-labelledby="identity-modal-title"
@@ -27,12 +27,17 @@ import { ToastService } from '../../../core/services/toast.service';
           <!-- Header -->
           <div class="flex items-start justify-between gap-3 mb-4">
             <div>
-              <span class="neo-badge bg-neo-purple mb-1.5">ĐỊNH DANH NGƯỜI CHƠI</span>
+              <span
+                class="inline-flex items-center gap-1.5 rounded-full border border-cyan-500/40 bg-cyan-500/10 px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-widest text-cyan-300 mb-2"
+              >
+                <span class="h-1.5 w-1.5 rounded-full bg-cyan-400"></span>
+                PLAYER IDENTITY
+              </span>
               <h2
                 id="identity-modal-title"
-                class="font-display text-xl sm:text-2xl font-extrabold text-ink"
+                class="font-display text-xl sm:text-2xl font-extrabold text-slate-50"
               >
-                Bạn là ai trên sàn đấu?
+                Xác danh trước khi vào trận
               </h2>
             </div>
 
@@ -41,7 +46,7 @@ import { ToastService } from '../../../core/services/toast.service';
                 type="button"
                 (click)="close()"
                 aria-label="Đóng"
-                class="neo-btn neo-btn-sm bg-white px-2.5 text-sm shrink-0"
+                class="arena-btn arena-btn-sm arena-btn-secondary px-2.5 text-xs shrink-0"
               >
                 ✕
               </button>
@@ -51,22 +56,26 @@ import { ToastService } from '../../../core/services/toast.service';
           <!-- Current identity banner if already logged in -->
           @if (identity.player(); as current) {
             <div
-              class="mb-4 flex items-center justify-between gap-2 rounded-lg border-2 border-ink bg-white px-3 py-2 text-xs sm:text-sm"
+              class="mb-4 flex items-center justify-between gap-2 rounded-xl border border-slate-700 bg-[#090D16] px-3 py-2.5 text-xs sm:text-sm"
             >
               <div class="min-w-0">
-                <span class="text-neutral-600 font-medium">Đang dùng: </span>
-                <span class="font-extrabold text-ink break-all">{{ current.name }}</span>
+                <span class="text-slate-400 font-medium">Đang dùng: </span>
+                <span class="font-extrabold text-slate-100 break-all">{{ current.name }}</span>
                 <span
-                  class="ml-1.5 inline-block rounded border border-ink px-1.5 py-0.5 text-[10px] font-extrabold"
-                  [class]="current.isGuest ? 'bg-neo-purple' : 'bg-neo-lime'"
+                  class="ml-1.5 inline-block rounded-md border px-1.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider"
+                  [class]="
+                    current.isGuest
+                      ? 'border-violet-400/50 bg-violet-500/15 text-violet-300'
+                      : 'border-emerald-400/50 bg-emerald-500/15 text-emerald-300'
+                  "
                 >
-                  {{ current.isGuest ? 'Khách' : 'Thành viên' }}
+                  {{ current.isGuest ? 'GUEST' : 'PRO MEMBER' }}
                 </span>
               </div>
               <button
                 type="button"
                 (click)="logout()"
-                class="shrink-0 rounded-md border-2 border-ink bg-neo-coral px-2 py-1 text-xs font-extrabold text-ink shadow-[2px_2px_0px_#111] active:translate-x-[2px] active:translate-y-[2px] active:shadow-none cursor-pointer"
+                class="shrink-0 rounded-lg border border-red-500/45 bg-red-500/15 px-2.5 py-1 text-xs font-bold text-red-300 transition-colors hover:bg-red-500/25 hover:text-white cursor-pointer"
               >
                 Đăng xuất
               </button>
@@ -78,8 +87,8 @@ import { ToastService } from '../../../core/services/toast.service';
             <button
               type="button"
               (click)="switchTab('guest')"
-              class="neo-btn text-sm"
-              [class]="activeTab() === 'guest' ? 'bg-neo-yellow' : 'bg-white'"
+              class="arena-btn text-sm"
+              [class]="activeTab() === 'guest' ? 'arena-btn-primary' : 'arena-btn-secondary'"
             >
               <span>⚡</span>
               <span>Chơi Khách</span>
@@ -87,8 +96,8 @@ import { ToastService } from '../../../core/services/toast.service';
             <button
               type="button"
               (click)="switchTab('account')"
-              class="neo-btn text-sm"
-              [class]="activeTab() === 'account' ? 'bg-neo-lime' : 'bg-white'"
+              class="arena-btn text-sm"
+              [class]="activeTab() === 'account' ? 'arena-btn-primary' : 'arena-btn-secondary'"
             >
               <span>🛡️</span>
               <span>Tài khoản</span>
@@ -98,7 +107,7 @@ import { ToastService } from '../../../core/services/toast.service';
           <!-- Error Alert -->
           @if (errorMsg()) {
             <div
-              class="mb-4 rounded-lg border-2 border-ink bg-neo-coral/25 px-3 py-2.5 text-xs sm:text-sm font-bold text-ink"
+              class="mb-4 rounded-xl border border-red-500/50 bg-red-500/15 px-3 py-2.5 text-xs sm:text-sm font-semibold text-red-200"
             >
               ⚠️ {{ errorMsg() }}
             </div>
@@ -109,10 +118,10 @@ import { ToastService } from '../../../core/services/toast.service';
             <form (ngSubmit)="submitGuest()" class="space-y-4">
               <div>
                 <div class="flex items-center justify-between mb-1.5">
-                  <label for="guest-name" class="text-sm font-extrabold text-ink">
+                  <label for="guest-name" class="text-sm font-bold text-slate-200">
                     Tên hiển thị
                   </label>
-                  <span class="font-mono text-xs font-bold text-neutral-600">
+                  <span class="font-mono text-xs font-bold text-slate-400">
                     {{ guestName().trim().length }}/{{ maxNameLength }}
                   </span>
                 </div>
@@ -125,16 +134,16 @@ import { ToastService } from '../../../core/services/toast.service';
                   (ngModelChange)="guestName.set($event)"
                   placeholder="VD: Kỳ Thủ Thần Sầu..."
                   autocomplete="nickname"
-                  class="neo-input"
+                  class="arena-input"
                 />
-                <p class="mt-1.5 text-xs font-medium text-neutral-600">
-                  Vào chơi ngay trong 1 giây, không cần mật khẩu. Lưu tự động trên trình duyệt này.
+                <p class="mt-1.5 text-xs text-slate-400">
+                  Vào trận ngay trong 1 giây, không cần mật khẩu. Lưu tự động trên trình duyệt này.
                 </p>
               </div>
 
-              <button type="submit" class="neo-btn w-full bg-neo-yellow text-base">
+              <button type="submit" class="arena-btn arena-btn-primary w-full text-base">
                 <span>🚀</span>
-                <span>{{ identity.player()?.isGuest ? 'Cập nhật tên Khách' : 'Vào chơi ngay' }}</span>
+                <span>{{ identity.player()?.isGuest ? 'Cập nhật tên Khách' : 'Vào chiến ngay' }}</span>
               </button>
             </form>
           }
@@ -143,15 +152,15 @@ import { ToastService } from '../../../core/services/toast.service';
           @if (activeTab() === 'account') {
             <div class="space-y-4">
               <!-- Login / Register Sub-switch -->
-              <div class="flex rounded-lg border-2 border-ink bg-white p-1 gap-1">
+              <div class="flex rounded-xl border border-slate-700 bg-[#090D16] p-1 gap-1">
                 <button
                   type="button"
                   (click)="switchAccountMode('login')"
-                  class="flex-1 rounded-md py-1.5 text-xs sm:text-sm font-extrabold transition-colors cursor-pointer"
+                  class="flex-1 rounded-lg py-1.5 text-xs sm:text-sm font-bold transition-colors cursor-pointer"
                   [class]="
                     accountMode() === 'login'
-                      ? 'bg-ink text-white'
-                      : 'bg-transparent text-ink hover:bg-neutral-100'
+                      ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/40'
+                      : 'text-slate-400 hover:text-slate-200 border border-transparent'
                   "
                 >
                   Đăng nhập
@@ -159,11 +168,11 @@ import { ToastService } from '../../../core/services/toast.service';
                 <button
                   type="button"
                   (click)="switchAccountMode('register')"
-                  class="flex-1 rounded-md py-1.5 text-xs sm:text-sm font-extrabold transition-colors cursor-pointer"
+                  class="flex-1 rounded-lg py-1.5 text-xs sm:text-sm font-bold transition-colors cursor-pointer"
                   [class]="
                     accountMode() === 'register'
-                      ? 'bg-ink text-white'
-                      : 'bg-transparent text-ink hover:bg-neutral-100'
+                      ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/40'
+                      : 'text-slate-400 hover:text-slate-200 border border-transparent'
                   "
                 >
                   Đăng ký mới
@@ -172,7 +181,7 @@ import { ToastService } from '../../../core/services/toast.service';
 
               <form (ngSubmit)="submitAccount()" class="space-y-3">
                 <div>
-                  <label for="acc-username" class="block text-sm font-extrabold text-ink mb-1">
+                  <label for="acc-username" class="block text-sm font-bold text-slate-200 mb-1">
                     Tên đăng nhập (username)
                   </label>
                   <input
@@ -184,17 +193,17 @@ import { ToastService } from '../../../core/services/toast.service';
                     (ngModelChange)="username.set($event)"
                     placeholder="vd: grandmaster99"
                     autocomplete="username"
-                    class="neo-input"
+                    class="arena-input"
                   />
                 </div>
 
                 @if (accountMode() === 'register') {
                   <div>
                     <div class="flex items-center justify-between mb-1">
-                      <label for="acc-display" class="text-sm font-extrabold text-ink">
+                      <label for="acc-display" class="text-sm font-bold text-slate-200">
                         Tên hiển thị
                       </label>
-                      <span class="font-mono text-xs font-bold text-neutral-600">
+                      <span class="font-mono text-xs font-bold text-slate-400">
                         {{ displayName().trim().length }}/{{ maxNameLength }}
                       </span>
                     </div>
@@ -205,14 +214,14 @@ import { ToastService } from '../../../core/services/toast.service';
                       [maxlength]="maxNameLength"
                       [ngModel]="displayName()"
                       (ngModelChange)="displayName.set($event)"
-                      placeholder="Tên sẽ hiện trong phòng chơi"
-                      class="neo-input"
+                      placeholder="Tên sẽ hiện trong phòng đấu"
+                      class="arena-input"
                     />
                   </div>
                 }
 
                 <div>
-                  <label for="acc-password" class="block text-sm font-extrabold text-ink mb-1">
+                  <label for="acc-password" class="block text-sm font-bold text-slate-200 mb-1">
                     Mật khẩu
                   </label>
                   <input
@@ -223,21 +232,21 @@ import { ToastService } from '../../../core/services/toast.service';
                     (ngModelChange)="password.set($event)"
                     placeholder="Tối thiểu 4 ký tự"
                     [autocomplete]="accountMode() === 'login' ? 'current-password' : 'new-password'"
-                    class="neo-input"
+                    class="arena-input"
                   />
                 </div>
 
                 <button
                   type="submit"
                   [disabled]="loading()"
-                  class="neo-btn w-full bg-neo-lime text-base mt-2"
+                  class="arena-btn arena-btn-primary w-full text-base mt-2"
                 >
                   @if (loading()) {
                     <span>⏳ Đang xử lý...</span>
                   } @else if (accountMode() === 'login') {
-                    <span>🔓 Đăng nhập Thành viên</span>
+                    <span>🔓 Đăng nhập Pro Member</span>
                   } @else {
-                    <span>✨ Tạo tài khoản & Vào chơi</span>
+                    <span>✨ Tạo tài khoản & Vào chiến</span>
                   }
                 </button>
               </form>
@@ -245,11 +254,11 @@ import { ToastService } from '../../../core/services/toast.service';
           }
 
           @if (identity.modalRequired() && !identity.isIdentified()) {
-            <div class="mt-4 pt-3 border-t-2 border-dashed border-ink/20 text-center">
+            <div class="mt-4 pt-3 border-t border-slate-800 text-center">
               <button
                 type="button"
                 (click)="backToHome()"
-                class="text-xs font-bold text-neutral-600 underline hover:text-ink cursor-pointer"
+                class="text-xs font-semibold text-slate-400 underline hover:text-cyan-300 cursor-pointer"
               >
                 ← Quay lại Sảnh chính
               </button>

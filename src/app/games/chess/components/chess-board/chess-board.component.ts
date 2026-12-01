@@ -36,9 +36,9 @@ const RANKS = ['8', '7', '6', '5', '4', '3', '2', '1'] as const;
   imports: [ChessPieceComponent],
   template: `
     <div
-      class="relative aspect-square w-full overflow-hidden rounded-xl border-[3px] border-ink bg-ink shadow-[6px_6px_0px_#111] select-none touch-manipulation"
+      class="relative aspect-square w-full overflow-hidden rounded-xl border border-slate-700/90 bg-[#0B1120] p-1 shadow-[0_14px_45px_rgba(0,0,0,0.65)] select-none touch-manipulation"
     >
-      <div class="grid h-full w-full grid-cols-8 grid-rows-8">
+      <div class="grid h-full w-full grid-cols-8 grid-rows-8 overflow-hidden rounded-lg">
         @for (sq of squares(); track sq.square) {
           <button
             type="button"
@@ -47,11 +47,25 @@ const RANKS = ['8', '7', '6', '5', '4', '3', '2', '1'] as const;
             class="relative flex items-center justify-center p-0.5 sm:p-1 transition-colors duration-75 focus:outline-none"
             [class]="squareBgClass(sq)"
           >
+            <!-- Translucent Last Move Highlight -->
+            @if (sq.isLastMove && !sq.isKingInCheck && !sq.isSelected) {
+              <span
+                class="pointer-events-none absolute inset-0 z-0 bg-amber-400/45"
+              ></span>
+            }
+
+            <!-- Selected Square Highlight -->
+            @if (sq.isSelected) {
+              <span
+                class="pointer-events-none absolute inset-0 z-0 bg-cyan-400/45 ring-2 ring-inset ring-cyan-300"
+              ></span>
+            }
+
             <!-- Rank Coordinate (top-left of leftmost column) -->
             @if (sq.rankLabel) {
               <span
-                class="pointer-events-none absolute top-0.5 left-1 font-mono text-[9px] sm:text-[11px] font-extrabold leading-none"
-                [class]="sq.isLight ? 'text-ink/70' : 'text-ink/80'"
+                class="pointer-events-none absolute top-0.5 left-1 z-10 font-mono text-[9px] sm:text-[11px] font-bold leading-none"
+                [class]="sq.isLight ? 'text-slate-600' : 'text-slate-200/80'"
               >
                 {{ sq.rankLabel }}
               </span>
@@ -60,24 +74,24 @@ const RANKS = ['8', '7', '6', '5', '4', '3', '2', '1'] as const;
             <!-- File Coordinate (bottom-right of bottommost row) -->
             @if (sq.fileLabel) {
               <span
-                class="pointer-events-none absolute bottom-0.5 right-1 font-mono text-[9px] sm:text-[11px] font-extrabold leading-none"
-                [class]="sq.isLight ? 'text-ink/70' : 'text-ink/80'"
+                class="pointer-events-none absolute bottom-0.5 right-1 z-10 font-mono text-[9px] sm:text-[11px] font-bold leading-none"
+                [class]="sq.isLight ? 'text-slate-600' : 'text-slate-200/80'"
               >
                 {{ sq.fileLabel }}
               </span>
             }
 
-            <!-- Legal Move Indicator (Empty square: black dot with white border) -->
+            <!-- Legal Move Indicator (Empty square) -->
             @if (sq.isLegalTarget && !sq.isLegalCapture) {
               <span
-                class="pointer-events-none z-10 h-[28%] w-[28%] rounded-full bg-ink/85 ring-2 ring-white"
+                class="pointer-events-none z-10 h-[28%] w-[28%] rounded-full bg-slate-950/55 ring-2 ring-cyan-300/85"
               ></span>
             }
 
             <!-- Legal Capture Indicator (Ring around piece) -->
             @if (sq.isLegalCapture) {
               <span
-                class="pointer-events-none absolute inset-[6%] z-10 rounded-full border-[3.5px] sm:border-[4px] border-ink/85 ring-2 ring-white/90"
+                class="pointer-events-none absolute inset-[6%] z-10 rounded-full border-[3.5px] sm:border-[4px] border-amber-400/95 shadow-[0_0_10px_rgba(245,158,11,0.6)]"
               ></span>
             }
 
@@ -184,16 +198,11 @@ export class ChessBoardComponent {
 
   squareBgClass(sq: BoardSquareVM): string {
     const cursor = this.interactive() ? 'cursor-pointer' : 'cursor-default';
+    const base = sq.isLight ? 'bg-[#E2E8F0]' : 'bg-[#2E6F5E]';
     if (sq.isKingInCheck) {
-      return `animate-check-pulse bg-neo-coral ${cursor}`;
+      return `animate-check-pulse bg-red-500/80 ${cursor}`;
     }
-    if (sq.isSelected) {
-      return `bg-neo-purple ${cursor}`;
-    }
-    if (sq.isLastMove) {
-      return `bg-board-last ${cursor}`;
-    }
-    return `${sq.isLight ? 'bg-board-light' : 'bg-board-dark'} ${cursor}`;
+    return `${base} ${cursor}`;
   }
 
   onSquareTap(sq: BoardSquareVM): void {

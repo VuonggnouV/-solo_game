@@ -5,141 +5,160 @@
   --font-display: 'Space Grotesk', 'Lexend', system-ui, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
 
-  --color-cream: #FFFDF5;
-  --color-cream-dark: #FAF4E8;
-  --color-ink: #111111;
-  --color-neo-yellow: #FFD600;
-  --color-neo-lime: #A3E635;
-  --color-neo-purple: #C4B5FD;
-  --color-neo-pink: #F9A8D4;
-  --color-neo-coral: #FF6B6B;
-  --color-neo-sky: #7DD3FC;
-  --color-board-light: #FFFBEB;
-  --color-board-dark: #86EFAC;
-  --color-board-last: #FDE047;
+  --color-arena-bg: #090D16;
+  --color-arena-panel: #111827;
+  --color-arena-border: #1F2937;
+  --color-arena-clock: #060911;
+  --color-arena-cyan: #06B6D4;
+  --color-arena-emerald: #10B981;
+  --color-arena-gold: #F59E0B;
+  --color-arena-ember: #F97316;
+  --color-arena-crimson: #EF4444;
+  --color-arena-violet: #8B5CF6;
 }
 
 @layer base {
   html,
   body {
     font-family: var(--font-sans);
-    background-color: #FFFDF5;
-    color: #111111;
+    background-color: #090D16;
+    color: #F8FAFC;
     overflow-x: hidden;
     -webkit-tap-highlight-color: transparent;
   }
 
   body {
-    background-image: radial-gradient(rgba(17, 17, 17, 0.1) 1.25px, transparent 1.25px);
-    background-size: 20px 20px;
+    background-image:
+      radial-gradient(ellipse 80% 50% at 50% -10%, rgba(6, 182, 212, 0.14), transparent 65%),
+      radial-gradient(ellipse 60% 45% at 90% 100%, rgba(139, 92, 246, 0.1), transparent 65%),
+      linear-gradient(rgba(148, 163, 184, 0.045) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(148, 163, 184, 0.045) 1px, transparent 1px);
+    background-size: 100% 100%, 100% 100%, 36px 36px, 36px 36px;
+    background-attachment: fixed;
   }
 }
 
-/* Neo-Brutalism Signature Reusable Classes */
-.neo-card {
-  background-color: #ffffff;
-  border: 2px solid #111111;
+/* Esports Arena Reusable HUD Classes */
+.arena-panel {
+  background-color: rgba(17, 24, 39, 0.92);
+  border: 1px solid #1F2937;
   border-radius: 0.75rem;
-  box-shadow: 4px 4px 0px #111111;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(10px);
 }
 
-@media (min-width: 768px) {
-  .neo-card-lg {
-    border-width: 3px;
-    box-shadow: 6px 6px 0px #111111;
-  }
-}
-
-.neo-card-lg {
-  background-color: #ffffff;
-  border: 2.5px solid #111111;
-  border-radius: 0.75rem;
-  box-shadow: 5px 5px 0px #111111;
-}
-
-.neo-btn {
+.arena-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 0.4rem;
+  gap: 0.45rem;
   min-height: 44px;
   padding: 0.5rem 1rem;
   font-weight: 700;
-  color: #111111;
-  border: 2px solid #111111;
-  border-radius: 0.5rem;
-  box-shadow: 4px 4px 0px #111111;
-  transition: transform 0.1s ease, box-shadow 0.1s ease, background-color 0.15s ease;
+  border-radius: 0.625rem;
+  border: 1px solid #1F2937;
+  transition: all 0.16s ease;
   cursor: pointer;
   user-select: none;
 }
 
-.neo-btn:hover:not(:disabled) {
-  transform: translate(1px, 1px);
-  box-shadow: 3px 3px 0px #111111;
+.arena-btn:active:not(:disabled) {
+  transform: scale(0.97);
 }
 
-.neo-btn:active:not(:disabled) {
-  transform: translate(3px, 3px);
-  box-shadow: 0px 0px 0px #111111;
-}
-
-.neo-btn:disabled {
-  opacity: 0.55;
+.arena-btn:disabled {
+  opacity: 0.45;
   cursor: not-allowed;
-  box-shadow: 2px 2px 0px #111111;
 }
 
-.neo-btn-sm {
-  min-height: 38px;
+.arena-btn-sm {
+  min-height: 36px;
   padding: 0.35rem 0.75rem;
-  box-shadow: 3px 3px 0px #111111;
 }
 
-.neo-btn-sm:active:not(:disabled) {
-  transform: translate(2px, 2px);
-  box-shadow: 0px 0px 0px #111111;
+.arena-btn-primary {
+  background-image: linear-gradient(135deg, #06B6D4 0%, #10B981 100%);
+  color: #041019;
+  border-color: rgba(56, 189, 248, 0.45);
+  box-shadow: 0 0 20px rgba(6, 182, 212, 0.32);
 }
 
-.neo-input {
+.arena-btn-primary:hover:not(:disabled) {
+  filter: brightness(1.08);
+  box-shadow: 0 0 26px rgba(6, 182, 212, 0.48);
+}
+
+.arena-btn-secondary {
+  background-color: #161F33;
+  color: #F8FAFC;
+  border-color: #293548;
+}
+
+.arena-btn-secondary:hover:not(:disabled) {
+  border-color: #38BDF8;
+  background-color: #1B263E;
+}
+
+.arena-btn-gold {
+  background-image: linear-gradient(135deg, #F59E0B 0%, #F97316 100%);
+  color: #090D16;
+  border-color: rgba(245, 158, 11, 0.5);
+  box-shadow: 0 0 18px rgba(245, 158, 11, 0.3);
+}
+
+.arena-btn-gold:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+.arena-btn-danger {
+  background-color: rgba(239, 68, 68, 0.14);
+  color: #FCA5A5;
+  border-color: rgba(239, 68, 68, 0.45);
+}
+
+.arena-btn-danger:hover:not(:disabled) {
+  background-color: rgba(239, 68, 68, 0.25);
+  border-color: #EF4444;
+  color: #FFFFFF;
+}
+
+.arena-input {
   width: 100%;
   min-height: 44px;
-  padding: 0.5rem 0.875rem;
-  background-color: #ffffff;
-  color: #111111;
+  padding: 0.55rem 0.9rem;
+  background-color: #060911;
+  color: #F8FAFC;
   font-weight: 600;
-  border: 2px solid #111111;
-  border-radius: 0.5rem;
-  box-shadow: 3px 3px 0px #111111;
+  border: 1px solid #293548;
+  border-radius: 0.625rem;
   outline: none;
-  transition: box-shadow 0.12s ease, transform 0.12s ease;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
-.neo-input:focus {
-  background-color: #FFFDF5;
-  box-shadow: 4px 4px 0px #111111;
+.arena-input::placeholder {
+  color: #64748B;
 }
 
-.neo-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.25rem;
-  padding: 0.15rem 0.55rem;
-  font-size: 0.75rem;
-  font-weight: 700;
-  border: 2px solid #111111;
-  border-radius: 0.5rem;
-  box-shadow: 2px 2px 0px #111111;
+.arena-input:focus {
+  border-color: #06B6D4;
+  box-shadow: 0 0 0 3px rgba(6, 182, 212, 0.18);
+}
+
+.arena-clock {
+  background-color: #060911;
+  border: 1px solid #1F2937;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
 }
 
 /* Keyframes */
 @keyframes checkPulse {
   0%,
   100% {
-    background-color: #FF6B6B;
+    box-shadow: inset 0 0 0 3px rgba(239, 68, 68, 0.95), inset 0 0 22px rgba(239, 68, 68, 0.65);
   }
   50% {
-    background-color: #FCA5A5;
+    box-shadow: inset 0 0 0 3px rgba(252, 165, 165, 0.9), inset 0 0 12px rgba(239, 68, 68, 0.35);
   }
 }
 
@@ -150,19 +169,19 @@
 @keyframes floatEmojiUp {
   0% {
     opacity: 0;
-    transform: translate(-50%, 16px) scale(0.6) rotate(-8deg);
+    transform: translate(-50%, 16px) scale(0.65) rotate(-6deg);
   }
   15% {
     opacity: 1;
-    transform: translate(-50%, -10px) scale(1.18) rotate(6deg);
+    transform: translate(-50%, -10px) scale(1.18) rotate(5deg);
   }
   80% {
     opacity: 1;
-    transform: translate(-50%, -140px) scale(1) rotate(-4deg);
+    transform: translate(-50%, -140px) scale(1) rotate(-3deg);
   }
   100% {
     opacity: 0;
-    transform: translate(-50%, -190px) scale(0.85) rotate(8deg);
+    transform: translate(-50%, -190px) scale(0.85) rotate(6deg);
   }
 }
 
@@ -173,7 +192,7 @@
 @keyframes popIn {
   0% {
     opacity: 0;
-    transform: scale(0.92) translateY(8px);
+    transform: scale(0.94) translateY(8px);
   }
   100% {
     opacity: 1;

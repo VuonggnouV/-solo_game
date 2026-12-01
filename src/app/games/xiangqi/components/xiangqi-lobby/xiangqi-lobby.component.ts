@@ -15,28 +15,34 @@ import { XiangqiService } from '../../services/xiangqi.service';
     <main class="mx-auto max-w-5xl px-3 py-5 sm:px-5 sm:py-8">
       <!-- Top Breadcrumb -->
       <div class="flex items-center justify-between gap-2 mb-5">
-        <a routerLink="/" (click)="sound.playClick()" class="neo-btn neo-btn-sm bg-white text-xs sm:text-sm">
+        <a routerLink="/" (click)="sound.playClick()" class="arena-btn arena-btn-sm arena-btn-secondary text-xs sm:text-sm">
           <span>←</span>
           <span>Về sảnh</span>
         </a>
-        <span class="neo-badge bg-neo-coral/80">🏯 CỜ TƯỚNG MULTIPLAYER</span>
+        <span
+          class="inline-flex items-center gap-1.5 rounded-full border border-amber-500/40 bg-amber-500/10 px-3 py-1 text-xs font-extrabold uppercase tracking-wider text-amber-300"
+        >
+          🏯 CỜ TƯỚNG ARENA
+        </span>
       </div>
 
       <!-- Title Banner -->
-      <section class="neo-card-lg bg-neo-coral/30 p-5 sm:p-6 mb-6">
-        <h1 class="font-display text-2xl sm:text-4xl font-extrabold text-ink mb-1.5">
+      <section
+        class="relative overflow-hidden rounded-2xl border border-slate-800 bg-gradient-to-br from-red-950/45 via-[#111827] to-[#090D16] p-5 sm:p-6 mb-6 shadow-[0_12px_35px_rgba(0,0,0,0.45)]"
+      >
+        <h1 class="font-display text-2xl sm:text-4xl font-extrabold text-slate-50 mb-1.5">
           Sảnh Đấu Cờ Tướng
         </h1>
-        <p class="text-sm sm:text-base font-semibold text-ink/80">
+        <p class="text-sm sm:text-base text-slate-300">
           Sở Hà Hán Giới — Đỏ đi trước, mỗi bên
-          <span class="font-mono font-extrabold bg-white px-1.5 py-0.5 rounded border border-ink">10:00</span>.
-          Đầy đủ luật cản Mã, chặn mắt Tượng, Pháo có ngòi, chống lộ mặt Tướng & khán giả xem trực tiếp!
+          <span class="font-mono font-extrabold text-amber-300 bg-[#060911] px-2 py-0.5 rounded-md border border-slate-700">10:00</span>.
+          Đầy đủ luật cản Mã, chặn mắt Tượng, Pháo có ngòi, chống lộ mặt Tướng & khán giả xem trực tiếp.
         </p>
       </section>
 
       @if (errorMsg()) {
         <div
-          class="mb-5 rounded-xl border-2 border-ink bg-neo-coral/25 px-4 py-3 text-sm font-bold text-ink shadow-[4px_4px_0px_#111]"
+          class="mb-5 rounded-xl border border-red-500/50 bg-red-500/15 px-4 py-3 text-sm font-semibold text-red-200"
         >
           ⚠️ {{ errorMsg() }}
         </div>
@@ -45,40 +51,48 @@ import { XiangqiService } from '../../services/xiangqi.service';
       <!-- 2 Columns: Create / Join -->
       <div class="grid grid-cols-1 gap-5 md:grid-cols-2">
         <!-- Card 1: Create Room -->
-        <section class="neo-card-lg flex flex-col justify-between bg-white p-5 sm:p-6">
+        <section class="arena-panel flex flex-col justify-between p-5 sm:p-6">
           <div>
-            <div class="flex items-center gap-2.5 mb-3">
+            <div class="flex items-center gap-3 mb-4">
               <span
-                class="flex h-11 w-11 items-center justify-center rounded-xl border-2 border-ink bg-neo-yellow text-xl shadow-[3px_3px_0px_#111]"
+                class="flex h-11 w-11 items-center justify-center rounded-xl border border-amber-500/40 bg-amber-500/15 text-xl shadow-[0_0_16px_rgba(245,158,11,0.2)]"
               >
                 ⚔️
               </span>
               <div>
-                <h2 class="font-display text-xl font-extrabold text-ink">Tạo phòng mới</h2>
-                <p class="text-xs font-semibold text-neutral-600">
+                <h2 class="font-display text-xl font-extrabold text-slate-50">Tạo phòng mới</h2>
+                <p class="text-xs text-slate-400">
                   Chọn phe quân và gửi link mời cho đối thủ
                 </p>
               </div>
             </div>
 
             <div class="mt-4 mb-5">
-              <p class="text-xs sm:text-sm font-extrabold text-ink mb-2">Bạn muốn cầm quân nào?</p>
-              <div class="grid grid-cols-3 gap-2">
+              <p class="text-xs sm:text-sm font-bold text-slate-300 mb-2.5">Bạn muốn cầm quân nào?</p>
+              <div class="grid grid-cols-3 gap-2.5">
                 <button
                   type="button"
                   (click)="selectSide('red')"
-                  class="neo-btn flex-col gap-1 py-2.5 text-xs sm:text-sm"
-                  [class]="sidePref() === 'red' ? 'bg-neo-coral' : 'bg-cream'"
+                  class="arena-btn flex-col gap-1 py-2.5 text-xs sm:text-sm"
+                  [class]="
+                    sidePref() === 'red'
+                      ? 'border-red-400 bg-red-500/20 text-red-200 shadow-[0_0_16px_rgba(239,68,68,0.28)]'
+                      : 'arena-btn-secondary text-slate-300'
+                  "
                 >
-                  <span class="text-xl font-extrabold text-[#B91C1C] leading-none">帥</span>
+                  <span class="text-xl font-extrabold text-red-400 leading-none">帥</span>
                   <span>Quân Đỏ</span>
                 </button>
 
                 <button
                   type="button"
                   (click)="selectSide('random')"
-                  class="neo-btn flex-col gap-1 py-2.5 text-xs sm:text-sm"
-                  [class]="sidePref() === 'random' ? 'bg-neo-purple' : 'bg-cream'"
+                  class="arena-btn flex-col gap-1 py-2.5 text-xs sm:text-sm"
+                  [class]="
+                    sidePref() === 'random'
+                      ? 'border-violet-400 bg-violet-500/20 text-violet-200 shadow-[0_0_16px_rgba(139,92,246,0.28)]'
+                      : 'arena-btn-secondary text-slate-300'
+                  "
                 >
                   <span class="text-xl leading-none">🎲</span>
                   <span>Ngẫu nhiên</span>
@@ -87,10 +101,14 @@ import { XiangqiService } from '../../services/xiangqi.service';
                 <button
                   type="button"
                   (click)="selectSide('black')"
-                  class="neo-btn flex-col gap-1 py-2.5 text-xs sm:text-sm"
-                  [class]="sidePref() === 'black' ? 'bg-neo-lime' : 'bg-cream'"
+                  class="arena-btn flex-col gap-1 py-2.5 text-xs sm:text-sm"
+                  [class]="
+                    sidePref() === 'black'
+                      ? 'border-cyan-400 bg-cyan-500/20 text-cyan-200 shadow-[0_0_16px_rgba(6,182,212,0.28)]'
+                      : 'arena-btn-secondary text-slate-300'
+                  "
                 >
-                  <span class="text-xl font-extrabold text-ink leading-none">將</span>
+                  <span class="text-xl font-extrabold text-slate-100 leading-none">將</span>
                   <span>Quân Đen</span>
                 </button>
               </div>
@@ -101,7 +119,7 @@ import { XiangqiService } from '../../services/xiangqi.service';
             type="button"
             (click)="handleCreateRoom()"
             [disabled]="creating()"
-            class="neo-btn w-full bg-neo-yellow text-base"
+            class="arena-btn arena-btn-primary w-full text-base"
           >
             @if (creating()) {
               <span>⏳ Đang tạo phòng...</span>
@@ -112,17 +130,17 @@ import { XiangqiService } from '../../services/xiangqi.service';
         </section>
 
         <!-- Card 2: Join Room -->
-        <section class="neo-card-lg flex flex-col justify-between bg-white p-5 sm:p-6">
+        <section class="arena-panel flex flex-col justify-between p-5 sm:p-6">
           <div>
-            <div class="flex items-center gap-2.5 mb-3">
+            <div class="flex items-center gap-3 mb-4">
               <span
-                class="flex h-11 w-11 items-center justify-center rounded-xl border-2 border-ink bg-neo-sky text-xl shadow-[3px_3px_0px_#111]"
+                class="flex h-11 w-11 items-center justify-center rounded-xl border border-cyan-500/40 bg-cyan-500/15 text-xl shadow-[0_0_16px_rgba(6,182,212,0.2)]"
               >
                 🔑
               </span>
               <div>
-                <h2 class="font-display text-xl font-extrabold text-ink">Tham gia phòng</h2>
-                <p class="text-xs font-semibold text-neutral-600">
+                <h2 class="font-display text-xl font-extrabold text-slate-50">Tham gia phòng</h2>
+                <p class="text-xs text-slate-400">
                   Nhập mã 6 ký tự từ bạn bè (hoặc vào xem trực tiếp)
                 </p>
               </div>
@@ -130,7 +148,7 @@ import { XiangqiService } from '../../services/xiangqi.service';
 
             <form (ngSubmit)="handleJoinRoom()" class="mt-4 space-y-4">
               <div>
-                <label for="xq-room-code" class="block text-xs sm:text-sm font-extrabold text-ink mb-2">
+                <label for="xq-room-code" class="block text-xs sm:text-sm font-bold text-slate-300 mb-2">
                   Mã phòng (6 ký tự)
                 </label>
                 <input
@@ -142,14 +160,14 @@ import { XiangqiService } from '../../services/xiangqi.service';
                   (ngModelChange)="onCodeInput($event)"
                   placeholder="VD: AB12CD"
                   autocomplete="off"
-                  class="neo-input text-center font-mono text-xl sm:text-2xl font-extrabold tracking-[0.28em] uppercase"
+                  class="arena-input text-center font-mono text-xl sm:text-2xl font-extrabold tracking-[0.28em] uppercase text-cyan-300"
                 />
               </div>
 
               <button
                 type="submit"
                 [disabled]="joining() || joinCode().trim().length < 4"
-                class="neo-btn w-full bg-neo-lime text-base"
+                class="arena-btn arena-btn-gold w-full text-base"
               >
                 @if (joining()) {
                   <span>⏳ Đang tìm phòng...</span>
@@ -160,7 +178,7 @@ import { XiangqiService } from '../../services/xiangqi.service';
             </form>
           </div>
 
-          <p class="mt-4 text-xs font-semibold text-neutral-500 text-center">
+          <p class="mt-4 text-xs text-slate-400 text-center">
             Phòng đủ 2 người? Bạn vẫn có thể vào với vai trò 👁️ Khán giả!
           </p>
         </section>
