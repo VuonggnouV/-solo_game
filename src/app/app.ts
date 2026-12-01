@@ -1,5 +1,6 @@
-import { Component } from '@angular/core';
-import { RouterOutlet } from '@angular/router';
+import { Component, inject, signal } from '@angular/core';
+import { NavigationEnd, Router, RouterOutlet } from '@angular/router';
+import { filter } from 'rxjs';
 import { HeaderComponent } from './shared/components/header/header.component';
 import { IdentityModalComponent } from './shared/components/identity-modal/identity-modal.component';
 import { ToastContainerComponent } from './shared/components/toast-container/toast-container.component';
@@ -10,7 +11,9 @@ import { ToastContainerComponent } from './shared/components/toast-container/toa
   imports: [RouterOutlet, HeaderComponent, IdentityModalComponent, ToastContainerComponent],
   template: `
     <div class="flex min-h-dvh flex-col overflow-x-hidden">
-      <app-header />
+      @if (!hideGlobalHeader()) {
+        <app-header />
+      }
       <div class="flex-1">
         <router-outlet />
       </div>
@@ -19,4 +22,19 @@ import { ToastContainerComponent } from './shared/components/toast-container/toa
     </div>
   `,
 })
-export class App {}
+export class App {
+  private readonly router = inject(Router);
+  readonly hideGlobalHeader = signal<boolean>(this.isMonopolyUrl(this.router.url));
+
+  constructor() {
+    this.router.events
+      .pipe(filter((e): e is NavigationEnd => e instanceof NavigationEnd))
+      .subscribe((e) => {
+        this.hideGlobalHeader.set(this.isMonopolyUrl(e.urlAfterRedirects));
+      });
+  }
+
+  private isMonopolyUrl(url: string): boolean {
+    return url.startsWith('/monopoly');
+  }
+}

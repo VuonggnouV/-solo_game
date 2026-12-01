@@ -1,0 +1,1216 @@
+import {
+  CHANCE_CARDS,
+  CHEST_CARDS,
+  MONOPOLY_TILES,
+  STREET_GROUP_COLORS,
+  SUPERMARKET_TILE_IDS,
+  TRANSPORT_TILE_IDS,
+  getCardById,
+  getTileById,
+} from './monopoly.data';
+import {
+  AUCTION_BID_RESET_MS,
+  AUCTION_START_MS,
+  CardDeckType,
+  DEBT_TIMEOUT_MS,
+  JAIL_FINE,
+  MATCH_DURATION_MS,
+  MonopolyGameState,
+  MonopolyPlayer,
+  PASS_GO_BONUS,
+  PHASE_TIMEOUT_MS,
+  STARTING_CASH,
+  StreetColorGroup,
+  TOKEN_COLORS,
+  TokenColorId,
+  formatMonopolyMoney,
+} from './monopoly.models';
+
+function cloneState(state: MonopolyGameState): MonopolyGameState {
+  return JSON.parse(JSON.stringify(state)) as MonopolyGameState;
+}
+
+function shuffle<T>(items: readonly T[]): T[] {
+  const arr = [...items];
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
+
+let moneyEventSeq = 1;
+let moveAnimSeq = 1;
+
+function pushMoneyDelta(state: MonopolyGameState, playerId: string, delta: number): void {
+  if (delta === 0) return;
+  const nextSeq = (state.recentMoneyDeltas.at(-1)?.seq ?? moneyEventSeq) + 1;
+  moneyEventSeq = nextSeq;
+  state.recentMoneyDeltas = [...state.recentMoneyDeltas.slice(-6), { seq: nextSeq, playerId, delta }];
+}
+
+function bumpVersion(state: MonopolyGameState): MonopolyGameState {
+  state.version = (state.version ?? 0) + 1;
+  return state;
+}
+
+export function createWaitingGameState(
+  host: { id: string; name: string; isGuest: boolean }
+): MonopolyGameState {
+  return {
+    version: 1,
+    status: 'waiting',
+    players: [
+      {
+        id: host.id,
+        name: host.name,
+        isGuest: host.isGuest,
+        tokenColor: TOKEN_COLORS[0].id,
+        cash: STARTING_CASH,
+        position: 0,
+        isJailed: false,
+        jailTurns: 0,
+        getOutOfJailCards: [],
+        skipNextTurn: false,
+        bankrupt: false,
+        afkCount: 0,
+        consecutiveDoubles: 0,
+      },
+    ],
+    currentTurnIndex: 0,
+    phase: 'waiting',
+    phaseDeadlineAt: null,
+    matchStartedAt: null,
+    matchEndsAt: null,
+    lastDice: [1, 1],
+    extraRollEarned: false,
+    properties: {},
+    chanceDeck: [],
+    chestDeck: [],
+    pendingBuyTileId: null,
+    pendingUtilityOwnerId: null,
+    activeCard: null,
+    debt: null,
+    auction: null,
+    lastMoveAnim: null,
+    recentMoneyDeltas: [],
+    lastMessage: 'Đang chờ người chơi tham gia phòng (2-4 người).',
+    winnerId: null,
+    finishReason: null,
+  };
+}
+
+export function startMonopolyMatch(state: MonopolyGameState, now = Date.now()): MonopolyGameState {
+  const next = cloneState(state);
+  const shuffledPlayers = shuffle(next.players).map((p) => ({
+    ...p,
+    cash: STARTING_CASH,
+    position: 0,
+    isJailed: false,
+    jailTurns: 0,
+    getOutOfJailCards: [],
+    skipNextTurn: false,
+    bankrupt: false,
+    afkCount: 0,
+    consecutiveDoubles: 0,
+  }));
+
+  next.status = 'playing';
+  next.players = shuffledPlayers;
+  next.currentTurnIndex = 0;
+  next.phase = 'await_roll';
+  next.phaseDeadlineAt = now + PHASE_TIMEOUT_MS;
+  next.matchStartedAt = now;
+  next.matchEndsAt = now + MATCH_DURATION_MS;
+  next.lastDice = [1, 1];
+  next.extraRollEarned = false;
+  next.properties = {};
+  next.chanceDeck = shuffle(CHANCE_CARDS.map((c) => c.id));
+  next.chestDeck = shuffle(CHEST_CARDS.map((c) => c.id));
+  next.pendingBuyTileId = null;
+  next.pendingUtilityOwnerId = null;
+  next.activeCard = null;
+  next.debt = null;
+  next.auction = null;
+  next.lastMoveAnim = null;
+  next.recentMoneyDeltas = [];
+  next.winnerId = null;
+  next.finishReason = null;
+  next.lastMessage = `Trận đấu bắt đầu! Lượt đầu tiên thuộc về ${shuffledPlayers[0].name}.`;
+  return bumpVersion(next);
+}
+
+export function getActivePlayer(state: MonopolyGameState): MonopolyPlayer | null {
+  return state.players[state.currentTurnIndex] ?? null;
+}
+
+export function computeNetWorth(state: MonopolyGameState, playerId: string): number {
+  const player = state.players.find((p) => p.id === playerId);
+  if (!player || player.bankrupt) return 0;
+
+  let total = player.cash;
+  for (const [tileIdStr, prop] of Object.entries(state.properties)) {
+    if (prop.ownerId !== playerId) continue;
+    const tile = getTileById(Number(tileIdStr));
+    total += tile.price ?? 0;
+    if (tile.buildCost && prop.houses > 0) {
+      total += prop.houses * tile.buildCost;
+    }
+  }
+  return total;
+}
+
+export function ownsFullColorGroup(
+  state: MonopolyGameState,
+  playerId: string,
+  group: StreetColorGroup
+): boolean {
+  const groupTileIds = STREET_GROUP_COLORS[group].tileIds;
+  return groupTileIds.every((id) => state.properties[id]?.ownerId === playerId);
+}
+
+export function hasMortgagedInGroup(state: MonopolyGameState, group: StreetColorGroup): boolean {
+  return STREET_GROUP_COLORS[group].tileIds.some((id) => state.properties[id]?.mortgaged);
+}
+
+export function hasHousesInGroup(state: MonopolyGameState, group: StreetColorGroup): boolean {
+  return STREET_GROUP_COLORS[group].tileIds.some((id) => (state.properties[id]?.houses ?? 0) > 0);
+}
+
+export function canBuildHouse(
+  state: MonopolyGameState,
+  playerId: string,
+  tileId: number
+): boolean {
+  const player = state.players.find((p) => p.id === playerId);
+  const tile = getTileById(tileId);
+  const prop = state.properties[tileId];
+  if (!player || player.bankrupt || !prop || prop.ownerId !== playerId) return false;
+  if (tile.type !== 'street' || !tile.colorGroup || !tile.buildCost) return false;
+  if (prop.houses >= 5 || prop.mortgaged) return false;
+  if (!ownsFullColorGroup(state, playerId, tile.colorGroup)) return false;
+  if (hasMortgagedInGroup(state, tile.colorGroup)) return false;
+  if (player.cash < tile.buildCost) return false;
+
+  const minHouses = Math.min(
+    ...STREET_GROUP_COLORS[tile.colorGroup].tileIds.map((id) => state.properties[id]?.houses ?? 0)
+  );
+  return prop.houses <= minHouses;
+}
+
+export function canSellHouse(
+  state: MonopolyGameState,
+  playerId: string,
+  tileId: number
+): boolean {
+  const tile = getTileById(tileId);
+  const prop = state.properties[tileId];
+  if (!prop || prop.ownerId !== playerId || prop.houses <= 0) return false;
+  if (tile.type !== 'street' || !tile.colorGroup) return false;
+
+  const maxHouses = Math.max(
+    ...STREET_GROUP_COLORS[tile.colorGroup].tileIds.map((id) => state.properties[id]?.houses ?? 0)
+  );
+  return prop.houses >= maxHouses;
+}
+
+export function canMortgageProperty(
+  state: MonopolyGameState,
+  playerId: string,
+  tileId: number
+): boolean {
+  const tile = getTileById(tileId);
+  const prop = state.properties[tileId];
+  if (!prop || prop.ownerId !== playerId || prop.mortgaged) return false;
+  if (tile.type === 'street' && tile.colorGroup && hasHousesInGroup(state, tile.colorGroup)) {
+    return false;
+  }
+  return true;
+}
+
+export function canUnmortgageProperty(
+  state: MonopolyGameState,
+  playerId: string,
+  tileId: number
+): boolean {
+  const player = state.players.find((p) => p.id === playerId);
+  const tile = getTileById(tileId);
+  const prop = state.properties[tileId];
+  if (!player || !prop || prop.ownerId !== playerId || !prop.mortgaged || !tile.price) return false;
+  return player.cash >= Math.round(tile.price * 0.55);
+}
+
+export function calculateRent(
+  state: MonopolyGameState,
+  tileId: number,
+  diceSum: number,
+  options?: { doubleTransport?: boolean; forceSupermarket10x?: boolean }
+): number {
+  const tile = getTileById(tileId);
+  const prop = state.properties[tileId];
+  if (!prop || prop.mortgaged) return 0;
+
+  if (tile.type === 'street' && tile.rents && tile.colorGroup) {
+    if (prop.houses > 0) {
+      return tile.rents[Math.min(5, prop.houses)];
+    }
+    const isMonopoly =
+      ownsFullColorGroup(state, prop.ownerId, tile.colorGroup) &&
+      !hasMortgagedInGroup(state, tile.colorGroup);
+    return isMonopoly ? tile.rents[0] * 2 : tile.rents[0];
+  }
+
+  if (tile.type === 'transport') {
+    const ownedCount = TRANSPORT_TILE_IDS.filter(
+      (id) => state.properties[id]?.ownerId === prop.ownerId && !state.properties[id]?.mortgaged
+    ).length;
+    const base = 25 * Math.pow(2, Math.max(0, ownedCount - 1));
+    return options?.doubleTransport ? base * 2 : base;
+  }
+
+  if (tile.type === 'supermarket') {
+    const ownedCount = SUPERMARKET_TILE_IDS.filter(
+      (id) => state.properties[id]?.ownerId === prop.ownerId && !state.properties[id]?.mortgaged
+    ).length;
+    const mult = options?.forceSupermarket10x || ownedCount >= 2 ? 10 : 4;
+    return mult * diceSum;
+  }
+
+  return 0;
+}
+
+function buildStepPath(from: number, steps: number): number[] {
+  const path: number[] = [];
+  if (steps >= 0) {
+    for (let i = 1; i <= steps; i++) {
+      path.push((from + i) % 40);
+    }
+  } else {
+    for (let i = 1; i <= Math.abs(steps); i++) {
+      path.push(((from - i) % 40 + 40) % 40);
+    }
+  }
+  return path;
+}
+
+function setDebtOrContinue(
+  state: MonopolyGameState,
+  player: MonopolyPlayer,
+  creditorId: string | null,
+  reason: string,
+  now: number,
+  returnPhase: 'await_roll' | 'turn_end'
+): void {
+  if (player.cash < 0) {
+    state.phase = 'debt_resolution';
+    state.debt = {
+      debtorId: player.id,
+      creditorId,
+      reason,
+      deadlineAt: now + DEBT_TIMEOUT_MS,
+      returnPhase,
+    };
+    state.phaseDeadlineAt = now + DEBT_TIMEOUT_MS;
+    state.lastMessage = `${player.name} đang thiếu ${formatMonopolyMoney(Math.abs(player.cash))}! Có 5 giây bán nhà hoặc thế chấp.`;
+  } else {
+    state.debt = null;
+    if (returnPhase === 'await_roll') {
+      state.phase = 'await_roll';
+      state.phaseDeadlineAt = now + PHASE_TIMEOUT_MS;
+    } else {
+      state.phase = 'turn_end';
+      state.phaseDeadlineAt = now + PHASE_TIMEOUT_MS;
+    }
+  }
+}
+
+function sendPlayerToJail(state: MonopolyGameState, player: MonopolyPlayer, reason: string, now: number): void {
+  player.position = 10;
+  player.isJailed = true;
+  player.jailTurns = 0;
+  player.consecutiveDoubles = 0;
+  state.extraRollEarned = false;
+  state.lastMessage = reason;
+  advanceTurnInternal(state, now);
+}
+
+function drawNextCardFromDeck(state: MonopolyGameState, deckType: CardDeckType): string {
+  const deckKey = deckType === 'chance' ? 'chanceDeck' : 'chestDeck';
+  if (state[deckKey].length === 0) {
+    const heldBySomeone = state.players.some(
+      (p) => !p.bankrupt && p.getOutOfJailCards.includes(deckType)
+    );
+    const allCards = deckType === 'chance' ? CHANCE_CARDS : CHEST_CARDS;
+    const pool = allCards
+      .filter((c) => !(heldBySomeone && c.effect === 'get_out_of_jail'))
+      .map((c) => c.id);
+    state[deckKey] = shuffle(pool);
+  }
+  const drawn = state[deckKey].shift()!;
+  return drawn;
+}
+
+function resolveTileLanding(
+  state: MonopolyGameState,
+  player: MonopolyPlayer,
+  diceSum: number,
+  now: number,
+  options?: { doubleTransport?: boolean; forceSupermarket10x?: boolean }
+): void {
+  const tile = getTileById(player.position);
+  const nextPhaseIfDone: 'await_roll' | 'turn_end' = state.extraRollEarned
+    ? 'await_roll'
+    : 'turn_end';
+
+  switch (tile.type) {
+    case 'go': {
+      state.lastMessage = `${player.name} dừng tại ô Bắt đầu (+${formatMonopolyMoney(PASS_GO_BONUS)}).`;
+      state.phase = nextPhaseIfDone;
+      state.phaseDeadlineAt = now + PHASE_TIMEOUT_MS;
+      return;
+    }
+
+    case 'jail': {
+      state.lastMessage = `${player.name} ghé thăm nhà tù Quy Nhơn.`;
+      state.phase = nextPhaseIfDone;
+      state.phaseDeadlineAt = now + PHASE_TIMEOUT_MS;
+      return;
+    }
+
+    case 'parking': {
+      player.skipNextTurn = true;
+      state.extraRollEarned = false;
+      player.consecutiveDoubles = 0;
+      state.lastMessage = `${player.name} vào Bãi đậu xe miễn phí — bị mất 1 lượt kế tiếp!`;
+      state.phase = 'turn_end';
+      state.phaseDeadlineAt = now + PHASE_TIMEOUT_MS;
+      return;
+    }
+
+    case 'goto_jail': {
+      sendPlayerToJail(state, player, `${player.name} bị bắt vào tù ngay lập tức!`, now);
+      return;
+    }
+
+    case 'tax': {
+      const tax = tile.taxAmount ?? 100;
+      player.cash -= tax;
+      pushMoneyDelta(state, player.id, -tax);
+      state.lastMessage = `${player.name} đóng ${tile.name}: -${formatMonopolyMoney(tax)}.`;
+      setDebtOrContinue(state, player, null, tile.name, now, nextPhaseIfDone);
+      return;
+    }
+
+    case 'chance':
+    case 'chest': {
+      const cardId = drawNextCardFromDeck(state, tile.type);
+      const card = getCardById(cardId);
+      state.activeCard = {
+        deck: tile.type,
+        cardId,
+        text: card?.text ?? '',
+        drawnByPlayerId: player.id,
+        drawnAt: now,
+      };
+      state.phase = 'card_reveal';
+      state.phaseDeadlineAt = now + PHASE_TIMEOUT_MS;
+      state.lastMessage = `${player.name} rút thẻ ${tile.type === 'chance' ? 'Cơ Hội' : 'Khí Vận'}!`;
+      return;
+    }
+
+    case 'street':
+    case 'transport':
+    case 'supermarket': {
+      const prop = state.properties[tile.id];
+      if (!prop) {
+        state.pendingBuyTileId = tile.id;
+        state.phase = 'buy_decision';
+        state.phaseDeadlineAt = now + PHASE_TIMEOUT_MS;
+        state.lastMessage = `${player.name} đến ${tile.name} (Giá ${formatMonopolyMoney(tile.price ?? 0)}).`;
+        return;
+      }
+
+      if (prop.ownerId === player.id) {
+        state.lastMessage = `${player.name} ghé thăm tài sản của mình tại ${tile.name}.`;
+        state.phase = nextPhaseIfDone;
+        state.phaseDeadlineAt = now + PHASE_TIMEOUT_MS;
+        return;
+      }
+
+      if (prop.mortgaged) {
+        state.lastMessage = `${tile.name} đang thế chấp — ${player.name} không phải trả tiền thuê.`;
+        state.phase = nextPhaseIfDone;
+        state.phaseDeadlineAt = now + PHASE_TIMEOUT_MS;
+        return;
+      }
+
+      // Special Chance card #4: roll dice again for 10k x dice sum at owned supermarket
+      if (tile.type === 'supermarket' && options?.forceSupermarket10x) {
+        state.pendingUtilityOwnerId = prop.ownerId;
+        state.phase = 'utility_card_roll';
+        state.phaseDeadlineAt = now + PHASE_TIMEOUT_MS;
+        state.lastMessage = `${player.name} đến ${tile.name} (có chủ) — gieo lại xúc xắc trả 10k x tổng nút!`;
+        return;
+      }
+
+      const owner = state.players.find((p) => p.id === prop.ownerId);
+      const rent = calculateRent(state, tile.id, diceSum, options);
+      player.cash -= rent;
+      pushMoneyDelta(state, player.id, -rent);
+      if (owner && !owner.bankrupt) {
+        owner.cash += rent;
+        pushMoneyDelta(state, owner.id, rent);
+      }
+      state.lastMessage = `${player.name} trả ${formatMonopolyMoney(rent)} tiền thuê tại ${tile.name} cho ${owner?.name ?? 'chủ đất'}.`;
+      setDebtOrContinue(state, player, owner?.id ?? null, `Tiền thuê ${tile.name}`, now, nextPhaseIfDone);
+    }
+  }
+}
+
+export function resolveDiceRoll(
+  state: MonopolyGameState,
+  d1: number,
+  d2: number,
+  now = Date.now(),
+  isAfkAuto = false
+): MonopolyGameState {
+  const next = cloneState(state);
+  const player = getActivePlayer(next);
+  if (!player || player.bankrupt) return next;
+
+  if (!isAfkAuto) {
+    player.afkCount = 0;
+  }
+
+  const diceSum = d1 + d2;
+  const isDouble = d1 === d2;
+  next.lastDice = [d1, d2];
+
+  // Utility card special re-roll (Chance card #4)
+  if (next.phase === 'utility_card_roll' && next.pendingUtilityOwnerId) {
+    const owner = next.players.find((p) => p.id === next.pendingUtilityOwnerId);
+    const rent = 10 * diceSum;
+    player.cash -= rent;
+    pushMoneyDelta(next, player.id, -rent);
+    if (owner && !owner.bankrupt) {
+      owner.cash += rent;
+      pushMoneyDelta(next, owner.id, rent);
+    }
+    next.pendingUtilityOwnerId = null;
+    next.lastMessage = `${player.name} gieo được ${d1} + ${d2} = ${diceSum}, trả ${formatMonopolyMoney(rent)} cho ${owner?.name ?? 'chủ đất'}.`;
+    const retPhase: 'await_roll' | 'turn_end' = next.extraRollEarned ? 'await_roll' : 'turn_end';
+    setDebtOrContinue(next, player, owner?.id ?? null, 'Tiền thuê Siêu thị', now, retPhase);
+    return bumpVersion(next);
+  }
+
+  if (next.phase !== 'await_roll') return next;
+
+  // Case 1: Player is currently JAILED
+  if (player.isJailed) {
+    if (isDouble) {
+      player.isJailed = false;
+      player.jailTurns = 0;
+      player.consecutiveDoubles = 1;
+      next.extraRollEarned = true;
+
+      const path = buildStepPath(10, diceSum);
+      player.position = (10 + diceSum) % 40;
+      moveAnimSeq = (next.lastMoveAnim?.seq ?? moveAnimSeq) + 1;
+      next.lastMoveAnim = {
+        seq: moveAnimSeq,
+        playerId: player.id,
+        path,
+        dice: [d1, d2],
+        isDouble: true,
+        rolledAt: now,
+      };
+      resolveTileLanding(next, player, diceSum, now);
+      return bumpVersion(next);
+    }
+
+    // Failed doubles while in Jail
+    player.jailTurns += 1;
+    if (player.jailTurns >= 3) {
+      player.cash -= JAIL_FINE;
+      pushMoneyDelta(next, player.id, -JAIL_FINE);
+      player.isJailed = false;
+      player.jailTurns = 0;
+      player.position = 10;
+      next.extraRollEarned = false;
+      next.lastMessage = `${player.name} trượt đôi lần 3, bắt buộc đóng ${formatMonopolyMoney(JAIL_FINE)} và chuyển ra vùng Thăm tù.`;
+      if (player.cash < 0) {
+        setDebtOrContinue(next, player, null, 'Phí ra tù bắt buộc', now, 'turn_end');
+      } else {
+        advanceTurnInternal(next, now);
+      }
+      return bumpVersion(next);
+    }
+
+    next.lastMessage = `${player.name} gieo ${d1} + ${d2} (không ra đôi), tiếp tục ở tù (${player.jailTurns}/3).`;
+    advanceTurnInternal(next, now);
+    return bumpVersion(next);
+  }
+
+  // Case 2: Normal roll
+  if (isDouble) {
+    player.consecutiveDoubles += 1;
+    if (player.consecutiveDoubles >= 3) {
+      sendPlayerToJail(
+        next,
+        player,
+        `${player.name} gieo số đôi 3 lần liên tiếp — vào tù ngay lập tức!`,
+        now
+      );
+      return bumpVersion(next);
+    }
+    next.extraRollEarned = true;
+  } else {
+    player.consecutiveDoubles = 0;
+    next.extraRollEarned = false;
+  }
+
+  const oldPos = player.position;
+  const newPos = (oldPos + diceSum) % 40;
+  const passedGo = oldPos + diceSum >= 40;
+  const path = buildStepPath(oldPos, diceSum);
+  player.position = newPos;
+
+  if (passedGo) {
+    player.cash += PASS_GO_BONUS;
+    pushMoneyDelta(next, player.id, PASS_GO_BONUS);
+  }
+
+  moveAnimSeq = (next.lastMoveAnim?.seq ?? moveAnimSeq) + 1;
+  next.lastMoveAnim = {
+    seq: moveAnimSeq,
+    playerId: player.id,
+    path,
+    dice: [d1, d2],
+    isDouble,
+    rolledAt: now,
+  };
+
+  resolveTileLanding(next, player, diceSum, now);
+  return bumpVersion(next);
+}
+
+export function escapeJailWithCard(state: MonopolyGameState, now = Date.now()): MonopolyGameState {
+  const next = cloneState(state);
+  const player = getActivePlayer(next);
+  if (!player || !player.isJailed || next.phase !== 'await_roll') return next;
+  if (player.getOutOfJailCards.length === 0) return next;
+
+  player.getOutOfJailCards.shift();
+  player.isJailed = false;
+  player.jailTurns = 0;
+  player.position = 10;
+  player.afkCount = 0;
+  next.extraRollEarned = false;
+  next.lastMessage = `${player.name} dùng Thẻ Ra Tù Miễn Phí, ra vùng Thăm tù và chuyển lượt.`;
+  advanceTurnInternal(next, now);
+  return bumpVersion(next);
+}
+
+export function escapeJailWithFine(state: MonopolyGameState, now = Date.now()): MonopolyGameState {
+  const next = cloneState(state);
+  const player = getActivePlayer(next);
+  if (!player || !player.isJailed || next.phase !== 'await_roll') return next;
+  if (player.cash < JAIL_FINE) return next;
+
+  player.cash -= JAIL_FINE;
+  pushMoneyDelta(next, player.id, -JAIL_FINE);
+  player.isJailed = false;
+  player.jailTurns = 0;
+  player.position = 10;
+  player.afkCount = 0;
+  next.extraRollEarned = false;
+  next.lastMessage = `${player.name} đóng ${formatMonopolyMoney(JAIL_FINE)} bảo lãnh ra tù (vùng Thăm tù) và chuyển lượt.`;
+  advanceTurnInternal(next, now);
+  return bumpVersion(next);
+}
+
+export function confirmActiveCard(state: MonopolyGameState, now = Date.now()): MonopolyGameState {
+  const next = cloneState(state);
+  if (next.phase !== 'card_reveal' || !next.activeCard) return next;
+
+  const player = next.players.find((p) => p.id === next.activeCard!.drawnByPlayerId);
+  const card = getCardById(next.activeCard.cardId);
+  next.activeCard = null;
+
+  if (!player || player.bankrupt || !card) {
+    advanceTurnInternal(next, now);
+    return bumpVersion(next);
+  }
+
+  const diceSum = next.lastDice[0] + next.lastDice[1];
+  const nextPhase: 'await_roll' | 'turn_end' = next.extraRollEarned ? 'await_roll' : 'turn_end';
+
+  switch (card.effect) {
+    case 'money': {
+      const amt = card.amount ?? 0;
+      player.cash += amt;
+      pushMoneyDelta(next, player.id, amt);
+      next.lastMessage = `${player.name}: ${card.text}`;
+      setDebtOrContinue(next, player, null, card.text, now, nextPhase);
+      break;
+    }
+
+    case 'get_out_of_jail': {
+      player.getOutOfJailCards.push(card.deck);
+      next.lastMessage = `${player.name} nhận được Thẻ Ra Tù Miễn Phí!`;
+      next.phase = nextPhase;
+      next.phaseDeadlineAt = now + PHASE_TIMEOUT_MS;
+      break;
+    }
+
+    case 'goto_jail': {
+      sendPlayerToJail(next, player, `${player.name} rút thẻ Vào tù ngay lập tức!`, now);
+      break;
+    }
+
+    case 'goto': {
+      const target = card.targetTileId ?? 0;
+      const steps = (target - player.position + 40) % 40 || 40;
+      const passedGo = target === 0 || player.position > target;
+      const path = buildStepPath(player.position, steps);
+      player.position = target;
+      if (passedGo) {
+        player.cash += PASS_GO_BONUS;
+        pushMoneyDelta(next, player.id, PASS_GO_BONUS);
+      }
+      moveAnimSeq = (next.lastMoveAnim?.seq ?? moveAnimSeq) + 1;
+      next.lastMoveAnim = {
+        seq: moveAnimSeq,
+        playerId: player.id,
+        path,
+        dice: next.lastDice,
+        isDouble: next.extraRollEarned,
+        rolledAt: now,
+      };
+      resolveTileLanding(next, player, diceSum, now);
+      break;
+    }
+
+    case 'goto_nearest_transport': {
+      const target =
+        TRANSPORT_TILE_IDS.find((id) => id > player.position) ?? TRANSPORT_TILE_IDS[0];
+      const steps = (target - player.position + 40) % 40;
+      const passedGo = target < player.position;
+      const path = buildStepPath(player.position, steps);
+      player.position = target;
+      if (passedGo) {
+        player.cash += PASS_GO_BONUS;
+        pushMoneyDelta(next, player.id, PASS_GO_BONUS);
+      }
+      moveAnimSeq = (next.lastMoveAnim?.seq ?? moveAnimSeq) + 1;
+      next.lastMoveAnim = {
+        seq: moveAnimSeq,
+        playerId: player.id,
+        path,
+        dice: next.lastDice,
+        isDouble: next.extraRollEarned,
+        rolledAt: now,
+      };
+      resolveTileLanding(next, player, diceSum, now, { doubleTransport: true });
+      break;
+    }
+
+    case 'goto_nearest_supermarket': {
+      const target =
+        SUPERMARKET_TILE_IDS.find((id) => id > player.position) ?? SUPERMARKET_TILE_IDS[0];
+      const steps = (target - player.position + 40) % 40;
+      const passedGo = target < player.position;
+      const path = buildStepPath(player.position, steps);
+      player.position = target;
+      if (passedGo) {
+        player.cash += PASS_GO_BONUS;
+        pushMoneyDelta(next, player.id, PASS_GO_BONUS);
+      }
+      moveAnimSeq = (next.lastMoveAnim?.seq ?? moveAnimSeq) + 1;
+      next.lastMoveAnim = {
+        seq: moveAnimSeq,
+        playerId: player.id,
+        path,
+        dice: next.lastDice,
+        isDouble: next.extraRollEarned,
+        rolledAt: now,
+      };
+      resolveTileLanding(next, player, diceSum, now, { forceSupermarket10x: true });
+      break;
+    }
+
+    case 'move_back': {
+      const stepsBack = card.amount ?? 3;
+      const path = buildStepPath(player.position, -stepsBack);
+      player.position = ((player.position - stepsBack) % 40 + 40) % 40;
+      moveAnimSeq = (next.lastMoveAnim?.seq ?? moveAnimSeq) + 1;
+      next.lastMoveAnim = {
+        seq: moveAnimSeq,
+        playerId: player.id,
+        path,
+        dice: next.lastDice,
+        isDouble: next.extraRollEarned,
+        rolledAt: now,
+      };
+      resolveTileLanding(next, player, diceSum, now);
+      break;
+    }
+
+    case 'repairs': {
+      let houses = 0;
+      let hotels = 0;
+      for (const prop of Object.values(next.properties)) {
+        if (prop.ownerId !== player.id) continue;
+        if (prop.houses === 5) hotels += 1;
+        else houses += prop.houses;
+      }
+      const total = houses * (card.houseCost ?? 25) + hotels * (card.hotelCost ?? 100);
+      player.cash -= total;
+      if (total > 0) pushMoneyDelta(next, player.id, -total);
+      next.lastMessage = `${player.name} đóng phí bảo trì (${houses} nhà, ${hotels} khách sạn): -${formatMonopolyMoney(total)}.`;
+      setDebtOrContinue(next, player, null, 'Phí bảo trì tài sản', now, nextPhase);
+      break;
+    }
+
+    case 'pay_each_player': {
+      const perPlayer = card.amount ?? 50;
+      const others = next.players.filter((p) => !p.bankrupt && p.id !== player.id);
+      const total = perPlayer * others.length;
+      player.cash -= total;
+      pushMoneyDelta(next, player.id, -total);
+      for (const other of others) {
+        other.cash += perPlayer;
+        pushMoneyDelta(next, other.id, perPlayer);
+      }
+      next.lastMessage = `${player.name} trả ${formatMonopolyMoney(perPlayer)} cho mỗi người chơi khác (Tổng -${formatMonopolyMoney(total)}).`;
+      setDebtOrContinue(next, player, null, card.text, now, nextPhase);
+      break;
+    }
+
+    case 'collect_from_each_player': {
+      const perPlayer = card.amount ?? 10;
+      const others = next.players.filter((p) => !p.bankrupt && p.id !== player.id);
+      let collected = 0;
+      for (const other of others) {
+        const pay = Math.min(other.cash, perPlayer);
+        if (pay > 0) {
+          other.cash -= pay;
+          pushMoneyDelta(next, other.id, -pay);
+          collected += pay;
+        }
+      }
+      player.cash += collected;
+      if (collected > 0) pushMoneyDelta(next, player.id, collected);
+      next.lastMessage = `Sinh nhật ${player.name}! Nhận tổng cộng +${formatMonopolyMoney(collected)} từ mọi người.`;
+      next.phase = nextPhase;
+      next.phaseDeadlineAt = now + PHASE_TIMEOUT_MS;
+      break;
+    }
+  }
+
+  return bumpVersion(next);
+}
+
+export function buyPendingProperty(state: MonopolyGameState, now = Date.now()): MonopolyGameState {
+  const next = cloneState(state);
+  const player = getActivePlayer(next);
+  const tileId = next.pendingBuyTileId;
+  if (!player || tileId === null || next.phase !== 'buy_decision') return next;
+
+  const tile = getTileById(tileId);
+  const price = tile.price ?? 0;
+  if (player.cash < price || next.properties[tileId]) return next;
+
+  player.cash -= price;
+  player.afkCount = 0;
+  pushMoneyDelta(next, player.id, -price);
+  next.properties[tileId] = { ownerId: player.id, houses: 0, mortgaged: false };
+  next.pendingBuyTileId = null;
+
+  const gotMonopoly =
+    tile.type === 'street' && tile.colorGroup
+      ? ownsFullColorGroup(next, player.id, tile.colorGroup)
+      : false;
+  next.lastMessage = gotMonopoly
+    ? `${player.name} đã mua ${tile.name} và ĐỘC QUYỀN cụm màu ${STREET_GROUP_COLORS[tile.colorGroup!].label}!`
+    : `${player.name} đã mua ${tile.name} với giá ${formatMonopolyMoney(price)}.`;
+
+  next.phase = next.extraRollEarned ? 'await_roll' : 'turn_end';
+  next.phaseDeadlineAt = now + PHASE_TIMEOUT_MS;
+  return bumpVersion(next);
+}
+
+export function skipPendingProperty(
+  state: MonopolyGameState,
+  now = Date.now(),
+  isAfkAuto = false
+): MonopolyGameState {
+  const next = cloneState(state);
+  const player = getActivePlayer(next);
+  const tileId = next.pendingBuyTileId;
+  if (!player || tileId === null || next.phase !== 'buy_decision') return next;
+
+  if (!isAfkAuto) player.afkCount = 0;
+  const tile = getTileById(tileId);
+  next.pendingBuyTileId = null;
+  next.lastMessage = `${player.name} bỏ qua không mua ${tile.name}.`;
+  next.phase = next.extraRollEarned ? 'await_roll' : 'turn_end';
+  next.phaseDeadlineAt = now + PHASE_TIMEOUT_MS;
+  return bumpVersion(next);
+}
+
+export function buildHouseOnTile(
+  state: MonopolyGameState,
+  playerId: string,
+  tileId: number
+): MonopolyGameState {
+  if (!canBuildHouse(state, playerId, tileId)) return state;
+  const next = cloneState(state);
+  const player = next.players.find((p) => p.id === playerId)!;
+  const tile = getTileById(tileId);
+  const cost = tile.buildCost!;
+
+  player.cash -= cost;
+  pushMoneyDelta(next, player.id, -cost);
+  next.properties[tileId].houses += 1;
+  const label = next.properties[tileId].houses === 5 ? 'Khách sạn' : `${next.properties[tileId].houses} nhà`;
+  next.lastMessage = `${player.name} xây thêm tại ${tile.name} (${label}).`;
+  return bumpVersion(next);
+}
+
+export function sellHouseOnTile(
+  state: MonopolyGameState,
+  playerId: string,
+  tileId: number,
+  now = Date.now()
+): MonopolyGameState {
+  if (!canSellHouse(state, playerId, tileId)) return state;
+  const next = cloneState(state);
+  const player = next.players.find((p) => p.id === playerId)!;
+  const tile = getTileById(tileId);
+  const refund = Math.round((tile.buildCost ?? 0) * 0.5);
+
+  next.properties[tileId].houses -= 1;
+  player.cash += refund;
+  pushMoneyDelta(next, player.id, refund);
+  next.lastMessage = `${player.name} bán 1 nhà tại ${tile.name} (+${formatMonopolyMoney(refund)}).`;
+  resolveDebtIfCleared(next, player, now);
+  return bumpVersion(next);
+}
+
+export function mortgageTile(
+  state: MonopolyGameState,
+  playerId: string,
+  tileId: number,
+  now = Date.now()
+): MonopolyGameState {
+  if (!canMortgageProperty(state, playerId, tileId)) return state;
+  const next = cloneState(state);
+  const player = next.players.find((p) => p.id === playerId)!;
+  const tile = getTileById(tileId);
+  const payout = Math.round((tile.price ?? 0) * 0.5);
+
+  next.properties[tileId].mortgaged = true;
+  player.cash += payout;
+  pushMoneyDelta(next, player.id, payout);
+  next.lastMessage = `${player.name} thế chấp ${tile.name} (+${formatMonopolyMoney(payout)}).`;
+  resolveDebtIfCleared(next, player, now);
+  return bumpVersion(next);
+}
+
+export function unmortgageTile(
+  state: MonopolyGameState,
+  playerId: string,
+  tileId: number
+): MonopolyGameState {
+  if (!canUnmortgageProperty(state, playerId, tileId)) return state;
+  const next = cloneState(state);
+  const player = next.players.find((p) => p.id === playerId)!;
+  const tile = getTileById(tileId);
+  const cost = Math.round((tile.price ?? 0) * 0.55);
+
+  next.properties[tileId].mortgaged = false;
+  player.cash -= cost;
+  pushMoneyDelta(next, player.id, -cost);
+  next.lastMessage = `${player.name} chuộc lại ${tile.name} (-${formatMonopolyMoney(cost)}).`;
+  return bumpVersion(next);
+}
+
+function resolveDebtIfCleared(state: MonopolyGameState, player: MonopolyPlayer, now: number): void {
+  if (state.phase === 'debt_resolution' && state.debt?.debtorId === player.id && player.cash >= 0) {
+    const retPhase = state.debt.returnPhase;
+    state.debt = null;
+    state.phase = retPhase;
+    state.phaseDeadlineAt = now + PHASE_TIMEOUT_MS;
+    state.lastMessage = `${player.name} đã xoay đủ tiền trả nợ!`;
+  }
+}
+
+export function declareBankruptcy(
+  state: MonopolyGameState,
+  playerId: string,
+  creditorId: string | null,
+  reasonLabel: string,
+  now = Date.now()
+): MonopolyGameState {
+  const next = cloneState(state);
+  const debtor = next.players.find((p) => p.id === playerId);
+  if (!debtor || debtor.bankrupt) return next;
+
+  debtor.bankrupt = true;
+  debtor.isJailed = false;
+  debtor.getOutOfJailCards = [];
+  next.debt = null;
+  next.pendingBuyTileId = null;
+  next.activeCard = null;
+  next.extraRollEarned = false;
+
+  const ownedTileIds = Object.entries(next.properties)
+    .filter(([, prop]) => prop.ownerId === playerId)
+    .map(([id]) => Number(id));
+
+  const creditor = creditorId
+    ? next.players.find((p) => p.id === creditorId && !p.bankrupt)
+    : null;
+
+  if (creditor) {
+    // Transfer all assets to creditor
+    const remainingCash = Math.max(0, debtor.cash);
+    if (remainingCash > 0) {
+      creditor.cash += remainingCash;
+      pushMoneyDelta(next, creditor.id, remainingCash);
+    }
+    for (const tileId of ownedTileIds) {
+      next.properties[tileId].ownerId = creditor.id;
+    }
+    debtor.cash = 0;
+    next.lastMessage = `${debtor.name} phá sản (${reasonLabel})! Toàn bộ tài sản chuyển cho ${creditor.name}.`;
+  } else {
+    // Bank / AFK bankruptcy -> clear houses & auction owned properties
+    debtor.cash = 0;
+    for (const tileId of ownedTileIds) {
+      delete next.properties[tileId];
+    }
+
+    const alive = next.players.filter((p) => !p.bankrupt);
+    if (alive.length <= 1) {
+      finishMatchInternal(next, alive[0]?.id ?? null, 'last_standing');
+      return bumpVersion(next);
+    }
+
+    if (ownedTileIds.length > 0) {
+      const [firstTile, ...rest] = ownedTileIds;
+      next.phase = 'auction';
+      next.auction = {
+        queueTileIds: rest,
+        currentTileId: firstTile,
+        highestBid: 0,
+        highestBidderId: null,
+        deadlineAt: now + AUCTION_START_MS,
+        resumeNextTurn: true,
+      };
+      next.phaseDeadlineAt = now + AUCTION_START_MS;
+      next.lastMessage = `${debtor.name} phá sản (${reasonLabel})! Bắt đầu đấu giá ${getTileById(firstTile).name}.`;
+      return bumpVersion(next);
+    }
+
+    next.lastMessage = `${debtor.name} phá sản (${reasonLabel}) và rời cuộc chơi.`;
+  }
+
+  // Check if only 1 player remains
+  const alive = next.players.filter((p) => !p.bankrupt);
+  if (alive.length <= 1) {
+    finishMatchInternal(next, alive[0]?.id ?? null, 'last_standing');
+    return bumpVersion(next);
+  }
+
+  advanceTurnInternal(next, now);
+  return bumpVersion(next);
+}
+
+export function placeAuctionBid(
+  state: MonopolyGameState,
+  bidderId: string,
+  increment: 10 | 50 | 100,
+  now = Date.now()
+): MonopolyGameState {
+  if (state.phase !== 'auction' || !state.auction) return state;
+  const bidder = state.players.find((p) => p.id === bidderId && !p.bankrupt);
+  if (!bidder) return state;
+
+  const targetBid = state.auction.highestBid === 0 ? Math.max(10, increment) : state.auction.highestBid + increment;
+  if (bidder.cash < targetBid) return state;
+
+  const next = cloneState(state);
+  next.auction!.highestBid = targetBid;
+  next.auction!.highestBidderId = bidder.id;
+  next.auction!.deadlineAt = now + AUCTION_BID_RESET_MS;
+  next.phaseDeadlineAt = now + AUCTION_BID_RESET_MS;
+  next.lastMessage = `${bidder.name} trả giá ${formatMonopolyMoney(targetBid)} cho ${getTileById(next.auction!.currentTileId).name}!`;
+  return bumpVersion(next);
+}
+
+export function finalizeCurrentAuction(state: MonopolyGameState, now = Date.now()): MonopolyGameState {
+  if (state.phase !== 'auction' || !state.auction) return state;
+  const next = cloneState(state);
+  const auc = next.auction!;
+  const tile = getTileById(auc.currentTileId);
+
+  if (auc.highestBidderId && auc.highestBid > 0) {
+    const winner = next.players.find((p) => p.id === auc.highestBidderId && !p.bankrupt);
+    if (winner && winner.cash >= auc.highestBid) {
+      winner.cash -= auc.highestBid;
+      pushMoneyDelta(next, winner.id, -auc.highestBid);
+      next.properties[auc.currentTileId] = {
+        ownerId: winner.id,
+        houses: 0,
+        mortgaged: false,
+      };
+      next.lastMessage = `${winner.name} thắng đấu giá ${tile.name} với giá ${formatMonopolyMoney(auc.highestBid)}!`;
+    }
+  } else {
+    next.lastMessage = `Không ai trả giá — ${tile.name} trở về trạng thái vô chủ.`;
+  }
+
+  if (auc.queueTileIds.length > 0) {
+    const [nextTileId, ...rest] = auc.queueTileIds;
+    next.auction = {
+      queueTileIds: rest,
+      currentTileId: nextTileId,
+      highestBid: 0,
+      highestBidderId: null,
+      deadlineAt: now + AUCTION_START_MS,
+      resumeNextTurn: auc.resumeNextTurn,
+    };
+    next.phaseDeadlineAt = now + AUCTION_START_MS;
+    return bumpVersion(next);
+  }
+
+  next.auction = null;
+  advanceTurnInternal(next, now);
+  return bumpVersion(next);
+}
+
+export function endPlayerTurn(state: MonopolyGameState, now = Date.now()): MonopolyGameState {
+  const next = cloneState(state);
+  if (next.phase !== 'turn_end') return next;
+  advanceTurnInternal(next, now);
+  return bumpVersion(next);
+}
+
+function advanceTurnInternal(state: MonopolyGameState, now: number): void {
+  const alive = state.players.filter((p) => !p.bankrupt);
+  if (alive.length <= 1) {
+    finishMatchInternal(state, alive[0]?.id ?? null, 'last_standing');
+    return;
+  }
+
+  const total = state.players.length;
+  let nextIdx = state.currentTurnIndex;
+  for (let i = 0; i < total * 2; i++) {
+    nextIdx = (nextIdx + 1) % total;
+    const candidate = state.players[nextIdx];
+    if (candidate.bankrupt) continue;
+
+    if (candidate.skipNextTurn) {
+      candidate.skipNextTurn = false;
+      state.lastMessage = `${candidate.name} bị mất lượt do dừng tại Bãi đậu xe miễn phí!`;
+      continue;
+    }
+
+    state.currentTurnIndex = nextIdx;
+    state.phase = 'await_roll';
+    state.extraRollEarned = false;
+    candidate.consecutiveDoubles = 0;
+    state.phaseDeadlineAt = now + PHASE_TIMEOUT_MS;
+    return;
+  }
+}
+
+export function finishMatchByTimeUp(state: MonopolyGameState): MonopolyGameState {
+  const next = cloneState(state);
+  if (next.status === 'finished') return next;
+
+  const alive = next.players.filter((p) => !p.bankrupt);
+  const ranked = [...alive].sort(
+    (a, b) => computeNetWorth(next, b.id) - computeNetWorth(next, a.id)
+  );
+  const winner = ranked[0] ?? null;
+  finishMatchInternal(next, winner?.id ?? null, 'time_up');
+  return bumpVersion(next);
+}
+
+function finishMatchInternal(
+  state: MonopolyGameState,
+  winnerId: string | null,
+  reason: 'last_standing' | 'time_up'
+): void {
+  state.status = 'finished';
+  state.phase = 'finished';
+  state.phaseDeadlineAt = null;
+  state.winnerId = winnerId;
+  state.finishReason = reason;
+  const winner = state.players.find((p) => p.id === winnerId);
+  state.lastMessage =
+    reason === 'time_up'
+      ? `Hết 30 phút! ${winner?.name ?? ''} chiến thắng với tổng tài sản cao nhất!`
+      : `Ván đấu kết thúc! ${winner?.name ?? ''} là tỉ phú cuối cùng!`;
+}
+
+export function handlePhaseTimeout(state: MonopolyGameState, now = Date.now()): MonopolyGameState {
+  if (state.status !== 'playing') return state;
+
+  if (state.phase === 'auction') {
+    return finalizeCurrentAuction(state, now);
+  }
+
+  if (state.phase === 'debt_resolution' && state.debt) {
+    return declareBankruptcy(
+      state,
+      state.debt.debtorId,
+      state.debt.creditorId,
+      'Hết 5 giây xoay tiền trả nợ',
+      now
+    );
+  }
+
+  if (state.phase === 'card_reveal') {
+    return confirmActiveCard(state, now);
+  }
+
+  const player = getActivePlayer(state);
+  if (!player || player.bankrupt) return state;
+
+  const next = cloneState(state);
+  const active = next.players[next.currentTurnIndex];
+  active.afkCount += 1;
+
+  if (active.afkCount >= 3) {
+    return declareBankruptcy(next, active.id, null, 'AFK 3 lượt liên tiếp', now);
+  }
+
+  if (next.phase === 'await_roll' || next.phase === 'utility_card_roll') {
+    const d1 = Math.floor(Math.random() * 6) + 1;
+    const d2 = Math.floor(Math.random() * 6) + 1;
+    return resolveDiceRoll(next, d1, d2, now, true);
+  }
+
+  if (next.phase === 'buy_decision') {
+    return skipPendingProperty(next, now, true);
+  }
+
+  if (next.phase === 'turn_end') {
+    return endPlayerTurn(next, now);
+  }
+
+  return next;
+}
+
+export function getAvailableTokenColor(players: MonopolyPlayer[]): TokenColorId {
+  const taken = new Set(players.map((p) => p.tokenColor));
+  return TOKEN_COLORS.find((c) => !taken.has(c.id))?.id ?? TOKEN_COLORS[0].id;
+}
+
+export function getPlayerOwnedTileIds(state: MonopolyGameState, playerId: string): number[] {
+  return MONOPOLY_TILES.filter((t) => state.properties[t.id]?.ownerId === playerId).map((t) => t.id);
+}

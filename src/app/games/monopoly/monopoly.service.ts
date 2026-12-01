@@ -1,0 +1,306 @@
+import { Injectable, inject } from '@angular/core';
+import { RealtimeChannel } from '@supabase/supabase-js';
+import { PlayerIdentity } from '../../core/services/identity.service';
+import { SupabaseService } from '../../core/services/supabase.service';
+import {
+  createWaitingGameState,
+  getAvailableTokenColor,
+  startMonopolyMatch,
+} from './monopoly.engine';
+import {
+  MonopolyGameState,
+  MonopolyPresence,
+  MonopolyRoom,
+  STARTING_CASH,
+  TokenColorId,
+} from './monopoly.models';
+
+export interface MonopolyActionResult<T = MonopolyRoom> {
+  ok: boolean;
+  data?: T;
+  error?: string;
+}
+
+const ROOM_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+@Injectable({
+  providedIn: 'root',
+})
+export class MonopolyService {
+  private readonly supabase = inject(SupabaseService);
+
+  private generateRoomCode(): string {
+    let code = '';
+    for (let i = 0; i < 6; i++) {
+      code += ROOM_CODE_ALPHABET[Math.floor(Math.random() * ROOM_CODE_ALPHABET.length)];
+    }
+    return code;
+  }
+
+  private formatError(message?: string, code?: string): string {
+    if (code === 'PGRST205' || (message && message.includes('monopoly_rooms'))) {
+      return 'Bảng monopoly_rooms chưa được tạo trên Supabase. Hãy chạy file supabase/schema.sql trong Supabase SQL Editor nhé!';
+    }
+    if (code === '42501') {
+      return 'Bảng monopoly_rooms bị chặn quyền/RLS trên Supabase. Hãy chạy lại supabase/schema.sql trong SQL Editor.';
+    }
+    return message || 'Đã xảy ra lỗi kết nối phòng Cờ Tỉ Phú.';
+  }
+
+  async createRoom(player: PlayerIdentity): Promise<MonopolyActionResult<string>> {
+    try {
+      await this.supabase.client.rpc('cleanup_old_monopoly_rooms');
+    } catch {
+      // Ignore if cleanup RPC is not created yet
+    }
+
+    // Anti-spam: delete any previous stale waiting room hosted by this same player
+    try {
+      await this.supabase.client
+        .from('monopoly_rooms')
+        .delete()
+        .eq('status', 'waiting')
+        .eq('host_id', player.id);
+    } catch {
+      // Ignore
+    }
+
+    const nowIso = new Date().toISOString();
+    const initialState = createWaitingGameState({
+      id: player.id,
+      name: player.name,
+      isGuest: player.isGuest,
+    });
+
+    for (let attempt = 0; attempt < 4; attempt++) {
+      const roomCode = this.generateRoomCode();
+      const { data, error } = await this.supabase.client
+        .from('monopoly_rooms')
+        .insert({
+          room_code: roomCode,
+          host_id: player.id,
+          status: 'waiting',
+          game_state: initialState,
+          updated_at: nowIso,
+        })
+        .select('room_code')
+        .single();
+
+      if (!error && data) {
+        return { ok: true, data: String(data.room_code) };
+      }
+      if (error?.code === '23505') continue;
+      return { ok: false, error: this.formatError(error?.message, error?.code) };
+    }
+
+    return { ok: false, error: 'Không thể tạo mã phòng. Vui lòng thử lại!' };
+  }
+
+  async getRoom(rawCode: string): Promise<MonopolyActionResult<MonopolyRoom>> {
+    const code = rawCode.trim().toUpperCase();
+    const { data, error } = await this.supabase.client
+      .from('monopoly_rooms')
+      .select('*')
+      .eq('room_code', code)
+      .maybeSingle();
+
+    if (error) return { ok: false, error: this.formatError(error.message, error.code) };
+    if (!data) return { ok: false, error: `Không tìm thấy phòng Cờ Tỉ Phú "${code}".` };
+    return { ok: true, data: data as MonopolyRoom };
+  }
+
+  async joinRoom(rawCode: string, player: PlayerIdentity): Promise<MonopolyActionResult<MonopolyRoom>> {
+    const fetched = await this.getRoom(rawCode);
+    if (!fetched.ok || !fetched.data) return fetched;
+
+    const room = fetched.data;
+    const state = room.game_state;
+
+    // Already in players list?
+    if (state.players.some((p) => p.id === player.id)) {
+      return { ok: true, data: room };
+    }
+
+    // Room waiting and has space (< 4 players)?
+    if (room.status === 'waiting' && state.players.length < 4) {
+      const nextState: MonopolyGameState = {
+        ...state,
+        version: (state.version ?? 0) + 1,
+        players: [
+          ...state.players,
+          {
+            id: player.id,
+            name: player.name,
+            isGuest: player.isGuest,
+            tokenColor: getAvailableTokenColor(state.players),
+            cash: STARTING_CASH,
+            position: 0,
+            isJailed: false,
+            jailTurns: 0,
+            getOutOfJailCards: [],
+            skipNextTurn: false,
+            bankrupt: false,
+            afkCount: 0,
+            consecutiveDoubles: 0,
+          },
+        ],
+        lastMessage: `${player.name} vừa vào phòng chờ!`,
+      };
+
+      const saved = await this.saveRoomState(room.room_code, nextState);
+      if (saved.ok && saved.data) {
+        return saved;
+      }
+    }
+
+    // Otherwise enters as spectator
+    return { ok: true, data: room };
+  }
+
+  async selectTokenColor(
+    room: MonopolyRoom,
+    playerId: string,
+    color: TokenColorId
+  ): Promise<MonopolyActionResult<MonopolyRoom>> {
+    const state = room.game_state;
+    if (room.status !== 'waiting') return { ok: true, data: room };
+    const takenByOther = state.players.some((p) => p.id !== playerId && p.tokenColor === color);
+    if (takenByOther) {
+      return { ok: false, error: 'Màu quân cờ này đã có người chọn.' };
+    }
+
+    const nextState: MonopolyGameState = {
+      ...state,
+      version: (state.version ?? 0) + 1,
+      players: state.players.map((p) => (p.id === playerId ? { ...p, tokenColor: color } : p)),
+    };
+
+    return this.saveRoomState(room.room_code, nextState);
+  }
+
+  async startGame(room: MonopolyRoom): Promise<MonopolyActionResult<MonopolyRoom>> {
+    if (room.game_state.players.length < 2) {
+      return { ok: false, error: 'Cần ít nhất 2 người chơi để bắt đầu ván đấu.' };
+    }
+    const startedState = startMonopolyMatch(room.game_state);
+    return this.saveRoomState(room.room_code, startedState);
+  }
+
+  async saveRoomState(
+    roomCode: string,
+    gameState: MonopolyGameState
+  ): Promise<MonopolyActionResult<MonopolyRoom>> {
+    const { data, error } = await this.supabase.client
+      .from('monopoly_rooms')
+      .update({
+        status: gameState.status,
+        game_state: gameState,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('room_code', roomCode.toUpperCase())
+      .select('*')
+      .single();
+
+    if (error) return { ok: false, error: this.formatError(error.message, error.code) };
+    return { ok: true, data: data as MonopolyRoom };
+  }
+
+  subscribeToRoom(
+    roomCode: string,
+    player: PlayerIdentity,
+    isPlayer: boolean,
+    callbacks: {
+      onRoomChange: (room: MonopolyRoom) => void;
+      onPresenceSync: (presences: MonopolyPresence[]) => void;
+      onReactionBroadcast: (payload: { text: string; senderName: string }) => void;
+      onSubscribed?: () => void;
+    }
+  ): RealtimeChannel {
+    const code = roomCode.toUpperCase();
+    const channel = this.supabase.client.channel(`monopoly-room:${code}`, {
+      config: {
+        presence: { key: player.id },
+        broadcast: { self: true },
+      },
+    });
+
+    channel
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'monopoly_rooms',
+          filter: `room_code=eq.${code}`,
+        },
+        (payload) => {
+          if (payload.new && typeof payload.new === 'object' && 'room_code' in payload.new) {
+            callbacks.onRoomChange(payload.new as MonopolyRoom);
+          }
+        }
+      )
+      .on('broadcast', { event: 'monopoly_sync' }, (payload) => {
+        const data = payload['payload'] as { room?: MonopolyRoom } | undefined;
+        if (data?.room && data.room.room_code === code) {
+          callbacks.onRoomChange(data.room);
+        }
+      })
+      .on('presence', { event: 'sync' }, () => {
+        const state = channel.presenceState<MonopolyPresence>();
+        const flat: MonopolyPresence[] = [];
+        for (const entries of Object.values(state)) {
+          for (const entry of entries) flat.push(entry);
+        }
+        callbacks.onPresenceSync(flat);
+      })
+      .on('broadcast', { event: 'reaction' }, (payload) => {
+        const data = payload['payload'] as { text?: string; senderName?: string } | undefined;
+        if (data?.text) {
+          callbacks.onReactionBroadcast({
+            text: data.text,
+            senderName: data.senderName ?? 'Người chơi',
+          });
+        }
+      })
+      .subscribe(async (status) => {
+        if (status === 'SUBSCRIBED') {
+          await channel.track({
+            player_id: player.id,
+            player_name: player.name,
+            is_player: isPlayer,
+            joined_at: new Date().toISOString(),
+          } satisfies MonopolyPresence);
+          callbacks.onSubscribed?.();
+        }
+      });
+
+    return channel;
+  }
+
+  async broadcastRoomState(channel: RealtimeChannel | null, room: MonopolyRoom): Promise<void> {
+    if (!channel) return;
+    await channel.send({
+      type: 'broadcast',
+      event: 'monopoly_sync',
+      payload: { room },
+    });
+  }
+
+  async sendReaction(
+    channel: RealtimeChannel | null,
+    text: string,
+    senderName: string
+  ): Promise<void> {
+    if (!channel) return;
+    await channel.send({
+      type: 'broadcast',
+      event: 'reaction',
+      payload: { text, senderName },
+    });
+  }
+
+  async removeChannel(channel: RealtimeChannel | null): Promise<void> {
+    if (!channel) return;
+    await this.supabase.client.removeChannel(channel);
+  }
+}

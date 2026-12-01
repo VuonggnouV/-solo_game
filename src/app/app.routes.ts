@@ -40,6 +40,22 @@ export const routes: Routes = [
     title: 'Phòng Cờ Tướng | PlayBox',
   },
   {
+    path: 'monopoly',
+    loadComponent: () =>
+      import('./games/monopoly/monopoly-lobby.component').then(
+        (m) => m.MonopolyLobbyComponent
+      ),
+    title: 'Cờ Tỉ Phú Quy Nhơn — Sảnh phòng | PlayBox',
+  },
+  {
+    path: 'monopoly/:roomCode',
+    loadComponent: () =>
+      import('./games/monopoly/monopoly-room.component').then(
+        (m) => m.MonopolyRoomComponent
+      ),
+    title: 'Phòng Cờ Tỉ Phú Quy Nhơn | PlayBox',
+  },
+  {
     path: '**',
     redirectTo: '',
   },

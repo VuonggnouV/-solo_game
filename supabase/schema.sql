@@ -80,6 +80,20 @@ alter table public.xiangqi_rooms add column if not exists black_time_ms integer 
 alter table public.xiangqi_rooms add column if not exists last_move_at timestamptz;
 alter table public.xiangqi_rooms add column if not exists updated_at timestamptz not null default now();
 
+-- 3b. Bảng phòng Cờ Tỉ Phú (monopoly_rooms)
+create table if not exists public.monopoly_rooms (
+  room_code text primary key,
+  host_id text,
+  status text not null default 'waiting',
+  game_state jsonb not null default '{}'::jsonb,
+  updated_at timestamptz not null default now()
+);
+
+alter table public.monopoly_rooms add column if not exists host_id text;
+alter table public.monopoly_rooms add column if not exists status text not null default 'waiting';
+alter table public.monopoly_rooms add column if not exists game_state jsonb not null default '{}'::jsonb;
+alter table public.monopoly_rooms add column if not exists updated_at timestamptz not null default now();
+
 -- 4. Các hàm RPC dọn phòng thông minh theo trạng thái
 --    • waiting  > 15 phút -> xóa
 --    • finished > 30 phút -> xóa
@@ -110,9 +124,23 @@ begin
 end;
 $$;
 
--- 5. Bật Realtime đồng bộ đa thiết bị cho cả 2 bảng phòng
+create or replace function public.cleanup_old_monopoly_rooms()
+returns void
+language plpgsql
+security definer
+as $$
+begin
+  delete from public.monopoly_rooms
+  where (status = 'waiting'  and updated_at < now() - interval '15 minutes')
+     or (status = 'finished' and updated_at < now() - interval '30 minutes')
+     or (status = 'playing'  and updated_at < now() - interval '2 hours');
+end;
+$$;
+
+-- 5. Bật Realtime đồng bộ đa thiết bị cho các bảng phòng
 alter table public.chess_rooms replica identity full;
 alter table public.xiangqi_rooms replica identity full;
+alter table public.monopoly_rooms replica identity full;
 
 do $$
 begin
@@ -129,12 +157,20 @@ begin
   ) then
     alter publication supabase_realtime add table public.xiangqi_rooms;
   end if;
+
+  if not exists (
+    select 1 from pg_publication_tables
+    where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = 'monopoly_rooms'
+  ) then
+    alter publication supabase_realtime add table public.monopoly_rooms;
+  end if;
 end $$;
 
 -- 6. Tắt RLS + tạo sẵn policy mở full quyền (phòng trường hợp RLS được bật lại trên Dashboard)
 alter table public.accounts disable row level security;
 alter table public.chess_rooms disable row level security;
 alter table public.xiangqi_rooms disable row level security;
+alter table public.monopoly_rooms disable row level security;
 
 drop policy if exists "allow_all_accounts" on public.accounts;
 create policy "allow_all_accounts" on public.accounts
@@ -148,13 +184,19 @@ drop policy if exists "allow_all_xiangqi_rooms" on public.xiangqi_rooms;
 create policy "allow_all_xiangqi_rooms" on public.xiangqi_rooms
   for all to anon, authenticated using (true) with check (true);
 
+drop policy if exists "allow_all_monopoly_rooms" on public.monopoly_rooms;
+create policy "allow_all_monopoly_rooms" on public.monopoly_rooms
+  for all to anon, authenticated using (true) with check (true);
+
 grant usage on schema public to anon, authenticated;
 grant select, insert, update, delete on table public.accounts to anon, authenticated;
 grant select, insert, update, delete on table public.chess_rooms to anon, authenticated;
 grant select, insert, update, delete on table public.xiangqi_rooms to anon, authenticated;
+grant select, insert, update, delete on table public.monopoly_rooms to anon, authenticated;
 grant usage, select on all sequences in schema public to anon, authenticated;
 grant execute on function public.cleanup_old_chess_rooms() to anon, authenticated;
 grant execute on function public.cleanup_old_xiangqi_rooms() to anon, authenticated;
+grant execute on function public.cleanup_old_monopoly_rooms() to anon, authenticated;
 
 -- 7. Ép Supabase API nạp lại schema & quyền mới ngay lập tức
 notify pgrst, 'reload schema';

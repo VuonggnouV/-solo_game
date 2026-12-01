@@ -32,6 +32,20 @@ export const GAMES_REGISTRY: readonly GameEntry[] = [
     status: 'active',
   },
   {
+    id: 'monopoly',
+    name: 'Cờ Tỉ Phú',
+    subtitle: 'Bản đồ Quy Nhơn 40 ô',
+    description:
+      'Mua đất đường phố Quy Nhơn, xây nhà & khách sạn, thẻ Cơ Hội/Khí Vận tuần tự, đấu giá phá sản cho 2–4 người chơi.',
+    route: '/monopoly',
+    icon: '🎲',
+    playersLabel: '2–4 người + Khán giả',
+    durationLabel: '30 phút',
+    accentBg: 'arena-banner-chess',
+    badgeText: 'ONLINE • MULTIPLAYER',
+    status: 'active',
+  },
+  {
     id: 'caro',
     name: 'Cờ Caro',
     subtitle: 'Gomoku 5-in-a-row',

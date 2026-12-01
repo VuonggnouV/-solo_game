@@ -1,0 +1,1639 @@
+import { Component, OnDestroy, OnInit, computed, inject, signal } from '@angular/core';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
+import { RealtimeChannel } from '@supabase/supabase-js';
+import { IdentityService } from '../../core/services/identity.service';
+import { SoundService } from '../../core/services/sound.service';
+import { ToastService } from '../../core/services/toast.service';
+import { MonopolyBoardComponent } from './monopoly-board.component';
+import { STREET_GROUP_COLORS, getTileById } from './monopoly.data';
+import {
+  buildHouseOnTile,
+  buyPendingProperty,
+  canBuildHouse,
+  canMortgageProperty,
+  canSellHouse,
+  canUnmortgageProperty,
+  computeNetWorth,
+  confirmActiveCard,
+  declareBankruptcy,
+  endPlayerTurn,
+  escapeJailWithCard,
+  escapeJailWithFine,
+  finishMatchByTimeUp,
+  getActivePlayer,
+  getPlayerOwnedTileIds,
+  handlePhaseTimeout,
+  mortgageTile,
+  placeAuctionBid,
+  resolveDiceRoll,
+  sellHouseOnTile,
+  skipPendingProperty,
+  unmortgageTile,
+} from './monopoly.engine';
+import { MonopolyGuideModalComponent } from './monopoly-guide-modal.component';
+import {
+  JAIL_FINE,
+  MonopolyGameState,
+  MonopolyPlayer,
+  MonopolyPresence,
+  MonopolyRoom,
+  TOKEN_COLORS,
+  TokenColorId,
+  formatMonopolyMoney,
+  getTokenColorDef,
+} from './monopoly.models';
+import { MonopolyService } from './monopoly.service';
+
+interface FloatingMoneyPopup {
+  id: number;
+  playerId: string;
+  text: string;
+  positive: boolean;
+}
+
+interface FloatingReaction {
+  id: number;
+  text: string;
+  senderName: string;
+  leftPercent: number;
+}
+
+const QUICK_REACTIONS = [
+  'Hay quá!',
+  'Chết rồi!',
+  'Trả tiền đi!',
+  'Xin tha!',
+  'Đỉnh cao!',
+] as const;
+
+@Component({
+  selector: 'app-monopoly-room',
+  standalone: true,
+  imports: [RouterLink, MonopolyBoardComponent, MonopolyGuideModalComponent],
+  template: `
+    <div class="mono-theme relative overflow-x-hidden pb-6">
+      <!-- Top Cartoon HUD Bar -->
+      <header class="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 px-2.5 py-2 sm:px-4">
+        <div class="flex items-center gap-1.5 sm:gap-2">
+          <a
+            routerLink="/"
+            (click)="sound.playClick()"
+            class="mono-candy-btn mono-candy-btn-sm bg-white text-slate-900 text-xs"
+          >
+            ← Thoát về PlayBox
+          </a>
+
+          @if (room(); as r) {
+            <button
+              type="button"
+              (click)="copyInviteLink()"
+              class="mono-candy-btn mono-candy-btn-sm bg-sky-300 text-slate-900 text-xs"
+            >
+              <span class="font-mono font-black">{{ r.room_code }}</span>
+              <span>• Copy Link</span>
+            </button>
+          }
+        </div>
+
+        <div class="flex flex-wrap items-center gap-1.5 sm:gap-2">
+          <button
+            type="button"
+            (click)="showGuide.set(true)"
+            class="mono-candy-btn mono-candy-btn-sm bg-amber-300 text-slate-900 text-xs"
+          >
+            Luật & Bảng giá
+          </button>
+
+          <button
+            type="button"
+            (click)="sound.toggle()"
+            class="mono-candy-btn mono-candy-btn-sm bg-white text-slate-900 text-xs"
+          >
+            Âm thanh: {{ sound.enabled() ? 'Bật' : 'Tắt' }}
+          </button>
+
+          <span
+            class="inline-flex min-h-[36px] items-center rounded-xl border-2 border-slate-900 bg-white px-2.5 text-xs font-black text-slate-900 shadow-[0_3px_0_#0F172A]"
+          >
+            Xem: {{ spectatorCount() }}
+          </span>
+        </div>
+      </header>
+
+      <!-- Loading -->
+      @if (loading()) {
+        <div class="mono-card mx-auto mt-10 max-w-md p-8 text-center">
+          <h2 class="text-xl font-black text-slate-900 mb-1">
+            Đang kết nối phòng {{ roomCode() }}...
+          </h2>
+          <p class="text-sm font-semibold text-slate-600">Vui lòng chờ trong giây lát</p>
+        </div>
+      }
+
+      <!-- Error -->
+      @else if (loadError()) {
+        <div class="mono-card mx-auto mt-10 max-w-md p-6 text-center">
+          <h2 class="text-xl font-black text-slate-900 mb-2">Không thể vào phòng</h2>
+          <p class="text-sm font-semibold text-slate-700 mb-5">{{ loadError() }}</p>
+          <div class="flex justify-center gap-2.5">
+            <a routerLink="/monopoly" class="mono-candy-btn bg-amber-400 text-sm text-slate-900">
+              Về sảnh Cờ Tỉ Phú
+            </a>
+            <button type="button" (click)="retryLoad()" class="mono-candy-btn bg-white text-sm text-slate-900">
+              Thử lại
+            </button>
+          </div>
+        </div>
+      }
+
+      <!-- WAITING ROOM -->
+      @else if (room(); as r) {
+        @if (r.status === 'waiting') {
+          <main class="mx-auto max-w-3xl px-3 py-4">
+            <div class="mono-card bg-white p-5 sm:p-6">
+              <div class="flex flex-wrap items-center justify-between gap-3 border-b-2 border-slate-900 pb-4 mb-5">
+                <div>
+                  <span
+                    class="inline-block rounded-lg border-2 border-slate-900 bg-emerald-300 px-2.5 py-0.5 text-xs font-black uppercase text-slate-900 mb-1"
+                  >
+                    Phòng chờ ({{ r.game_state.players.length }}/4 người chơi)
+                  </span>
+                  <h1 class="text-2xl sm:text-3xl font-black text-slate-900">
+                    Mã phòng: <span class="font-mono text-sky-700">{{ r.room_code }}</span>
+                  </h1>
+                </div>
+
+                <button
+                  type="button"
+                  (click)="copyInviteLink()"
+                  class="mono-candy-btn bg-sky-300 text-sm text-slate-950"
+                >
+                  Copy Link mời bạn
+                </button>
+              </div>
+
+              <!-- Player List & Color Selection -->
+              <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 mb-6">
+                @for (p of r.game_state.players; track p.id) {
+                  <div
+                    class="flex items-center justify-between gap-3 rounded-2xl border-2 border-slate-900 p-3.5"
+                    [style.background-color]="tokenColorDef(p.tokenColor).lightBg"
+                  >
+                    <div class="flex items-center gap-3 min-w-0">
+                      <span class="h-10 w-10 shrink-0">
+                        <svg viewBox="0 0 24 24" class="h-full w-full">
+                          <circle cx="12" cy="7" r="4.5" [attr.fill]="tokenColorDef(p.tokenColor).hex" stroke="#0F172A" stroke-width="2" />
+                          <path d="M5 20c0-4.2 3.1-7.5 7-7.5s7 3.3 7 7.5H5z" [attr.fill]="tokenColorDef(p.tokenColor).hex" stroke="#0F172A" stroke-width="2" />
+                        </svg>
+                      </span>
+                      <div class="min-w-0">
+                        <div class="truncate text-sm sm:text-base font-black text-slate-900">
+                          {{ p.name }}
+                          @if (p.id === myId()) {
+                            <span class="ml-1 rounded bg-slate-900 px-1.5 py-0.5 text-[10px] text-white">Bạn</span>
+                          }
+                        </div>
+                        <div class="text-xs font-bold text-slate-700">
+                          {{ p.id === r.host_id ? 'Chủ phòng' : 'Người chơi' }} • Màu {{ tokenColorDef(p.tokenColor).label }}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                }
+              </div>
+
+              <!-- Token Color Picker for Current Player -->
+              @if (myPlayer(); as me) {
+                <div class="mb-6 rounded-2xl border-2 border-slate-900 bg-[#FFFDF7] p-4">
+                  <p class="text-xs font-black uppercase text-slate-700 mb-2.5">
+                    Chọn màu quân cờ của bạn (không trùng nhau):
+                  </p>
+                  <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                    @for (c of tokenColors; track c.id) {
+                      <button
+                        type="button"
+                        (click)="pickTokenColor(c.id)"
+                        [disabled]="isColorTakenByOther(c.id) || busyAction()"
+                        class="mono-candy-btn mono-candy-btn-sm text-xs"
+                        [class]="me.tokenColor === c.id ? 'ring-4 ring-slate-900/25' : ''"
+                        [style.background-color]="c.lightBg"
+                      >
+                        <span
+                          class="h-4 w-4 rounded-full border-2 border-slate-900 shrink-0"
+                          [style.background-color]="c.hex"
+                        ></span>
+                        <span class="text-slate-900">{{ c.label }}</span>
+                      </button>
+                    }
+                  </div>
+                </div>
+              } @else {
+                <div class="mb-5 rounded-xl border-2 border-slate-900 bg-sky-100 p-3 text-center text-sm font-extrabold text-slate-800">
+                  Phòng đã đủ 4 người chơi — bạn đang ở chế độ Khán giả.
+                </div>
+              }
+
+              <!-- Host Start Button -->
+              @if (isHost()) {
+                <button
+                  type="button"
+                  (click)="startMatch()"
+                  [disabled]="r.game_state.players.length < 2 || busyAction()"
+                  class="mono-candy-btn w-full bg-emerald-400 text-base sm:text-lg text-slate-950"
+                >
+                  @if (r.game_state.players.length < 2) {
+                    <span>Cần ít nhất 2 người chơi để bắt đầu</span>
+                  } @else {
+                    <span>Bắt đầu ván đấu ({{ r.game_state.players.length }} người)</span>
+                  }
+                </button>
+              } @else {
+                <div class="rounded-xl border-2 border-slate-900 bg-amber-100 py-3 text-center text-sm font-black text-slate-900">
+                  Đang chờ Chủ phòng bấm Bắt đầu ván đấu...
+                </div>
+              }
+            </div>
+          </main>
+        }
+
+        <!-- PLAYING / FINISHED ARENA -->
+        @else {
+          <main class="relative mx-auto max-w-7xl px-2 sm:px-4">
+            <!-- Confetti Overlay when Victory or Monopoly -->
+            @if (showConfetti()) {
+              <div class="pointer-events-none fixed inset-0 z-50 overflow-hidden" aria-hidden="true">
+                @for (piece of confettiPieces; track piece.id) {
+                  <span
+                    class="animate-mono-confetti absolute top-0 h-3 w-2.5 rounded-xs border border-slate-900/40"
+                    [style.left.%]="piece.left"
+                    [style.background-color]="piece.color"
+                    [style.animation-delay.ms]="piece.delay"
+                  ></span>
+                }
+              </div>
+            }
+
+            <!-- Floating Text Reactions Overlay -->
+            <div class="pointer-events-none fixed inset-x-0 bottom-20 z-40 overflow-hidden h-52" aria-hidden="true">
+              @for (item of floatingReactions(); track item.id) {
+                <div
+                  class="animate-float-emoji absolute bottom-2 rounded-2xl border-2 border-slate-900 bg-white px-3 py-1.5 text-xs sm:text-sm font-black text-slate-900 shadow-[0_4px_0_#0F172A]"
+                  [style.left.%]="item.leftPercent"
+                >
+                  <span class="text-sky-700 mr-1">{{ item.senderName }}:</span>
+                  <span>{{ item.text }}</span>
+                </div>
+              }
+            </div>
+
+            <!-- 4 Player Cards Grid (Compact 2x2 on Mobile, 4 Corners around Board on Desktop) -->
+            <div class="grid grid-cols-2 gap-2 mb-2 lg:grid-cols-4 lg:gap-3 lg:mb-0">
+              @for (p of r.game_state.players; track p.id; let idx = $index) {
+                <div
+                  class="mono-card relative p-2.5 sm:p-3 transition-all"
+                  [class.animate-mono-turn]="isPlayerTurn(p.id) && r.status === 'playing'"
+                  [class.opacity-55]="p.bankrupt"
+                  [style.border-color]="isPlayerTurn(p.id) ? '#F59E0B' : '#0F172A'"
+                >
+                  <!-- Floating Money Delta Popup on this Player Card -->
+                  @for (pop of moneyPopupsFor(p.id); track pop.id) {
+                    <span
+                      class="animate-mono-money pointer-events-none absolute left-1/2 top-1 z-30 rounded-lg border-2 border-slate-900 px-2 py-0.5 font-mono text-xs sm:text-sm font-black shadow-md"
+                      [class]="pop.positive ? 'bg-emerald-400 text-slate-950' : 'bg-rose-400 text-slate-950'"
+                    >
+                      {{ pop.text }}
+                    </span>
+                  }
+
+                  <div class="flex items-center justify-between gap-1.5 mb-1">
+                    <div class="flex items-center gap-1.5 min-w-0">
+                      <span
+                        class="h-3.5 w-3.5 shrink-0 rounded-full border-2 border-slate-900"
+                        [style.background-color]="tokenColorDef(p.tokenColor).hex"
+                      ></span>
+                      <span class="truncate text-xs sm:text-sm font-black text-slate-900">
+                        {{ p.name }}
+                      </span>
+                    </div>
+
+                    @if (p.bankrupt) {
+                      <span class="rounded bg-slate-800 px-1.5 py-0.5 text-[9px] font-black uppercase text-white shrink-0">
+                        Phá sản
+                      </span>
+                    } @else if (p.isJailed) {
+                      <span class="rounded bg-orange-400 px-1.5 py-0.5 text-[9px] font-black uppercase text-slate-950 shrink-0">
+                        Ở tù {{ p.jailTurns }}/3
+                      </span>
+                    } @else if (isPlayerTurn(p.id) && r.status === 'playing') {
+                      <span class="rounded bg-amber-300 border border-slate-900 px-1.5 py-0.5 text-[9px] font-black uppercase text-slate-950 shrink-0">
+                        Tới lượt
+                      </span>
+                    }
+                  </div>
+
+                  <div class="grid grid-cols-2 gap-1 text-[11px] sm:text-xs font-extrabold">
+                    <div class="rounded-lg bg-emerald-50 border border-emerald-200 px-2 py-1">
+                      <div class="text-[9px] uppercase text-slate-500">Tiền mặt</div>
+                      <div
+                        class="font-mono font-black"
+                        [class]="p.cash < 0 ? 'text-rose-600' : 'text-emerald-700'"
+                      >
+                        {{ money(p.cash) }}
+                      </div>
+                    </div>
+                    <div class="rounded-lg bg-sky-50 border border-sky-200 px-2 py-1">
+                      <div class="text-[9px] uppercase text-slate-500">Tổng TS</div>
+                      <div class="font-mono font-black text-slate-900">
+                        {{ money(netWorth(p.id)) }}
+                      </div>
+                    </div>
+                  </div>
+
+                  @if (p.getOutOfJailCards.length > 0) {
+                    <div class="mt-1.5">
+                      <span class="inline-block rounded-md border border-slate-900 bg-amber-200 px-1.5 py-0.5 text-[10px] font-black text-slate-900">
+                        Thẻ Ra Tù: {{ p.getOutOfJailCards.length }}
+                      </span>
+                    </div>
+                  }
+                </div>
+              }
+            </div>
+
+            <!-- Jail 3-Option Action Strip (Only shown to Jailed Active Player at start of turn) -->
+            @if (showJailOptions()) {
+              <div class="mono-card mx-auto my-2 max-w-xl bg-orange-100 p-3.5 text-center animate-pop-in">
+                <p class="text-sm font-black text-slate-900 mb-2.5">
+                  Bạn đang ở Trong tù (Lượt {{ myPlayer()!.jailTurns + 1 }}/3) — Chọn 1 trong 3 cách ra tù:
+                </p>
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <button
+                    type="button"
+                    (click)="onRollTap()"
+                    [disabled]="busyAction()"
+                    class="mono-candy-btn mono-candy-btn-sm bg-amber-400 text-xs text-slate-950"
+                  >
+                    Gieo tìm số đôi
+                  </button>
+                  <button
+                    type="button"
+                    (click)="useJailCard()"
+                    [disabled]="(myPlayer()?.getOutOfJailCards?.length ?? 0) === 0 || busyAction()"
+                    class="mono-candy-btn mono-candy-btn-sm bg-emerald-400 text-xs text-slate-950"
+                  >
+                    Dùng Thẻ Ra Tù ({{ myPlayer()?.getOutOfJailCards?.length ?? 0 }})
+                  </button>
+                  <button
+                    type="button"
+                    (click)="payJailFine()"
+                    [disabled]="(myPlayer()?.cash ?? 0) < jailFine || busyAction()"
+                    class="mono-candy-btn mono-candy-btn-sm bg-sky-300 text-xs text-slate-950"
+                  >
+                    Đóng 50k ra tù
+                  </button>
+                </div>
+              </div>
+            }
+
+            <!-- Center Isometric Diamond Board -->
+            <app-monopoly-board
+              [state]="r.game_state"
+              [displayPositions]="displayPositions()"
+              [hoppingPlayerId]="hoppingPlayerId()"
+              [displayedDice]="displayedDice()"
+              [isDiceRolling]="isDiceRolling()"
+              [diceJustLanded]="diceJustLanded()"
+              [canTapRoll]="canTapRollNow()"
+              [canEndTurn]="canEndTurnNow()"
+              [spamTapActive]="spamTapActive()"
+              [spamTapCount]="spamTapCount()"
+              [spamTapProgressPercent]="spamTapProgress()"
+              [matchClockText]="matchClockText()"
+              [phaseCountdownSec]="phaseCountdownSec()"
+              [centerStatusHint]="centerStatusHint()"
+              (rollTap)="onRollTap()"
+              (endTurnTap)="onEndTurn()"
+              (tileSelected)="onTileClick($event)"
+            />
+
+            <!-- Bottom Controls Bar: Property Manager + Quick Text Reactions -->
+            <div class="mx-auto mt-2 flex max-w-3xl flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+              <div class="flex items-center gap-2">
+                @if (myPlayer() && !myPlayer()!.bankrupt) {
+                  <button
+                    type="button"
+                    (click)="openPropertyManager()"
+                    class="mono-candy-btn mono-candy-btn-sm bg-violet-300 text-xs sm:text-sm text-slate-950"
+                  >
+                    Quản lý tài sản ({{ myOwnedTileIds().length }} ô)
+                  </button>
+                }
+                @if (r.status === 'finished') {
+                  <button
+                    type="button"
+                    (click)="showVictoryModal.set(true)"
+                    class="mono-candy-btn mono-candy-btn-sm bg-amber-400 text-xs sm:text-sm text-slate-950"
+                  >
+                    Xem bảng xếp hạng
+                  </button>
+                }
+              </div>
+
+              <!-- Quick Text Reactions (Clean text, no emoji clutter) -->
+              <div class="flex flex-wrap items-center gap-1.5">
+                @for (txt of quickReactions; track txt) {
+                  <button
+                    type="button"
+                    (click)="sendReaction(txt)"
+                    [disabled]="reactionCooldown()"
+                    class="mono-candy-btn mono-candy-btn-sm bg-white text-[11px] sm:text-xs text-slate-800 px-2.5"
+                  >
+                    {{ txt }}
+                  </button>
+                }
+              </div>
+            </div>
+          </main>
+        }
+
+        <!-- MODAL 1: BUY PROPERTY DECISION -->
+        @if (showBuyModal() && pendingBuyTile(); as tile) {
+          <div class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 p-3 backdrop-blur-xs">
+            <div class="mono-card animate-pop-in w-[92vw] max-w-sm overflow-hidden bg-white">
+              <div
+                class="border-b-2 border-slate-900 px-4 py-3 text-center"
+                [style.background-color]="tileHeaderColor(tile.id)"
+              >
+                <span class="inline-block rounded bg-white/90 px-2 py-0.5 text-[10px] font-black uppercase text-slate-900 mb-1">
+                  Đất trống chưa có chủ
+                </span>
+                <h3 class="text-xl font-black text-slate-900 bg-white/85 rounded-lg py-1 px-2">
+                  {{ tile.name }}
+                </h3>
+              </div>
+
+              <div class="p-4 text-sm font-bold text-slate-800 space-y-2">
+                <div class="flex justify-between">
+                  <span class="text-slate-500">Giá mua:</span>
+                  <span class="font-mono text-base font-black text-emerald-700">{{ money(tile.price ?? 0) }}</span>
+                </div>
+                @if (tile.type === 'street' && tile.rents) {
+                  <div class="flex justify-between">
+                    <span class="text-slate-500">Thuê đất trống / Khách sạn:</span>
+                    <span class="font-mono">{{ money(tile.rents[0]) }} / {{ money(tile.rents[5]) }}</span>
+                  </div>
+                  <div class="flex justify-between">
+                    <span class="text-slate-500">Giá xây nhà:</span>
+                    <span class="font-mono">{{ money(tile.buildCost ?? 0) }}</span>
+                  </div>
+                } @else if (tile.type === 'transport') {
+                  <p class="text-xs text-slate-600">Tiền thuê theo số bến/ga sở hữu: 25k / 50k / 100k / 200k.</p>
+                } @else {
+                  <p class="text-xs text-slate-600">Tiền thuê: 4k x xúc xắc (1 siêu thị) hoặc 10k x xúc xắc (2 siêu thị).</p>
+                }
+
+                <div class="grid grid-cols-2 gap-2.5 pt-3">
+                  <button
+                    type="button"
+                    (click)="skipBuy()"
+                    [disabled]="busyAction()"
+                    class="mono-candy-btn bg-slate-200 text-sm text-slate-900"
+                  >
+                    Bỏ qua
+                  </button>
+                  <button
+                    type="button"
+                    (click)="buyProperty()"
+                    [disabled]="busyAction() || (myPlayer()?.cash ?? 0) < (tile.price ?? 0)"
+                    class="mono-candy-btn bg-emerald-400 text-sm text-slate-950"
+                  >
+                    Mua {{ money(tile.price ?? 0) }}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        }
+
+        <!-- MODAL 2: 3D FLIPPING CHANCE / COMMUNITY CHEST CARD -->
+        @if (r.game_state.phase === 'card_reveal' && r.game_state.activeCard; as card) {
+          <div class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-3 backdrop-blur-xs">
+            <div
+              class="mono-card animate-mono-card-spin w-[90vw] max-w-sm overflow-hidden bg-white text-center"
+            >
+              <div
+                class="border-b-2 border-slate-900 px-4 py-3 font-black uppercase tracking-wider text-slate-950"
+                [class]="card.deck === 'chance' ? 'bg-orange-400' : 'bg-sky-400'"
+              >
+                {{ card.deck === 'chance' ? 'Thẻ Cơ Hội' : 'Thẻ Khí Vận' }}
+              </div>
+              <div class="p-6">
+                @if (cardFaceRevealed()) {
+                  <p class="text-base sm:text-lg font-black text-slate-900 mb-5 leading-snug">
+                    {{ card.text }}
+                  </p>
+                  @if (card.drawnByPlayerId === myId()) {
+                    <button
+                      type="button"
+                      (click)="confirmCard()"
+                      [disabled]="busyAction()"
+                      class="mono-candy-btn w-full bg-amber-400 text-slate-950"
+                    >
+                      Xác nhận
+                    </button>
+                  } @else {
+                    <p class="text-xs font-bold text-slate-500">Đang áp dụng hiệu ứng thẻ...</p>
+                  }
+                } @else {
+                  <div class="py-8 font-black text-lg text-slate-500">
+                    Đang lật thẻ...
+                  </div>
+                }
+              </div>
+            </div>
+          </div>
+        }
+
+        <!-- MODAL 3: 5-SECOND DEBT RESCUE -->
+        @if (r.game_state.phase === 'debt_resolution' && r.game_state.debt; as debt) {
+          @if (debt.debtorId === myId()) {
+            <div class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/65 p-3 backdrop-blur-xs">
+              <div class="mono-card animate-pop-in flex max-h-[85dvh] w-[94vw] max-w-md flex-col overflow-hidden bg-white">
+                <div class="border-b-2 border-slate-900 bg-rose-400 px-4 py-3 text-slate-950">
+                  <div class="flex items-center justify-between">
+                    <span class="text-xs font-black uppercase">Cảnh báo thiếu tiền</span>
+                    <span class="rounded-lg border-2 border-slate-900 bg-white px-2 py-0.5 font-mono text-sm font-black">
+                      {{ phaseCountdownSec() ?? 0 }}s
+                    </span>
+                  </div>
+                  <h3 class="text-lg font-black mt-1">
+                    Bạn đang âm {{ money(Math.abs(myPlayer()?.cash ?? 0)) }}!
+                  </h3>
+                  <p class="text-xs font-bold">
+                    Bán nhà hoặc thế chấp đất trong 5 giây để không bị tuyên bố Phá sản.
+                  </p>
+                </div>
+
+                <div class="flex-1 overflow-y-auto p-3 space-y-2">
+                  @for (tid of myOwnedTileIds(); track tid) {
+                    <div class="flex items-center justify-between gap-2 rounded-xl border-2 border-slate-900 bg-[#FFFDF7] p-2.5 text-xs font-bold">
+                      <div class="min-w-0">
+                        <div class="truncate font-black text-slate-900">{{ tileName(tid) }}</div>
+                        <div class="text-slate-600">{{ propertyStatusText(tid) }}</div>
+                      </div>
+                      <div class="flex gap-1.5 shrink-0">
+                        @if (canSell(tid)) {
+                          <button
+                            type="button"
+                            (click)="sellHouse(tid)"
+                            class="mono-candy-btn mono-candy-btn-sm bg-amber-300 text-[11px] text-slate-950"
+                          >
+                            Bán nhà
+                          </button>
+                        }
+                        @if (canMortgage(tid)) {
+                          <button
+                            type="button"
+                            (click)="mortgage(tid)"
+                            class="mono-candy-btn mono-candy-btn-sm bg-sky-300 text-[11px] text-slate-950"
+                          >
+                            Thế chấp
+                          </button>
+                        }
+                      </div>
+                    </div>
+                  }
+                </div>
+
+                <div class="border-t-2 border-slate-900 p-3">
+                  <button
+                    type="button"
+                    (click)="confirmBankrupt()"
+                    [disabled]="busyAction()"
+                    class="mono-candy-btn w-full bg-rose-500 text-white text-sm"
+                  >
+                    Tuyên bố Phá sản
+                  </button>
+                </div>
+              </div>
+            </div>
+          }
+        }
+
+        <!-- MODAL 4: LIVE BANKRUPTCY AUCTION -->
+        @if (r.game_state.phase === 'auction' && r.game_state.auction; as auc) {
+          <div class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/65 p-3 backdrop-blur-xs">
+            <div class="mono-card animate-pop-in w-[94vw] max-w-md overflow-hidden bg-white">
+              <div class="flex items-center justify-between border-b-2 border-slate-900 bg-amber-400 px-4 py-3 text-slate-950">
+                <div>
+                  <span class="text-[10px] font-black uppercase">Đấu giá tài sản phá sản</span>
+                  <h3 class="text-lg font-black">{{ tileName(auc.currentTileId) }}</h3>
+                </div>
+                <span class="rounded-xl border-2 border-slate-900 bg-white px-3 py-1 font-mono text-base font-black">
+                  {{ phaseCountdownSec() ?? 0 }}s
+                </span>
+              </div>
+
+              <div class="p-4 text-center space-y-3">
+                <div class="rounded-xl border-2 border-slate-900 bg-[#FFFDF7] p-3">
+                  <div class="text-xs font-bold text-slate-500 uppercase">Giá cao nhất hiện tại</div>
+                  <div class="font-mono text-2xl font-black text-emerald-700">
+                    {{ auc.highestBid > 0 ? money(auc.highestBid) : 'Khởi điểm 10k' }}
+                  </div>
+                  <div class="text-xs font-extrabold text-slate-700 mt-0.5">
+                    @if (auc.highestBidderId) {
+                      Người dẫn đầu: {{ playerNameById(auc.highestBidderId) }}
+                    } @else {
+                      Chưa có ai trả giá (Hết giờ sẽ thành Vô chủ)
+                    }
+                  </div>
+                </div>
+
+                @if (myPlayer() && !myPlayer()!.bankrupt) {
+                  <div class="grid grid-cols-3 gap-2">
+                    <button
+                      type="button"
+                      (click)="bidAuction(10)"
+                      [disabled]="!canBid(10) || busyAction()"
+                      class="mono-candy-btn bg-emerald-300 text-sm text-slate-950"
+                    >
+                      +10k
+                    </button>
+                    <button
+                      type="button"
+                      (click)="bidAuction(50)"
+                      [disabled]="!canBid(50) || busyAction()"
+                      class="mono-candy-btn bg-amber-300 text-sm text-slate-950"
+                    >
+                      +50k
+                    </button>
+                    <button
+                      type="button"
+                      (click)="bidAuction(100)"
+                      [disabled]="!canBid(100) || busyAction()"
+                      class="mono-candy-btn bg-pink-300 text-sm text-slate-950"
+                    >
+                      +100k
+                    </button>
+                  </div>
+                } @else {
+                  <p class="text-xs font-bold text-slate-500">Bạn đang xem trực tiếp phiên đấu giá.</p>
+                }
+              </div>
+            </div>
+          </div>
+        }
+
+        <!-- MODAL 5: PROPERTY MANAGER (Build / Sell / Mortgage / Unmortgage) -->
+        @if (showPropertyModal()) {
+          <div
+            class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 p-3 backdrop-blur-xs"
+            (click)="showPropertyModal.set(false)"
+          >
+            <div
+              class="mono-card animate-pop-in flex max-h-[85dvh] w-[95vw] max-w-lg flex-col overflow-hidden bg-white"
+              (click)="$event.stopPropagation()"
+            >
+              <div class="flex items-center justify-between border-b-2 border-slate-900 bg-violet-300 px-4 py-3">
+                <div>
+                  <h3 class="text-lg font-black text-slate-950">Tài sản của bạn</h3>
+                  <p class="text-xs font-bold text-slate-800">
+                    Tiền mặt hiện có: <span class="font-mono">{{ money(myPlayer()?.cash ?? 0) }}</span>
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  (click)="showPropertyModal.set(false)"
+                  class="mono-candy-btn mono-candy-btn-sm bg-white text-xs text-slate-900"
+                >
+                  Đóng
+                </button>
+              </div>
+
+              <div class="flex-1 overflow-y-auto p-3.5 space-y-2.5">
+                @if (myOwnedTileIds().length === 0) {
+                  <p class="py-8 text-center text-sm font-bold text-slate-500">
+                    Bạn chưa sở hữu ô đất nào.
+                  </p>
+                } @else {
+                  @for (tid of myOwnedTileIds(); track tid) {
+                    <div class="rounded-xl border-2 border-slate-900 bg-[#FFFDF7] p-3">
+                      <div class="flex items-center justify-between gap-2 mb-2">
+                        <div class="flex items-center gap-2 min-w-0">
+                          <span
+                            class="h-4 w-4 shrink-0 rounded-sm border border-slate-900"
+                            [style.background-color]="tileHeaderColor(tid)"
+                          ></span>
+                          <span class="truncate text-sm font-black text-slate-900">{{ tileName(tid) }}</span>
+                        </div>
+                        <span class="rounded-md border border-slate-900 bg-white px-2 py-0.5 text-[11px] font-black text-slate-800 shrink-0">
+                          {{ propertyStatusText(tid) }}
+                        </span>
+                      </div>
+
+                      <div class="flex flex-wrap gap-1.5">
+                        @if (canBuild(tid)) {
+                          <button
+                            type="button"
+                            (click)="buildHouse(tid)"
+                            [disabled]="busyAction()"
+                            class="mono-candy-btn mono-candy-btn-sm bg-emerald-400 text-xs text-slate-950"
+                          >
+                            Xây nhà ({{ money(tileBuildCost(tid)) }})
+                          </button>
+                        }
+                        @if (canSell(tid)) {
+                          <button
+                            type="button"
+                            (click)="sellHouse(tid)"
+                            [disabled]="busyAction()"
+                            class="mono-candy-btn mono-candy-btn-sm bg-amber-300 text-xs text-slate-950"
+                          >
+                            Bán nhà (+{{ money(Math.round(tileBuildCost(tid) * 0.5)) }})
+                          </button>
+                        }
+                        @if (canMortgage(tid)) {
+                          <button
+                            type="button"
+                            (click)="mortgage(tid)"
+                            [disabled]="busyAction()"
+                            class="mono-candy-btn mono-candy-btn-sm bg-sky-300 text-xs text-slate-950"
+                          >
+                            Thế chấp (+{{ money(Math.round(tilePrice(tid) * 0.5)) }})
+                          </button>
+                        }
+                        @if (canUnmortgage(tid)) {
+                          <button
+                            type="button"
+                            (click)="unmortgage(tid)"
+                            [disabled]="busyAction()"
+                            class="mono-candy-btn mono-candy-btn-sm bg-pink-300 text-xs text-slate-950"
+                          >
+                            Chuộc đất (-{{ money(Math.round(tilePrice(tid) * 0.55)) }})
+                          </button>
+                        }
+                      </div>
+                    </div>
+                  }
+                }
+              </div>
+            </div>
+          </div>
+        }
+
+        <!-- MODAL 6: VICTORY & RANKINGS -->
+        @if (showVictoryModal() && r.status === 'finished') {
+          <div class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/65 p-3 backdrop-blur-xs">
+            <div class="mono-card animate-pop-in w-[94vw] max-w-md overflow-hidden bg-white text-center">
+              <div class="border-b-2 border-slate-900 bg-amber-300 px-5 py-4">
+                <span class="inline-block rounded-lg border-2 border-slate-900 bg-white px-2.5 py-0.5 text-[10px] font-black uppercase text-slate-900 mb-1">
+                  {{ r.game_state.finishReason === 'time_up' ? 'Hết 30 phút thi đấu' : 'Chiến thắng tuyệt đối' }}
+                </span>
+                <h2 class="text-2xl font-black text-slate-950">
+                  Tỉ Phú Quy Nhơn: {{ playerNameById(r.game_state.winnerId) }}
+                </h2>
+              </div>
+
+              <div class="p-4 space-y-2 text-left">
+                @for (p of rankedPlayers(); track p.id; let rank = $index) {
+                  <div class="flex items-center justify-between rounded-xl border-2 border-slate-900 bg-[#FFFDF7] px-3 py-2 text-sm font-black">
+                    <div class="flex items-center gap-2 min-w-0">
+                      <span class="font-mono text-amber-600">#{{ rank + 1 }}</span>
+                      <span
+                        class="h-3.5 w-3.5 rounded-full border border-slate-900 shrink-0"
+                        [style.background-color]="tokenColorDef(p.tokenColor).hex"
+                      ></span>
+                      <span class="truncate text-slate-900">{{ p.name }}</span>
+                    </div>
+                    <span class="font-mono text-emerald-700 shrink-0">
+                      {{ p.bankrupt ? 'Phá sản' : money(netWorth(p.id)) }}
+                    </span>
+                  </div>
+                }
+              </div>
+
+              <div class="grid grid-cols-2 gap-2.5 border-t-2 border-slate-900 p-4">
+                @if (isHost()) {
+                  <button
+                    type="button"
+                    (click)="startMatch()"
+                    [disabled]="busyAction()"
+                    class="mono-candy-btn bg-emerald-400 text-sm text-slate-950"
+                  >
+                    Chơi lại ván mới
+                  </button>
+                } @else {
+                  <button
+                    type="button"
+                    (click)="showVictoryModal.set(false)"
+                    class="mono-candy-btn bg-white text-sm text-slate-900"
+                  >
+                    Xem bàn cờ
+                  </button>
+                }
+                <a routerLink="/" class="mono-candy-btn bg-amber-300 text-sm text-slate-950">
+                  Về PlayBox
+                </a>
+              </div>
+            </div>
+          </div>
+        }
+      }
+
+      <app-monopoly-guide-modal [open]="showGuide()" (closed)="showGuide.set(false)" />
+    </div>
+  `,
+})
+export class MonopolyRoomComponent implements OnInit, OnDestroy {
+  private readonly route = inject(ActivatedRoute);
+  private readonly router = inject(Router);
+  private readonly monopolyService = inject(MonopolyService);
+  private readonly identity = inject(IdentityService);
+  private readonly toast = inject(ToastService);
+  readonly sound = inject(SoundService);
+
+  readonly Math = Math;
+  readonly jailFine = JAIL_FINE;
+  readonly tokenColors = TOKEN_COLORS;
+  readonly quickReactions = QUICK_REACTIONS;
+
+  readonly roomCode = signal<string>('');
+  readonly loading = signal<boolean>(true);
+  readonly loadError = signal<string>('');
+  readonly room = signal<MonopolyRoom | null>(null);
+  readonly presences = signal<MonopolyPresence[]>([]);
+  readonly busyAction = signal<boolean>(false);
+
+  // Modals
+  readonly showGuide = signal<boolean>(false);
+  readonly showPropertyModal = signal<boolean>(false);
+  readonly showVictoryModal = signal<boolean>(false);
+  readonly showConfetti = signal<boolean>(false);
+  readonly cardFaceRevealed = signal<boolean>(false);
+
+  // Animations & Timers
+  readonly displayPositions = signal<Record<string, number>>({});
+  readonly hoppingPlayerId = signal<string | null>(null);
+  readonly displayedDice = signal<[number, number]>([1, 1]);
+  readonly isDiceRolling = signal<boolean>(false);
+  readonly diceJustLanded = signal<boolean>(false);
+  readonly moneyPopups = signal<FloatingMoneyPopup[]>([]);
+  readonly floatingReactions = signal<FloatingReaction[]>([]);
+  readonly reactionCooldown = signal<boolean>(false);
+
+  // Spam-Tap 5s Dice State
+  readonly spamTapActive = signal<boolean>(false);
+  readonly spamTapCount = signal<number>(0);
+  readonly spamTapProgress = signal<number>(100);
+  private spamDiceCandidate: [number, number] = [1, 1];
+  private spamInactivityTimer: ReturnType<typeof setTimeout> | null = null;
+  private spamMaxTimer: ReturnType<typeof setTimeout> | null = null;
+  private spamProgressInterval: ReturnType<typeof setInterval> | null = null;
+  private spamStartedAt = 0;
+
+  // Clocks
+  readonly nowTick = signal<number>(Date.now());
+
+  readonly confettiPieces = Array.from({ length: 28 }, (_, i) => ({
+    id: i,
+    left: (i * 3.7) % 100,
+    delay: (i * 85) % 900,
+    color: ['#F97316', '#2563EB', '#EAB308', '#DB2777', '#10B981'][i % 5],
+  }));
+
+  private channel: RealtimeChannel | null = null;
+  private tickInterval: ReturnType<typeof setInterval> | null = null;
+  private waitingPollInterval: ReturnType<typeof setInterval> | null = null;
+  private lastAppliedVersion = -1;
+  private lastAnimSeq = 0;
+  private lastMoneySeq = 0;
+  private lastCardDrawnAt = 0;
+  private popupNextId = 1;
+  private reactionNextId = 1;
+  private timeoutHandledVersion = -1;
+  private readonly onVisibilityChange = () => {
+    if (document.visibilityState === 'visible') {
+      this.refreshRoomFromDb();
+    }
+  };
+
+  readonly myId = computed(() => this.identity.player()?.id ?? '');
+
+  readonly myPlayer = computed<MonopolyPlayer | null>(() => {
+    const id = this.myId();
+    return this.room()?.game_state.players.find((p) => p.id === id) ?? null;
+  });
+
+  readonly isHost = computed(() => {
+    const r = this.room();
+    return Boolean(r && r.host_id === this.myId());
+  });
+
+  readonly activePlayer = computed<MonopolyPlayer | null>(() => {
+    const st = this.room()?.game_state;
+    return st ? getActivePlayer(st) : null;
+  });
+
+  readonly isMyTurn = computed(() => {
+    const active = this.activePlayer();
+    return Boolean(active && active.id === this.myId() && !active.bankrupt);
+  });
+
+  readonly spectatorCount = computed(() => {
+    const playerIds = new Set((this.room()?.game_state.players ?? []).map((p) => p.id));
+    const specs = new Set<string>();
+    for (const p of this.presences()) {
+      if (!playerIds.has(p.player_id)) specs.add(p.player_id);
+    }
+    return specs.size;
+  });
+
+  readonly showJailOptions = computed(() => {
+    const st = this.room()?.game_state;
+    const me = this.myPlayer();
+    return Boolean(
+      st &&
+        st.status === 'playing' &&
+        st.phase === 'await_roll' &&
+        this.isMyTurn() &&
+        me?.isJailed &&
+        !this.isDiceRolling() &&
+        !this.spamTapActive()
+    );
+  });
+
+  readonly canTapRollNow = computed(() => {
+    const st = this.room()?.game_state;
+    if (!st || st.status !== 'playing' || !this.isMyTurn() || this.isDiceRolling() || this.busyAction()) {
+      return false;
+    }
+    if (st.phase === 'utility_card_roll') return true;
+    return st.phase === 'await_roll';
+  });
+
+  readonly canEndTurnNow = computed(() => {
+    const st = this.room()?.game_state;
+    return Boolean(
+      st && st.status === 'playing' && st.phase === 'turn_end' && this.isMyTurn() && !this.busyAction()
+    );
+  });
+
+  readonly showBuyModal = computed(() => {
+    const st = this.room()?.game_state;
+    return Boolean(
+      st &&
+        st.status === 'playing' &&
+        st.phase === 'buy_decision' &&
+        st.pendingBuyTileId !== null &&
+        this.isMyTurn() &&
+        !this.hoppingPlayerId()
+    );
+  });
+
+  readonly pendingBuyTile = computed(() => {
+    const id = this.room()?.game_state.pendingBuyTileId;
+    return id !== null && id !== undefined ? getTileById(id) : null;
+  });
+
+  readonly myOwnedTileIds = computed(() => {
+    const st = this.room()?.game_state;
+    const id = this.myId();
+    if (!st || !id) return [];
+    return getPlayerOwnedTileIds(st, id);
+  });
+
+  readonly matchClockText = computed(() => {
+    const endsAt = this.room()?.game_state.matchEndsAt;
+    if (!endsAt) return '30:00';
+    const remMs = Math.max(0, endsAt - this.nowTick());
+    const totalSec = Math.ceil(remMs / 1000);
+    const m = Math.floor(totalSec / 60);
+    const s = totalSec % 60;
+    return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  });
+
+  readonly phaseCountdownSec = computed<number | null>(() => {
+    const deadline = this.room()?.game_state.phaseDeadlineAt;
+    if (!deadline) return null;
+    return Math.max(0, Math.ceil((deadline - this.nowTick()) / 1000));
+  });
+
+  readonly centerStatusHint = computed(() => {
+    const st = this.room()?.game_state;
+    if (!st) return '';
+    if (st.status === 'finished') return 'Ván đấu đã kết thúc';
+    if (this.isDiceRolling()) return 'Đang lắc xúc xắc...';
+    const active = this.activePlayer();
+    if (!active) return '';
+    if (st.phase === 'auction') return 'Đang diễn ra phiên đấu giá';
+    if (st.phase === 'debt_resolution') return `${active.name} đang xoay tiền trả nợ`;
+    return `Đang chờ lượt của ${active.name}`;
+  });
+
+  readonly rankedPlayers = computed(() => {
+    const st = this.room()?.game_state;
+    if (!st) return [];
+    return [...st.players].sort((a, b) => {
+      if (a.bankrupt !== b.bankrupt) return a.bankrupt ? 1 : -1;
+      return computeNetWorth(st, b.id) - computeNetWorth(st, a.id);
+    });
+  });
+
+  ngOnInit(): void {
+    const rawCode = (this.route.snapshot.paramMap.get('roomCode') ?? '').trim().toUpperCase();
+    if (!rawCode) {
+      this.router.navigateByUrl('/monopoly');
+      return;
+    }
+    this.roomCode.set(rawCode);
+
+    this.identity.requireIdentity(() => {
+      this.initializeRoom(rawCode);
+    }, true);
+  }
+
+  ngOnDestroy(): void {
+    this.cleanup();
+  }
+
+  retryLoad(): void {
+    const code = this.roomCode();
+    if (!code) return;
+    this.identity.requireIdentity(() => {
+      this.initializeRoom(code);
+    }, true);
+  }
+
+  private async initializeRoom(code: string): Promise<void> {
+    const player = this.identity.player();
+    if (!player) return;
+
+    this.loading.set(true);
+    this.loadError.set('');
+    this.cleanup();
+
+    const res = await this.monopolyService.joinRoom(code, player);
+    if (!res.ok || !res.data) {
+      this.loading.set(false);
+      this.loadError.set(res.error ?? 'Không thể tham gia phòng.');
+      return;
+    }
+
+    const joined = res.data;
+    this.applyIncomingRoom(joined, true);
+    this.loading.set(false);
+
+    const isPlayer = joined.game_state.players.some((p) => p.id === player.id);
+
+    this.channel = this.monopolyService.subscribeToRoom(joined.room_code, player, isPlayer, {
+      onRoomChange: (updated) => this.applyIncomingRoom(updated, false),
+      onPresenceSync: (list) => {
+        this.presences.set(list);
+        if (this.room()?.status === 'waiting' && list.length > 1) {
+          this.refreshRoomFromDb();
+        }
+      },
+      onReactionBroadcast: (payload) => this.spawnReaction(payload.text, payload.senderName),
+      onSubscribed: () => {
+        const latest = this.room();
+        if (latest) {
+          this.monopolyService.broadcastRoomState(this.channel, latest);
+        }
+      },
+    });
+
+    this.tickInterval = setInterval(() => this.onTick(), 250);
+    this.waitingPollInterval = setInterval(() => {
+      if (this.room()?.status === 'waiting') {
+        this.refreshRoomFromDb();
+      }
+    }, 3000);
+    document.addEventListener('visibilitychange', this.onVisibilityChange);
+  }
+
+  private cleanup(): void {
+    document.removeEventListener('visibilitychange', this.onVisibilityChange);
+    this.clearSpamTimers();
+    if (this.tickInterval) {
+      clearInterval(this.tickInterval);
+      this.tickInterval = null;
+    }
+    if (this.waitingPollInterval) {
+      clearInterval(this.waitingPollInterval);
+      this.waitingPollInterval = null;
+    }
+    if (this.channel) {
+      this.monopolyService.removeChannel(this.channel);
+      this.channel = null;
+    }
+  }
+
+  private async refreshRoomFromDb(): Promise<void> {
+    const code = this.roomCode();
+    if (!code) return;
+    const res = await this.monopolyService.getRoom(code);
+    if (res.ok && res.data) {
+      this.applyIncomingRoom(res.data, false);
+    }
+  }
+
+  private applyIncomingRoom(updated: MonopolyRoom, isInitial: boolean): void {
+    const nextVersion = updated.game_state?.version ?? 0;
+    if (!isInitial && nextVersion <= this.lastAppliedVersion) return;
+
+    const prevStatus = this.room()?.status;
+    this.lastAppliedVersion = nextVersion;
+    this.room.set(updated);
+
+    const st = updated.game_state;
+    this.displayedDice.set(st.lastDice);
+
+    // Sync positions (animate hop-by-hop if a new move occurred)
+    if (st.lastMoveAnim && st.lastMoveAnim.seq > this.lastAnimSeq) {
+      this.lastAnimSeq = st.lastMoveAnim.seq;
+      if (!isInitial && st.lastMoveAnim.path.length > 0) {
+        this.runPawnHopAnimation(st.lastMoveAnim.playerId, st.lastMoveAnim.path, st);
+      } else {
+        this.syncAllPositionsImmediate(st);
+      }
+    } else {
+      this.syncAllPositionsImmediate(st);
+    }
+
+    // Trigger floating money popups for new deltas
+    for (const ev of st.recentMoneyDeltas ?? []) {
+      if (ev.seq > this.lastMoneySeq) {
+        this.lastMoneySeq = ev.seq;
+        if (!isInitial) {
+          this.spawnMoneyPopup(ev.playerId, ev.delta);
+        }
+      }
+    }
+
+    // Trigger 1-second 3D card spin when a new card is drawn
+    if (st.phase === 'card_reveal' && st.activeCard && st.activeCard.drawnAt !== this.lastCardDrawnAt) {
+      this.lastCardDrawnAt = st.activeCard.drawnAt;
+      this.cardFaceRevealed.set(false);
+      this.sound.playClick();
+      setTimeout(() => this.cardFaceRevealed.set(true), 1000);
+    }
+
+    // Trigger confetti on Monopoly or Victory
+    if (!isInitial && st.lastMessage.includes('ĐỘC QUYỀN')) {
+      this.triggerConfetti();
+    }
+    if (prevStatus !== 'finished' && updated.status === 'finished') {
+      this.showVictoryModal.set(true);
+      this.triggerConfetti();
+      this.sound.playGameOver(st.winnerId === this.myId());
+    }
+  }
+
+  private syncAllPositionsImmediate(st: MonopolyGameState): void {
+    const map: Record<string, number> = {};
+    for (const p of st.players) {
+      map[p.id] = p.position;
+    }
+    this.displayPositions.set(map);
+  }
+
+  private runPawnHopAnimation(playerId: string, path: number[], st: MonopolyGameState): void {
+    // Keep other players synced immediately
+    const map: Record<string, number> = { ...this.displayPositions() };
+    for (const p of st.players) {
+      if (p.id !== playerId) map[p.id] = p.position;
+    }
+    this.displayPositions.set(map);
+
+    let step = 0;
+    const nextStep = () => {
+      if (step >= path.length) {
+        this.hoppingPlayerId.set(null);
+        this.syncAllPositionsImmediate(this.room()?.game_state ?? st);
+        return;
+      }
+      const pos = path[step++];
+      this.hoppingPlayerId.set(null);
+      setTimeout(() => {
+        this.hoppingPlayerId.set(playerId);
+        this.displayPositions.update((prev) => ({ ...prev, [playerId]: pos }));
+        this.sound.playMove();
+        setTimeout(nextStep, 230);
+      }, 20);
+    };
+    nextStep();
+  }
+
+  // 5-Second Spam-Tap & 0.5s Lock -> 1.5s 3D Dice Roll
+  onRollTap(): void {
+    if (!this.canTapRollNow()) return;
+
+    this.sound.playClick();
+    const d1 = Math.floor(Math.random() * 6) + 1;
+    const d2 = Math.floor(Math.random() * 6) + 1;
+    this.spamDiceCandidate = [d1, d2];
+    this.displayedDice.set([d1, d2]);
+    this.spamTapCount.update((c) => c + 1);
+
+    if (!this.spamTapActive()) {
+      this.spamTapActive.set(true);
+      this.spamStartedAt = Date.now();
+      this.spamTapProgress.set(100);
+
+      this.spamProgressInterval = setInterval(() => {
+        const elapsed = Date.now() - this.spamStartedAt;
+        this.spamTapProgress.set(Math.max(0, 100 - (elapsed / 5000) * 100));
+      }, 80);
+
+      this.spamMaxTimer = setTimeout(() => {
+        this.lockAndRollDice();
+      }, 5000);
+    }
+
+    if (this.spamInactivityTimer) clearTimeout(this.spamInactivityTimer);
+    this.spamInactivityTimer = setTimeout(() => {
+      this.lockAndRollDice();
+    }, 500);
+  }
+
+  private clearSpamTimers(): void {
+    if (this.spamInactivityTimer) {
+      clearTimeout(this.spamInactivityTimer);
+      this.spamInactivityTimer = null;
+    }
+    if (this.spamMaxTimer) {
+      clearTimeout(this.spamMaxTimer);
+      this.spamMaxTimer = null;
+    }
+    if (this.spamProgressInterval) {
+      clearInterval(this.spamProgressInterval);
+      this.spamProgressInterval = null;
+    }
+  }
+
+  private lockAndRollDice(): void {
+    this.clearSpamTimers();
+    this.spamTapActive.set(false);
+    this.spamTapCount.set(0);
+    this.isDiceRolling.set(true);
+    this.diceJustLanded.set(false);
+
+    const [finalD1, finalD2] = this.spamDiceCandidate;
+
+    // 1.5s dice shake animation with visual tumbling numbers
+    const tumble = setInterval(() => {
+      this.displayedDice.set([
+        Math.floor(Math.random() * 6) + 1,
+        Math.floor(Math.random() * 6) + 1,
+      ]);
+    }, 110);
+
+    setTimeout(async () => {
+      clearInterval(tumble);
+      this.isDiceRolling.set(false);
+      this.displayedDice.set([finalD1, finalD2]);
+      this.diceJustLanded.set(true);
+      setTimeout(() => this.diceJustLanded.set(false), 320);
+
+      const current = this.room()?.game_state;
+      if (!current) return;
+      const nextState = resolveDiceRoll(current, finalD1, finalD2);
+      await this.commitGameState(nextState);
+    }, 1500);
+  }
+
+  // Clock & Timeout Ticker
+  private onTick(): void {
+    const now = Date.now();
+    this.nowTick.set(now);
+
+    const r = this.room();
+    if (!r || r.status !== 'playing' || this.busyAction() || this.isDiceRolling() || this.spamTapActive()) {
+      return;
+    }
+
+    const st = r.game_state;
+    const isAuthority = this.isMyTurn() || (st.phase === 'auction' && this.isHost());
+    if (!isAuthority && st.phase !== 'debt_resolution') return;
+    if (st.phase === 'debt_resolution' && st.debt?.debtorId !== this.myId()) return;
+
+    // Check 30:00 match limit
+    if (st.matchEndsAt && now >= st.matchEndsAt && this.isHost()) {
+      this.commitGameState(finishMatchByTimeUp(st));
+      return;
+    }
+
+    // Check phase / debt / auction deadline
+    if (st.phaseDeadlineAt && now >= st.phaseDeadlineAt && this.timeoutHandledVersion !== st.version) {
+      this.timeoutHandledVersion = st.version;
+      const nextState = handlePhaseTimeout(st, now);
+      this.commitGameState(nextState);
+    }
+  }
+
+  // Game Actions
+  async pickTokenColor(color: TokenColorId): Promise<void> {
+    const r = this.room();
+    if (!r || this.busyAction()) return;
+    this.sound.playClick();
+    this.busyAction.set(true);
+    try {
+      const res = await this.monopolyService.selectTokenColor(r, this.myId(), color);
+      if (!res.ok) {
+        this.toast.show(res.error ?? 'Không thể đổi màu.', 'warning');
+        return;
+      }
+      if (res.data) {
+        this.applyIncomingRoom(res.data, false);
+        this.monopolyService.broadcastRoomState(this.channel, res.data);
+      }
+    } finally {
+      this.busyAction.set(false);
+    }
+  }
+
+  async startMatch(): Promise<void> {
+    const r = this.room();
+    if (!r || !this.isHost() || this.busyAction()) return;
+    this.sound.playClick();
+    this.busyAction.set(true);
+    try {
+      const res = await this.monopolyService.startGame(r);
+      if (!res.ok) {
+        this.toast.show(res.error ?? 'Không thể bắt đầu trận đấu.', 'danger');
+        return;
+      }
+      if (res.data) {
+        this.showVictoryModal.set(false);
+        this.applyIncomingRoom(res.data, false);
+        this.monopolyService.broadcastRoomState(this.channel, res.data);
+      }
+    } finally {
+      this.busyAction.set(false);
+    }
+  }
+
+  async useJailCard(): Promise<void> {
+    const st = this.room()?.game_state;
+    if (!st) return;
+    this.sound.playClick();
+    await this.commitGameState(escapeJailWithCard(st));
+  }
+
+  async payJailFine(): Promise<void> {
+    const st = this.room()?.game_state;
+    if (!st) return;
+    this.sound.playClick();
+    await this.commitGameState(escapeJailWithFine(st));
+  }
+
+  async buyProperty(): Promise<void> {
+    const st = this.room()?.game_state;
+    if (!st) return;
+    this.sound.playClick();
+    await this.commitGameState(buyPendingProperty(st));
+  }
+
+  async skipBuy(): Promise<void> {
+    const st = this.room()?.game_state;
+    if (!st) return;
+    this.sound.playClick();
+    await this.commitGameState(skipPendingProperty(st));
+  }
+
+  async confirmCard(): Promise<void> {
+    const st = this.room()?.game_state;
+    if (!st) return;
+    this.sound.playClick();
+    await this.commitGameState(confirmActiveCard(st));
+  }
+
+  async onEndTurn(): Promise<void> {
+    const st = this.room()?.game_state;
+    if (!st) return;
+    this.sound.playClick();
+    await this.commitGameState(endPlayerTurn(st));
+  }
+
+  async buildHouse(tileId: number): Promise<void> {
+    const st = this.room()?.game_state;
+    if (!st) return;
+    this.sound.playClick();
+    await this.commitGameState(buildHouseOnTile(st, this.myId(), tileId));
+  }
+
+  async sellHouse(tileId: number): Promise<void> {
+    const st = this.room()?.game_state;
+    if (!st) return;
+    this.sound.playClick();
+    await this.commitGameState(sellHouseOnTile(st, this.myId(), tileId));
+  }
+
+  async mortgage(tileId: number): Promise<void> {
+    const st = this.room()?.game_state;
+    if (!st) return;
+    this.sound.playClick();
+    await this.commitGameState(mortgageTile(st, this.myId(), tileId));
+  }
+
+  async unmortgage(tileId: number): Promise<void> {
+    const st = this.room()?.game_state;
+    if (!st) return;
+    this.sound.playClick();
+    await this.commitGameState(unmortgageTile(st, this.myId(), tileId));
+  }
+
+  async confirmBankrupt(): Promise<void> {
+    const st = this.room()?.game_state;
+    if (!st || !st.debt) return;
+    this.sound.playClick();
+    await this.commitGameState(
+      declareBankruptcy(st, this.myId(), st.debt.creditorId, 'Tự tuyên bố phá sản')
+    );
+  }
+
+  async bidAuction(inc: 10 | 50 | 100): Promise<void> {
+    const st = this.room()?.game_state;
+    if (!st) return;
+    this.sound.playClick();
+    await this.commitGameState(placeAuctionBid(st, this.myId(), inc));
+  }
+
+  private async commitGameState(nextState: MonopolyGameState): Promise<void> {
+    const r = this.room();
+    if (!r || this.busyAction()) return;
+    this.busyAction.set(true);
+    try {
+      const res = await this.monopolyService.saveRoomState(r.room_code, nextState);
+      if (!res.ok) {
+        this.toast.show(res.error ?? 'Không thể cập nhật trạng thái ván đấu.', 'danger');
+        return;
+      }
+      if (res.data) {
+        this.applyIncomingRoom(res.data, false);
+        this.monopolyService.broadcastRoomState(this.channel, res.data);
+      }
+    } finally {
+      this.busyAction.set(false);
+    }
+  }
+
+  onTileClick(tileId: number): void {
+    const st = this.room()?.game_state;
+    if (!st) return;
+    const prop = st.properties[tileId];
+    if (prop && prop.ownerId === this.myId()) {
+      this.sound.playClick();
+      this.showPropertyModal.set(true);
+    } else {
+      const tile = getTileById(tileId);
+      const owner = prop ? this.playerNameById(prop.ownerId) : 'Vô chủ';
+      this.toast.show(`${tile.name} — ${owner}`, 'info', 2000);
+    }
+  }
+
+  openPropertyManager(): void {
+    this.sound.playClick();
+    this.showPropertyModal.set(true);
+  }
+
+  async copyInviteLink(): Promise<void> {
+    this.sound.playClick();
+    const url = window.location.href;
+    try {
+      await navigator.clipboard.writeText(url);
+      this.toast.show('Đã copy link mời!', 'success');
+    } catch {
+      const input = document.createElement('input');
+      input.value = url;
+      document.body.appendChild(input);
+      input.select();
+      document.execCommand('copy');
+      document.body.removeChild(input);
+      this.toast.show('Đã copy link mời!', 'success');
+    }
+  }
+
+  async sendReaction(text: string): Promise<void> {
+    if (this.reactionCooldown()) return;
+    const name = this.identity.player()?.name ?? 'Người chơi';
+    this.reactionCooldown.set(true);
+    setTimeout(() => this.reactionCooldown.set(false), 700);
+    await this.monopolyService.sendReaction(this.channel, text, name);
+  }
+
+  private spawnMoneyPopup(playerId: string, delta: number): void {
+    const id = this.popupNextId++;
+    const positive = delta > 0;
+    const text = `${positive ? '+' : ''}${formatMonopolyMoney(delta)}`;
+    this.moneyPopups.update((list) => [...list, { id, playerId, text, positive }]);
+    setTimeout(() => {
+      this.moneyPopups.update((list) => list.filter((p) => p.id !== id));
+    }, 1850);
+  }
+
+  private spawnReaction(text: string, senderName: string): void {
+    this.sound.playEmoji();
+    const id = this.reactionNextId++;
+    const leftPercent = 20 + Math.random() * 60;
+    this.floatingReactions.update((list) => [...list, { id, text, senderName, leftPercent }]);
+    setTimeout(() => {
+      this.floatingReactions.update((list) => list.filter((r) => r.id !== id));
+    }, 2350);
+  }
+
+  private triggerConfetti(): void {
+    this.showConfetti.set(true);
+    setTimeout(() => this.showConfetti.set(false), 3000);
+  }
+
+  // Template Helpers
+  money(val: number): string {
+    return formatMonopolyMoney(val);
+  }
+
+  tokenColorDef(id: TokenColorId) {
+    return getTokenColorDef(id);
+  }
+
+  isColorTakenByOther(color: TokenColorId): boolean {
+    const myId = this.myId();
+    return Boolean(
+      this.room()?.game_state.players.some((p) => p.id !== myId && p.tokenColor === color)
+    );
+  }
+
+  isPlayerTurn(playerId: string): boolean {
+    return this.activePlayer()?.id === playerId;
+  }
+
+  netWorth(playerId: string): number {
+    const st = this.room()?.game_state;
+    return st ? computeNetWorth(st, playerId) : 0;
+  }
+
+  moneyPopupsFor(playerId: string): FloatingMoneyPopup[] {
+    return this.moneyPopups().filter((p) => p.playerId === playerId);
+  }
+
+  tileName(tileId: number): string {
+    return getTileById(tileId).name;
+  }
+
+  tilePrice(tileId: number): number {
+    return getTileById(tileId).price ?? 0;
+  }
+
+  tileBuildCost(tileId: number): number {
+    return getTileById(tileId).buildCost ?? 0;
+  }
+
+  tileHeaderColor(tileId: number): string {
+    const tile = getTileById(tileId);
+    if (tile.colorGroup) return STREET_GROUP_COLORS[tile.colorGroup].bg;
+    if (tile.type === 'transport') return '#334155';
+    return '#0D9488';
+  }
+
+  propertyStatusText(tileId: number): string {
+    const prop = this.room()?.game_state.properties[tileId];
+    if (!prop) return 'Vô chủ';
+    if (prop.mortgaged) return 'Thế chấp';
+    if (prop.houses === 5) return 'Khách sạn';
+    if (prop.houses > 0) return `${prop.houses} nhà`;
+    return 'Đất trống';
+  }
+
+  canBuild(tileId: number): boolean {
+    const st = this.room()?.game_state;
+    return Boolean(st && canBuildHouse(st, this.myId(), tileId));
+  }
+
+  canSell(tileId: number): boolean {
+    const st = this.room()?.game_state;
+    return Boolean(st && canSellHouse(st, this.myId(), tileId));
+  }
+
+  canMortgage(tileId: number): boolean {
+    const st = this.room()?.game_state;
+    return Boolean(st && canMortgageProperty(st, this.myId(), tileId));
+  }
+
+  canUnmortgage(tileId: number): boolean {
+    const st = this.room()?.game_state;
+    return Boolean(st && canUnmortgageProperty(st, this.myId(), tileId));
+  }
+
+  canBid(inc: 10 | 50 | 100): boolean {
+    const auc = this.room()?.game_state.auction;
+    const me = this.myPlayer();
+    if (!auc || !me || me.bankrupt) return false;
+    const target = auc.highestBid === 0 ? Math.max(10, inc) : auc.highestBid + inc;
+    return me.cash >= target;
+  }
+
+  playerNameById(id: string | null): string {
+    if (!id) return '';
+    return this.room()?.game_state.players.find((p) => p.id === id)?.name ?? '';
+  }
+}
