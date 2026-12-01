@@ -124,10 +124,22 @@ begin
   end if;
 end $$;
 
--- 6. Tắt RLS và cấp full quyền thao tác cho role anon & authenticated
+-- 6. Tắt RLS + tạo sẵn policy mở full quyền (phòng trường hợp RLS được bật lại trên Dashboard)
 alter table public.accounts disable row level security;
 alter table public.chess_rooms disable row level security;
 alter table public.xiangqi_rooms disable row level security;
+
+drop policy if exists "allow_all_accounts" on public.accounts;
+create policy "allow_all_accounts" on public.accounts
+  for all to anon, authenticated using (true) with check (true);
+
+drop policy if exists "allow_all_chess_rooms" on public.chess_rooms;
+create policy "allow_all_chess_rooms" on public.chess_rooms
+  for all to anon, authenticated using (true) with check (true);
+
+drop policy if exists "allow_all_xiangqi_rooms" on public.xiangqi_rooms;
+create policy "allow_all_xiangqi_rooms" on public.xiangqi_rooms
+  for all to anon, authenticated using (true) with check (true);
 
 grant usage on schema public to anon, authenticated;
 grant select, insert, update, delete on table public.accounts to anon, authenticated;

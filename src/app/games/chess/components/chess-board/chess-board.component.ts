@@ -25,6 +25,9 @@ interface BoardSquareVM {
   isLegalTarget: boolean;
   isLegalCapture: boolean;
   isKingInCheck: boolean;
+  isAnimatingDest: boolean;
+  animDx: string;
+  animDy: string;
 }
 
 const FILES = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'] as const;
@@ -98,10 +101,19 @@ const RANKS = ['8', '7', '6', '5', '4', '3', '2', '1'] as const;
             <!-- Chess Piece SVG -->
             @if (sq.piece) {
               <div
-                class="relative z-20 h-[88%] w-[88%] transition-transform duration-100"
-                [class.scale-105]="sq.isSelected"
+                class="relative flex h-full w-full items-center justify-center"
+                [class.z-30]="sq.isAnimatingDest"
+                [class.z-20]="!sq.isAnimatingDest"
+                [class.animate-piece-slide]="sq.isAnimatingDest"
+                [style.--move-dx]="sq.animDx"
+                [style.--move-dy]="sq.animDy"
               >
-                <app-chess-piece [type]="sq.piece.type" [color]="sq.piece.color" />
+                <div
+                  class="h-[88%] w-[88%] transition-transform duration-100"
+                  [class.scale-105]="sq.isSelected"
+                >
+                  <app-chess-piece [type]="sq.piece.type" [color]="sq.piece.color" />
+                </div>
               </div>
             }
           </button>
@@ -121,6 +133,9 @@ export class ChessBoardComponent {
   readonly promotionRequired = output<PromotionRequestEvent>();
 
   readonly selectedSquare = signal<Square | null>(null);
+  private readonly activeAnim = signal<{ to: string; dx: string; dy: string } | null>(null);
+  private prevFen: string | null = null;
+  private animTimer: ReturnType<typeof setTimeout> | null = null;
 
   private readonly chessInstance = computed(() => {
     try {
@@ -157,6 +172,7 @@ export class ChessBoardComponent {
     const colIndices = isFlipped ? [7, 6, 5, 4, 3, 2, 1, 0] : [0, 1, 2, 3, 4, 5, 6, 7];
 
     const board = chess.board();
+    const anim = this.activeAnim();
     const result: BoardSquareVM[] = [];
 
     for (let visualRow = 0; visualRow < 8; visualRow++) {
@@ -169,6 +185,7 @@ export class ChessBoardComponent {
         const isKingChecked = Boolean(
           inCheck && cell && cell.type === 'k' && cell.color === turn
         );
+        const isAnimDest = Boolean(anim && anim.to === sqName);
 
         result.push({
           square: sqName,
@@ -181,6 +198,9 @@ export class ChessBoardComponent {
           isLegalTarget: Boolean(legalMove),
           isLegalCapture: Boolean(legalMove && (cell !== null || legalMove.isEnPassant())),
           isKingInCheck: isKingChecked,
+          isAnimatingDest: isAnimDest,
+          animDx: isAnimDest && anim ? anim.dx : '0%',
+          animDy: isAnimDest && anim ? anim.dy : '0%',
         });
       }
     }
@@ -189,10 +209,37 @@ export class ChessBoardComponent {
   });
 
   constructor() {
-    // Clear selection whenever FEN changes
+    // Clear selection & trigger smooth piece glide whenever FEN changes
     effect(() => {
-      this.fen();
+      const currentFen = this.fen();
+      const last = this.lastMove();
+      const isFlipped = this.flipped();
       this.selectedSquare.set(null);
+
+      if (this.prevFen !== null && this.prevFen !== currentFen && last) {
+        const fromCol = FILES.indexOf(last.from[0] as (typeof FILES)[number]);
+        const fromRow = RANKS.indexOf(last.from[1] as (typeof RANKS)[number]);
+        const toCol = FILES.indexOf(last.to[0] as (typeof FILES)[number]);
+        const toRow = RANKS.indexOf(last.to[1] as (typeof RANKS)[number]);
+
+        if (fromCol >= 0 && fromRow >= 0 && toCol >= 0 && toRow >= 0) {
+          const vFromCol = isFlipped ? 7 - fromCol : fromCol;
+          const vFromRow = isFlipped ? 7 - fromRow : fromRow;
+          const vToCol = isFlipped ? 7 - toCol : toCol;
+          const vToRow = isFlipped ? 7 - toRow : toRow;
+
+          const dx = `${(vFromCol - vToCol) * 100}%`;
+          const dy = `${(vFromRow - vToRow) * 100}%`;
+
+          if (this.animTimer) clearTimeout(this.animTimer);
+          this.activeAnim.set({ to: last.to, dx, dy });
+          this.animTimer = setTimeout(() => {
+            this.activeAnim.set(null);
+            this.animTimer = null;
+          }, 260);
+        }
+      }
+      this.prevFen = currentFen;
     });
   }
 

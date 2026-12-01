@@ -25,6 +25,9 @@ interface XiangqiCellVM {
   isLegalTarget: boolean;
   isLegalCapture: boolean;
   isGeneralInCheck: boolean;
+  isAnimatingDest: boolean;
+  animDx: string;
+  animDy: string;
 }
 
 @Component({
@@ -137,25 +140,34 @@ interface XiangqiCellVM {
             <!-- 3D Raised Xiangqi Piece Token -->
             @if (cell.piece; as p) {
               <div
-                class="relative z-20 flex h-[86%] w-[86%] flex-col items-center justify-center rounded-full border-[2px] sm:border-[2.5px] transition-transform duration-100"
-                [class]="pieceContainerClass(cell, p)"
+                class="relative flex h-full w-full items-center justify-center"
+                [class.z-30]="cell.isAnimatingDest"
+                [class.z-20]="!cell.isAnimatingDest"
+                [class.animate-piece-slide]="cell.isAnimatingDest"
+                [style.--move-dx]="cell.animDx"
+                [style.--move-dy]="cell.animDy"
               >
                 <div
-                  class="flex h-[84%] w-[84%] flex-col items-center justify-center rounded-full border-[1.5px]"
-                  [class]="p.side === 'red' ? 'border-[#DC2626]' : 'border-[#1E293B]'"
+                  class="flex h-[86%] w-[86%] flex-col items-center justify-center rounded-full border-[2px] sm:border-[2.5px] transition-transform duration-100"
+                  [class]="pieceContainerClass(cell, p)"
                 >
-                  <span
-                    class="text-[clamp(14px,4.4vw,24px)] font-extrabold leading-none"
-                    [class]="p.side === 'red' ? 'text-[#DC2626]' : 'text-[#1E293B]'"
+                  <div
+                    class="flex h-[84%] w-[84%] flex-col items-center justify-center rounded-full border-[1.5px]"
+                    [class]="p.side === 'red' ? 'border-[#DC2626]' : 'border-[#1E293B]'"
                   >
-                    {{ cell.han }}
-                  </span>
-                  <span
-                    class="hidden sm:block text-[7px] font-extrabold leading-none mt-0.5 uppercase tracking-tighter"
-                    [class]="p.side === 'red' ? 'text-[#DC2626]/90' : 'text-[#1E293B]/85'"
-                  >
-                    {{ cell.vi }}
-                  </span>
+                    <span
+                      class="text-[clamp(14px,4.4vw,24px)] font-extrabold leading-none"
+                      [class]="p.side === 'red' ? 'text-[#DC2626]' : 'text-[#1E293B]'"
+                    >
+                      {{ cell.han }}
+                    </span>
+                    <span
+                      class="hidden sm:block text-[7px] font-extrabold leading-none mt-0.5 uppercase tracking-tighter"
+                      [class]="p.side === 'red' ? 'text-[#DC2626]/90' : 'text-[#1E293B]/85'"
+                    >
+                      {{ cell.vi }}
+                    </span>
+                  </div>
                 </div>
               </div>
             }
@@ -175,6 +187,9 @@ export class XiangqiBoardComponent {
   readonly moveSelected = output<{ from: XiangqiPos; to: XiangqiPos }>();
 
   readonly selectedPos = signal<XiangqiPos | null>(null);
+  private readonly activeAnim = signal<{ key: string; dx: string; dy: string } | null>(null);
+  private prevFen: string | null = null;
+  private animTimer: ReturnType<typeof setTimeout> | null = null;
 
   readonly rankLines = [5, 15, 25, 35, 45, 55, 65, 75, 85, 95];
   readonly innerFileLines = [15, 25, 35, 45, 55, 65, 75];
@@ -220,6 +235,7 @@ export class XiangqiBoardComponent {
 
     const rows = isFlipped ? [9, 8, 7, 6, 5, 4, 3, 2, 1, 0] : [0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
     const cols = isFlipped ? [8, 7, 6, 5, 4, 3, 2, 1, 0] : [0, 1, 2, 3, 4, 5, 6, 7, 8];
+    const anim = this.activeAnim();
 
     const list: XiangqiCellVM[] = [];
     for (const r of rows) {
@@ -228,6 +244,7 @@ export class XiangqiBoardComponent {
         const key = `${r}-${c}`;
         const legalMove = legalMap.get(key);
         const label = piece ? XIANGQI_LABELS[piece.side][piece.type] : { han: '', vi: '' };
+        const isAnimDest = Boolean(anim && anim.key === key);
 
         list.push({
           key,
@@ -244,6 +261,9 @@ export class XiangqiBoardComponent {
           isGeneralInCheck: Boolean(
             checkedGeneral && checkedGeneral.row === r && checkedGeneral.col === c
           ),
+          isAnimatingDest: isAnimDest,
+          animDx: isAnimDest && anim ? anim.dx : '0%',
+          animDy: isAnimDest && anim ? anim.dy : '0%',
         });
       }
     }
@@ -253,8 +273,28 @@ export class XiangqiBoardComponent {
 
   constructor() {
     effect(() => {
-      this.fen();
+      const currentFen = this.fen();
+      const last = this.lastMove();
+      const isFlipped = this.flipped();
       this.selectedPos.set(null);
+
+      if (this.prevFen !== null && this.prevFen !== currentFen && last) {
+        const vFromRow = isFlipped ? 9 - last.from.row : last.from.row;
+        const vFromCol = isFlipped ? 8 - last.from.col : last.from.col;
+        const vToRow = isFlipped ? 9 - last.to.row : last.to.row;
+        const vToCol = isFlipped ? 8 - last.to.col : last.to.col;
+
+        const dx = `${(vFromCol - vToCol) * 100}%`;
+        const dy = `${(vFromRow - vToRow) * 100}%`;
+
+        if (this.animTimer) clearTimeout(this.animTimer);
+        this.activeAnim.set({ key: `${last.to.row}-${last.to.col}`, dx, dy });
+        this.animTimer = setTimeout(() => {
+          this.activeAnim.set(null);
+          this.animTimer = null;
+        }, 260);
+      }
+      this.prevFen = currentFen;
     });
   }
 
