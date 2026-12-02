@@ -11,6 +11,7 @@ import { RealtimeChannel } from '@supabase/supabase-js';
 import { IdentityService } from '../../../../core/services/identity.service';
 import { SoundService } from '../../../../core/services/sound.service';
 import { ToastService } from '../../../../core/services/toast.service';
+import { VoiceChatService } from '../../../../core/services/voice-chat.service';
 import {
   EMOJI_REACTIONS,
   FloatingEmoji,
@@ -124,6 +125,25 @@ interface XiangqiSlotVM {
                 <span>👁️ Khán giả</span>
               }
             </span>
+
+            <!-- Mic Toggle Button (Players only) -->
+            @if (role() !== 'spectator') {
+              <button
+                type="button"
+                (click)="voice.toggleMic()"
+                [disabled]="voice.connecting()"
+                class="arena-btn arena-btn-sm px-2.5 text-[11px] sm:text-xs"
+                [class]="
+                  voice.micEnabled()
+                    ? 'border-emerald-500 bg-emerald-500/20 text-emerald-500'
+                    : 'arena-btn-secondary'
+                "
+                [title]="voice.micEnabled() ? 'Bấm để tắt Mic' : 'Bấm để bật Mic nói chuyện'"
+              >
+                <span>{{ voice.micEnabled() ? '🎙️' : '🔇' }}</span>
+                <span class="hidden sm:inline">{{ voice.micEnabled() ? 'Mic Bật' : 'Mic Tắt' }}</span>
+              </button>
+            }
 
             <span class="arena-chip inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] sm:text-xs font-bold">
               <span>👁️</span>
@@ -807,6 +827,7 @@ export class XiangqiRoomComponent implements OnInit, OnDestroy {
   private readonly identity = inject(IdentityService);
   private readonly toast = inject(ToastService);
   readonly sound = inject(SoundService);
+  readonly voice = inject(VoiceChatService);
 
   readonly emojis = EMOJI_REACTIONS;
 
@@ -999,6 +1020,7 @@ export class XiangqiRoomComponent implements OnInit, OnDestroy {
     this.role.set(assignedRole);
     this.syncClocks(joined);
     this.loading.set(false);
+    void this.voice.joinRoom(`xiangqi:${joined.room_code}`, player.id);
 
     if (joined.status === 'finished') {
       this.showGameOverModal.set(true);
@@ -1053,6 +1075,7 @@ export class XiangqiRoomComponent implements OnInit, OnDestroy {
   }
 
   private cleanupSubscriptions(): void {
+    this.voice.leaveRoom();
     document.removeEventListener('visibilitychange', this.onVisibilityChange);
     if (this.clockInterval) {
       clearInterval(this.clockInterval);

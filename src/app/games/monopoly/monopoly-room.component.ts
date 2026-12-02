@@ -5,7 +5,13 @@ import { RealtimeChannel } from '@supabase/supabase-js';
 import { IdentityService } from '../../core/services/identity.service';
 import { SoundService } from '../../core/services/sound.service';
 import { ToastService } from '../../core/services/toast.service';
-import { BoardChatBubble, MonopolyBoardComponent } from './monopoly-board.component';
+import { VoiceChatService } from '../../core/services/voice-chat.service';
+import {
+  BoardChatBubble,
+  BoardJailAnim,
+  BoardMoneyAnim,
+  MonopolyBoardComponent,
+} from './monopoly-board.component';
 import { STREET_GROUP_COLORS, getTileById } from './monopoly.data';
 import {
   addBotPlayer,
@@ -28,6 +34,7 @@ import {
   mortgageTile,
   placeAuctionBid,
   removeBotPlayer,
+  reopenSkippedProperty,
   resolveDiceRoll,
   sellHouseOnTile,
   skipPendingProperty,
@@ -114,6 +121,27 @@ const QUICK_REACTIONS = [
           >
             Âm thanh: {{ sound.enabled() ? 'Bật' : 'Tắt' }}
           </button>
+
+          @if (myPlayer()) {
+            <button
+              type="button"
+              (click)="voice.toggleMic()"
+              [disabled]="voice.connecting()"
+              class="mono-candy-btn mono-candy-btn-sm flex-1 text-xs whitespace-nowrap sm:flex-none"
+              [class]="
+                voice.micEnabled()
+                  ? 'bg-emerald-400 text-slate-950'
+                  : 'bg-white text-slate-900'
+              "
+              [title]="voice.micEnabled() ? 'Bấm để tắt Mic' : 'Bấm để bật Mic nói chuyện'"
+            >
+              <svg viewBox="0 0 20 20" class="h-3.5 w-3.5 shrink-0 fill-current" aria-hidden="true">
+                <path d="M10 2a3 3 0 00-3 3v5a3 3 0 006 0V5a3 3 0 00-3-3z" />
+                <path d="M5 10a1 1 0 10-2 0 7 7 0 006 6.93V18H7a1 1 0 100 2h6a1 1 0 100-2h-2v-1.07A7 7 0 0017 10a1 1 0 10-2 0 5 5 0 01-10 0z" />
+              </svg>
+              <span>{{ voice.micEnabled() ? 'Mic: Bật' : 'Mic: Tắt' }}</span>
+            </button>
+          }
 
           <span
             class="inline-flex min-h-[36px] shrink-0 items-center justify-center rounded-xl border-2 border-slate-900 bg-white px-2.5 text-xs font-black text-slate-900 shadow-[0_3px_0_#0F172A] whitespace-nowrap"
@@ -304,7 +332,7 @@ const QUICK_REACTIONS = [
 
             <!-- 4 Player Cards (Centered for 2-3 players, full 4-col for 4 players) -->
             <div class="flex flex-wrap justify-center gap-2 mb-2 lg:gap-3 lg:mb-2">
-              @for (p of r.game_state.players; track p.id; let idx = $index) {
+              @for (p of (uiGameState() ?? r.game_state).players; track p.id; let idx = $index) {
                 <div
                   class="mono-card relative w-[calc(50%-0.25rem)] p-2.5 sm:p-3 transition-all lg:w-[calc(25%-0.5625rem)]"
                   [class.animate-mono-turn]="isPlayerTurn(p.id) && r.status === 'playing'"
@@ -333,6 +361,18 @@ const QUICK_REACTIONS = [
                       @if (p.isBot) {
                         <span class="shrink-0 rounded bg-violet-600 px-1 py-0.5 text-[9px] font-black text-white">
                           BOT
+                        </span>
+                      }
+                      @if (!p.isBot && voice.isMicOn(p.id)) {
+                        <span
+                          class="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full border border-slate-900"
+                          [class]="voice.isSpeaking(p.id) ? 'bg-emerald-400 animate-pulse' : 'bg-emerald-200'"
+                          title="Đang bật Mic"
+                        >
+                          <svg viewBox="0 0 20 20" class="h-2.5 w-2.5 fill-slate-900" aria-hidden="true">
+                            <path d="M10 2a3 3 0 00-3 3v5a3 3 0 006 0V5a3 3 0 00-3-3z" />
+                            <path d="M5 10a1 1 0 10-2 0 7 7 0 006 6.93V18H7a1 1 0 100 2h6a1 1 0 100-2h-2v-1.07A7 7 0 0017 10a1 1 0 10-2 0 5 5 0 01-10 0z" />
+                          </svg>
                         </span>
                       }
                       <!-- Red AFK Countdown Warning (hidden at 0 AFK; shows 2 after 1st AFK, 1 after 2nd AFK) -->
@@ -365,73 +405,112 @@ const QUICK_REACTIONS = [
                     }
                   </div>
 
-                  <div class="grid grid-cols-2 gap-1 text-[11px] sm:text-xs font-extrabold">
-                    <div class="rounded-lg bg-emerald-50 border border-emerald-200 px-2 py-1">
-                      <div class="text-[9px] uppercase text-slate-500">Tiền mặt</div>
-                      <div
-                        class="font-mono font-black"
-                        [class]="p.cash < 0 ? 'text-rose-600' : 'text-emerald-700'"
-                      >
-                        {{ money(p.cash) }}
-                      </div>
-                    </div>
-                    <div class="rounded-lg bg-sky-50 border border-sky-200 px-2 py-1">
-                      <div class="text-[9px] uppercase text-slate-500">Tổng TS</div>
-                      <div class="font-mono font-black text-slate-900">
-                        {{ money(netWorth(p.id)) }}
-                      </div>
-                    </div>
-                  </div>
+                  @if (p.bankrupt) {
+                    <!-- Tombstone with dense swaying grass on both sides, R.I.P, player icon, and PHÁ SẢN -->
+                    <div class="flex items-end justify-center gap-1 rounded-xl border border-slate-300 bg-slate-100/90 px-2 py-1">
+                      <!-- Dense Left Swaying Grass -->
+                      <svg viewBox="0 0 32 28" class="animate-mono-grass-left h-7 w-7 shrink-0" aria-hidden="true">
+                        <path d="M8 26 C5 17, 2 11, 1 5 C5 10, 7 16, 10 26 Z" fill="#16A34A" stroke="#14532D" stroke-width="1" />
+                        <path d="M12 26 C10 15, 7 9, 6 2 C10 8, 12 15, 14 26 Z" fill="#22C55E" stroke="#14532D" stroke-width="1" />
+                        <path d="M16 26 C16 16, 18 9, 21 3 C19 10, 18 17, 18 26 Z" fill="#4ADE80" stroke="#14532D" stroke-width="1" />
+                        <path d="M21 26 C22 17, 25 12, 29 7 C26 13, 24 19, 23 26 Z" fill="#22C55E" stroke="#14532D" stroke-width="1" />
+                        <path d="M25 26 C26 19, 28 15, 31 11 C29 16, 27 21, 27 26 Z" fill="#15803D" stroke="#14532D" stroke-width="1" />
+                      </svg>
 
-                  @if (p.getOutOfJailCards.length > 0) {
-                    <div class="mt-1.5">
-                      <span class="inline-block rounded-md border border-slate-900 bg-amber-200 px-1.5 py-0.5 text-[10px] font-black text-slate-900">
-                        Thẻ Ra Tù: {{ p.getOutOfJailCards.length }}
-                      </span>
+                      <!-- Tombstone -->
+                      <div class="relative flex flex-col items-center justify-center rounded-t-full border-2 border-slate-800 bg-gradient-to-b from-slate-200 to-slate-300 px-3 py-0.5 shadow-inner shrink-0">
+                        <span class="text-[8px] font-black tracking-widest text-slate-700 leading-none">R.I.P</span>
+                        <svg viewBox="0 0 24 24" class="my-0.5 h-3.5 w-3.5 shrink-0">
+                          <circle cx="12" cy="7" r="4.5" [attr.fill]="tokenColorDef(p.tokenColor).hex" stroke="#0F172A" stroke-width="2" />
+                          <path d="M5 20c0-4.2 3.1-7.5 7-7.5s7 3.3 7 7.5H5z" [attr.fill]="tokenColorDef(p.tokenColor).hex" stroke="#0F172A" stroke-width="2" />
+                        </svg>
+                        <span class="text-[7px] font-black uppercase text-rose-700 leading-none">Phá sản</span>
+                      </div>
+
+                      <!-- Dense Right Swaying Grass -->
+                      <svg viewBox="0 0 32 28" class="animate-mono-grass-right h-7 w-7 shrink-0" aria-hidden="true">
+                        <path d="M6 26 C4 19, 2 15, 1 11 C4 15, 6 20, 8 26 Z" fill="#15803D" stroke="#14532D" stroke-width="1" />
+                        <path d="M10 26 C9 17, 6 11, 4 6 C8 11, 10 17, 12 26 Z" fill="#22C55E" stroke="#14532D" stroke-width="1" />
+                        <path d="M15 26 C15 16, 13 9, 11 3 C15 9, 16 16, 17 26 Z" fill="#4ADE80" stroke="#14532D" stroke-width="1" />
+                        <path d="M20 26 C21 15, 24 9, 26 2 C24 9, 22 16, 22 26 Z" fill="#22C55E" stroke="#14532D" stroke-width="1" />
+                        <path d="M24 26 C26 17, 29 12, 31 6 C29 12, 27 18, 26 26 Z" fill="#16A34A" stroke="#14532D" stroke-width="1" />
+                      </svg>
                     </div>
+                  } @else {
+                    <div class="grid grid-cols-2 gap-1 text-[11px] sm:text-xs font-extrabold">
+                      <div class="rounded-lg bg-emerald-50 border border-emerald-200 px-2 py-1">
+                        <div class="text-[9px] uppercase text-slate-500">Tiền mặt</div>
+                        <div
+                          class="font-mono font-black"
+                          [class]="p.cash < 0 ? 'text-rose-600' : 'text-emerald-700'"
+                        >
+                          {{ money(p.cash) }}
+                        </div>
+                      </div>
+                      <div class="rounded-lg bg-sky-50 border border-sky-200 px-2 py-1">
+                        <div class="text-[9px] uppercase text-slate-500">Tổng TS</div>
+                        <div class="font-mono font-black text-slate-900">
+                          {{ money(netWorth(p.id)) }}
+                        </div>
+                      </div>
+                    </div>
+
+                    @if (p.getOutOfJailCards.length > 0) {
+                      <div class="mt-1.5">
+                        <span class="inline-block rounded-md border border-slate-900 bg-amber-200 px-1.5 py-0.5 text-[10px] font-black text-slate-900">
+                          Thẻ Ra Tù: {{ p.getOutOfJailCards.length }}
+                        </span>
+                      </div>
+                    }
                   }
                 </div>
               }
             </div>
 
-            <!-- Jail 3-Option Action Strip (Only shown to Jailed Active Player at start of turn) -->
+            <!-- Jail 3-Option Modal Popup (Centered overlay; choosing "Gieo tìm đôi / 1-6" closes popup to normal dice screen) -->
             @if (showJailOptions()) {
-              <div class="mono-card mx-auto my-2 max-w-xl bg-orange-100 p-3.5 text-center animate-pop-in">
-                <p class="text-sm font-black text-slate-900 mb-2.5">
-                  Bạn đang ở Trong tù (Lượt {{ myPlayer()!.jailTurns + 1 }}/3) — Chọn 1 trong 3 cách ra tù:
-                </p>
-                <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                  <button
-                    type="button"
-                    (click)="onRollTap()"
-                    [disabled]="busyAction()"
-                    class="mono-candy-btn mono-candy-btn-sm bg-amber-400 text-xs text-slate-950"
-                  >
-                    Gieo tìm đôi / 1-6
-                  </button>
-                  <button
-                    type="button"
-                    (click)="useJailCard()"
-                    [disabled]="(myPlayer()?.getOutOfJailCards?.length ?? 0) === 0 || busyAction()"
-                    class="mono-candy-btn mono-candy-btn-sm bg-emerald-400 text-xs text-slate-950"
-                  >
-                    Dùng Thẻ Ra Tù ({{ myPlayer()?.getOutOfJailCards?.length ?? 0 }})
-                  </button>
-                  <button
-                    type="button"
-                    (click)="payJailFine()"
-                    [disabled]="(myPlayer()?.cash ?? 0) < jailFine || busyAction()"
-                    class="mono-candy-btn mono-candy-btn-sm bg-sky-300 text-xs text-slate-950"
-                  >
-                    Đóng 50k ra tù
-                  </button>
+              <div class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 p-3 backdrop-blur-xs">
+                <div class="mono-card animate-pop-in w-[92vw] max-w-md overflow-hidden bg-white text-center">
+                  <div class="border-b-2 border-slate-900 bg-orange-400 px-4 py-3 text-slate-950">
+                    <span class="text-[10px] font-black uppercase tracking-wider">Đang ở Trong tù</span>
+                    <h3 class="text-lg font-black">
+                      Lượt {{ myPlayer()!.jailTurns + 1 }}/3 — Chọn cách ra tù
+                    </h3>
+                  </div>
+
+                  <div class="p-4 space-y-2.5">
+                    <button
+                      type="button"
+                      (click)="chooseJailRollOption()"
+                      [disabled]="busyAction()"
+                      class="mono-candy-btn w-full bg-amber-400 text-sm text-slate-950"
+                    >
+                      Gieo tìm đôi / 1-6
+                    </button>
+                    <button
+                      type="button"
+                      (click)="useJailCard()"
+                      [disabled]="(myPlayer()?.getOutOfJailCards?.length ?? 0) === 0 || busyAction()"
+                      class="mono-candy-btn w-full bg-emerald-400 text-sm text-slate-950"
+                    >
+                      Dùng Thẻ Ra Tù ({{ myPlayer()?.getOutOfJailCards?.length ?? 0 }})
+                    </button>
+                    <button
+                      type="button"
+                      (click)="payJailFine()"
+                      [disabled]="(myPlayer()?.cash ?? 0) < jailFine || busyAction()"
+                      class="mono-candy-btn w-full bg-sky-300 text-sm text-slate-950"
+                    >
+                      Đóng 50k ra tù
+                    </button>
+                  </div>
                 </div>
               </div>
             }
 
-            <!-- Center Square Board (with Comic Tile Callout & Pawn-Anchored Chat Bubbles) -->
+            <!-- Center Square Board (with Comic Tile Callout, Flying Money, Jail Fly & Chat Bubbles) -->
             <app-monopoly-board
-              [state]="r.game_state"
+              [state]="uiGameState() ?? r.game_state"
               [myPlayerId]="myId()"
               [displayPositions]="displayPositions()"
               [hoppingPlayerId]="hoppingPlayerId()"
@@ -448,6 +527,8 @@ const QUICK_REACTIONS = [
               [centerStatusHint]="centerStatusHint()"
               [inspectedTileId]="inspectedTileId()"
               [chatBubbles]="floatingReactions()"
+              [moneyAnims]="boardMoneyAnims()"
+              [jailAnim]="boardJailAnim()"
               (rollTap)="onRollTap()"
               (endTurnTap)="onEndTurn()"
               (tileSelected)="onTileClick($event)"
@@ -635,7 +716,7 @@ const QUICK_REACTIONS = [
                         class="h-2.5 w-2.5 rounded-full border border-slate-900"
                         [style.background-color]="playerColorHexById(card.drawnByPlayerId)"
                       ></span>
-                      <span>Người rút thẻ: {{ playerNameById(card.drawnByPlayerId) }}</span>
+                      <span>{{ playerNameById(card.drawnByPlayerId) }}</span>
                     </div>
                     <p class="text-base sm:text-lg font-black text-slate-900 mb-5 leading-snug">
                       {{ card.text }}
@@ -677,7 +758,7 @@ const QUICK_REACTIONS = [
                     Bạn đang âm {{ money(Math.abs(myPlayer()?.cash ?? 0)) }}!
                   </h3>
                   <p class="text-xs font-bold">
-                    Bán nhà hoặc thế chấp đất trong 5 giây để không bị tuyên bố Phá sản.
+                    Bán nhà hoặc thế chấp đất trong 15 giây để không bị tuyên bố Phá sản.
                   </p>
                 </div>
 
@@ -851,6 +932,41 @@ const QUICK_REACTIONS = [
           </div>
         }
 
+        <!-- MODAL 4C: BANKRUPT CHOICE (No timer: Watch match or Return to Lobby) -->
+        @if (showBankruptModal() && r.status === 'playing') {
+          <div class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/65 p-3 backdrop-blur-xs">
+            <div class="mono-card animate-pop-in w-[92vw] max-w-sm overflow-hidden bg-white text-center">
+              <div class="border-b-2 border-slate-900 bg-slate-800 px-4 py-3 text-white">
+                <span class="text-[10px] font-black uppercase tracking-widest text-rose-300">R.I.P</span>
+                <h3 class="text-xl font-black mt-0.5">Bạn đã Phá sản!</h3>
+              </div>
+
+              <div class="p-4 space-y-3">
+                <p class="text-xs sm:text-sm font-bold text-slate-700">
+                  Tài sản của bạn đã được đưa ra đấu giá. Trận đấu giữa những người chơi còn lại vẫn tiếp tục bình thường.
+                </p>
+
+                <div class="grid grid-cols-1 gap-2.5 pt-1">
+                  <button
+                    type="button"
+                    (click)="showBankruptModal.set(false)"
+                    class="mono-candy-btn w-full bg-sky-300 text-sm font-black text-slate-950"
+                  >
+                    Xem tiếp trận đấu
+                  </button>
+                  <a
+                    routerLink="/monopoly"
+                    (click)="sound.playClick()"
+                    class="mono-candy-btn w-full bg-amber-300 text-sm font-black text-slate-950"
+                  >
+                    Về sảnh Cờ Tỉ Phú
+                  </a>
+                </div>
+              </div>
+            </div>
+          </div>
+        }
+
         <!-- MODAL 5: PROPERTY MANAGER (Build / Sell / Mortgage / Unmortgage) -->
         @if (showPropertyModal()) {
           <div
@@ -1018,6 +1134,7 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
   private readonly identity = inject(IdentityService);
   private readonly toast = inject(ToastService);
   readonly sound = inject(SoundService);
+  readonly voice = inject(VoiceChatService);
 
   readonly Math = Math;
   readonly jailFine = JAIL_FINE;
@@ -1035,10 +1152,19 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
   readonly showGuide = signal<boolean>(false);
   readonly showPropertyModal = signal<boolean>(false);
   readonly showVictoryModal = signal<boolean>(false);
+  readonly showBankruptModal = signal<boolean>(false);
+  private bankruptPromptShown = false;
   readonly activeRentPopup = signal<{ tileId: number; ownerId: string; amount: number; expiresAt: number } | null>(null);
   private pendingRentNotice: { seq: number; payerId: string; ownerId: string; tileId: number; amount: number } | null = null;
   private lastRentNoticeSeq = 0;
+  private lastJailAnimSeq = 0;
   private rentPopupTimer: ReturnType<typeof setTimeout> | null = null;
+  readonly uiGameState = signal<MonopolyGameState | null>(null);
+  readonly boardMoneyAnims = signal<BoardMoneyAnim[]>([]);
+  readonly boardJailAnim = signal<BoardJailAnim | null>(null);
+  readonly jailRollPromptDismissed = signal<boolean>(false);
+  private boardAnimNextId = 1;
+  private pendingEffectsState: MonopolyGameState | null = null;
   readonly showConfetti = signal<boolean>(false);
   readonly cardFaceRevealed = signal<boolean>(false);
   readonly inspectedTileId = signal<number | null>(null);
@@ -1136,6 +1262,7 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
         st.phase === 'await_roll' &&
         this.isMyTurn() &&
         me?.isJailed &&
+        !this.jailRollPromptDismissed() &&
         !this.isDiceRolling() &&
         !this.spamTapActive()
     );
@@ -1184,7 +1311,12 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
   readonly showCardModal = computed(() => {
     const st = this.room()?.game_state;
     return Boolean(
-      st && st.status === 'playing' && st.phase === 'card_reveal' && st.activeCard && !this.isMovingAnim()
+      st &&
+        st.status === 'playing' &&
+        st.phase === 'card_reveal' &&
+        st.activeCard &&
+        st.activeCard.drawnByPlayerId === this.myId() &&
+        !this.isMovingAnim()
     );
   });
 
@@ -1293,6 +1425,7 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
     this.loading.set(false);
 
     const isPlayer = joined.game_state.players.some((p) => p.id === player.id);
+    void this.voice.joinRoom(`monopoly:${joined.room_code}`, player.id);
 
     this.channel = this.monopolyService.subscribeToRoom(joined.room_code, player, isPlayer, {
       onRoomChange: (updated) => this.applyIncomingRoom(updated, false),
@@ -1322,6 +1455,7 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
   }
 
   private cleanup(): void {
+    this.voice.leaveRoom();
     document.removeEventListener('visibilitychange', this.onVisibilityChange);
     this.clearSpamTimers();
     if (this.tickInterval) {
@@ -1365,38 +1499,27 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
 
     const st = updated.game_state;
     this.displayedDice.set(st.lastDice);
+    if (st.phase === 'await_roll') {
+      this.jailRollPromptDismissed.set(false);
+    }
 
     // Sync positions (animate hop-by-hop if a new move occurred)
     if (st.lastMoveAnim && st.lastMoveAnim.seq > this.lastAnimSeq) {
       this.lastAnimSeq = st.lastMoveAnim.seq;
       if (!isInitial && st.lastMoveAnim.path.length > 0) {
+        // Defer money/history/jail effects until pawn finishes hopping onto destination tile!
+        this.pendingEffectsState = st;
         this.runPawnHopAnimation(st.lastMoveAnim.playerId, st.lastMoveAnim.path, st);
       } else {
         this.syncAllPositionsImmediate(st);
+        this.uiGameState.set(st);
+        this.flushPostMoveEffects(st, isInitial);
       }
     } else {
       this.syncAllPositionsImmediate(st);
-    }
-
-    // Trigger floating money popups for new deltas
-    for (const ev of st.recentMoneyDeltas ?? []) {
-      if (ev.seq > this.lastMoneySeq) {
-        this.lastMoneySeq = ev.seq;
-        if (!isInitial) {
-          this.spawnMoneyPopup(ev.playerId, ev.delta);
-        }
-      }
-    }
-
-    // Queue Rent Paid Popup (5s auto-close + OK button) when local human pays rent
-    if (st.lastRentNotice && st.lastRentNotice.seq > this.lastRentNoticeSeq) {
-      this.lastRentNoticeSeq = st.lastRentNotice.seq;
-      if (!isInitial && st.lastRentNotice.payerId === this.myId()) {
-        if (this.isMovingAnim()) {
-          this.pendingRentNotice = st.lastRentNotice;
-        } else {
-          this.openRentPopup(st.lastRentNotice);
-        }
+      if (!this.isMovingAnim()) {
+        this.uiGameState.set(st);
+        this.flushPostMoveEffects(st, isInitial);
       }
     }
 
@@ -1414,13 +1537,99 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
       this.triggerConfetti();
     }
     if (prevStatus !== 'finished' && updated.status === 'finished') {
+      this.showBankruptModal.set(false);
       this.showVictoryModal.set(true);
       this.triggerConfetti();
       this.sound.playGameOver(st.winnerId === this.myId());
     }
 
+    // Show timeless Bankrupt Choice Modal once when local player goes bankrupt mid-match
+    const meNow = st.players.find((p) => p.id === this.myId());
+    if (!isInitial && updated.status === 'playing' && meNow?.bankrupt && !this.bankruptPromptShown) {
+      this.bankruptPromptShown = true;
+      this.showBankruptModal.set(true);
+    }
+
     // Host automatically drives fast Bot turns & random Bot auction bids
     this.scheduleBotActionIfNeeded();
+  }
+
+  private flushPostMoveEffects(st: MonopolyGameState, isInitial: boolean): void {
+    // 1. Trigger floating money popups on player cards + on-board money animations
+    const newDeltas: { playerId: string; delta: number }[] = [];
+    for (const ev of st.recentMoneyDeltas ?? []) {
+      if (ev.seq > this.lastMoneySeq) {
+        this.lastMoneySeq = ev.seq;
+        if (!isInitial) {
+          this.spawnMoneyPopup(ev.playerId, ev.delta);
+          newDeltas.push({ playerId: ev.playerId, delta: ev.delta });
+        }
+      }
+    }
+
+    let rentNoticeHandled: { payerId: string; ownerId: string; tileId: number; amount: number } | null = null;
+    if (st.lastRentNotice && st.lastRentNotice.seq > this.lastRentNoticeSeq) {
+      this.lastRentNoticeSeq = st.lastRentNotice.seq;
+      if (!isInitial) {
+        rentNoticeHandled = st.lastRentNotice;
+        if (st.lastRentNotice.payerId === this.myId()) {
+          this.openRentPopup(st.lastRentNotice);
+        }
+      }
+    }
+
+    if (!isInitial) {
+      if (rentNoticeHandled) {
+        const owner = st.players.find((p) => p.id === rentNoticeHandled!.ownerId);
+        this.spawnBoardMoneyAnim(
+          formatMonopolyMoney(rentNoticeHandled.amount),
+          false,
+          rentNoticeHandled.tileId,
+          owner ? owner.position : null
+        );
+      } else {
+        for (const d of newDeltas) {
+          const p = st.players.find((x) => x.id === d.playerId);
+          if (!p) continue;
+          const sign = d.delta > 0 ? '+' : '';
+          this.spawnBoardMoneyAnim(`${sign}${formatMonopolyMoney(d.delta)}`, d.delta > 0, p.position, null);
+        }
+      }
+    }
+
+    // 2. Trigger Jail Zoom -> Fly / Drop overlay
+    if (st.lastJailAnim && st.lastJailAnim.seq > this.lastJailAnimSeq) {
+      this.lastJailAnimSeq = st.lastJailAnim.seq;
+      if (!isInitial) {
+        const ja = st.lastJailAnim;
+        const id = this.boardAnimNextId++;
+        this.boardJailAnim.set({
+          id,
+          playerId: ja.playerId,
+          fromTileId: ja.fromPos,
+          mode: ja.mode,
+          reason: ja.reason,
+        });
+        setTimeout(() => {
+          if (this.boardJailAnim()?.id === id) {
+            this.boardJailAnim.set(null);
+          }
+        }, 1450);
+      }
+    }
+  }
+
+  private spawnBoardMoneyAnim(
+    text: string,
+    positive: boolean,
+    fromTileId: number,
+    toTileId: number | null
+  ): void {
+    const id = this.boardAnimNextId++;
+    this.boardMoneyAnims.update((list) => [...list, { id, text, positive, fromTileId, toTileId }]);
+    setTimeout(() => {
+      this.boardMoneyAnims.update((list) => list.filter((x) => x.id !== id));
+    }, 1400);
   }
 
   private syncAllPositionsImmediate(st: MonopolyGameState): void {
@@ -1444,12 +1653,11 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
       if (step >= path.length) {
         this.hoppingPlayerId.set(null);
         this.isMovingAnim.set(false);
-        this.syncAllPositionsImmediate(this.room()?.game_state ?? st);
-        if (this.pendingRentNotice) {
-          const notice = this.pendingRentNotice;
-          this.pendingRentNotice = null;
-          this.openRentPopup(notice);
-        }
+        const latest = this.room()?.game_state ?? this.pendingEffectsState ?? st;
+        this.pendingEffectsState = null;
+        this.syncAllPositionsImmediate(latest);
+        this.uiGameState.set(latest);
+        this.flushPostMoveEffects(latest, false);
         this.scheduleBotActionIfNeeded();
         return;
       }
@@ -1463,6 +1671,11 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
       }, 20);
     };
     nextStep();
+  }
+
+  chooseJailRollOption(): void {
+    this.sound.playClick();
+    this.jailRollPromptDismissed.set(true);
   }
 
   // Exact Spam-Tap (up to 5s, 0.5s pause locks final random pair -> 1.5s chaotic roll -> reveal!)
@@ -1789,22 +2002,29 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
       const d1 = Math.floor(Math.random() * 6) + 1;
       const d2 = Math.floor(Math.random() * 6) + 1;
       this.isDiceRolling.set(true);
-      this.displayedDice.set([
-        Math.floor(Math.random() * 6) + 1,
-        Math.floor(Math.random() * 6) + 1,
-      ]);
+      if (this.diceTumbleInterval) clearInterval(this.diceTumbleInterval);
+      this.diceTumbleInterval = setInterval(() => {
+        this.displayedDice.set([
+          Math.floor(Math.random() * 6) + 1,
+          Math.floor(Math.random() * 6) + 1,
+        ]);
+      }, 95);
 
       setTimeout(async () => {
+        if (this.diceTumbleInterval) {
+          clearInterval(this.diceTumbleInterval);
+          this.diceTumbleInterval = null;
+        }
         this.isDiceRolling.set(false);
         this.displayedDice.set([d1, d2]);
         this.diceJustLanded.set(true);
-        setTimeout(() => this.diceJustLanded.set(false), 260);
+        setTimeout(() => this.diceJustLanded.set(false), 300);
 
         const latest = this.room()?.game_state;
         if (!latest || latest.version !== expectedVersion) return;
         const nextState = resolveDiceRoll(latest, d1, d2);
         await this.commitGameState(nextState);
-      }, 750);
+      }, 1050);
       return;
     }
 
@@ -1990,6 +2210,22 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
 
   onTileClick(tileId: number): void {
     this.sound.playClick();
+    const st = this.room()?.game_state;
+    const me = this.myPlayer();
+    if (
+      st &&
+      st.status === 'playing' &&
+      st.phase === 'turn_end' &&
+      this.isMyTurn() &&
+      st.skippedBuyTileId === tileId &&
+      me?.position === tileId &&
+      !st.properties[tileId] &&
+      !this.busyAction()
+    ) {
+      this.inspectedTileId.set(null);
+      void this.commitGameState(reopenSkippedProperty(st, this.myId()));
+      return;
+    }
     // Toggle behavior: clicking the same tile again closes the comic speech-bubble callout!
     this.inspectedTileId.update((curr) => (curr === tileId ? null : tileId));
   }
@@ -2124,7 +2360,7 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
   }
 
   netWorth(playerId: string): number {
-    const st = this.room()?.game_state;
+    const st = this.uiGameState() ?? this.room()?.game_state;
     return st ? computeNetWorth(st, playerId) : 0;
   }
 

@@ -181,6 +181,14 @@ export interface RentNoticeEvent {
   amount: number;
 }
 
+export interface JailAnimEvent {
+  seq: number;
+  playerId: string;
+  fromPos: number;
+  mode: 'fly' | 'drop';
+  reason: string;
+}
+
 export interface MonopolyGameState {
   version: number;
   status: 'waiting' | 'playing' | 'finished';
@@ -196,6 +204,7 @@ export interface MonopolyGameState {
   chanceDeck: string[];
   chestDeck: string[];
   pendingBuyTileId: number | null;
+  skippedBuyTileId?: number | null;
   pendingUtilityOwnerId: string | null;
   activeCard: ActiveCardReveal | null;
   debt: DebtState | null;
@@ -203,6 +212,7 @@ export interface MonopolyGameState {
   lastMoveAnim: MoveAnimationEvent | null;
   recentMoneyDeltas: MoneyDeltaEvent[];
   lastRentNotice?: RentNoticeEvent | null;
+  lastJailAnim?: JailAnimEvent | null;
   eventLog?: string[];
   lastMessage: string;
   winnerId: string | null;
@@ -228,12 +238,13 @@ export const STARTING_CASH = 1500;
 export const PASS_GO_BONUS = 200;
 export const JAIL_FINE = 50;
 export const MATCH_DURATION_MS = 60 * 60 * 1000; // 60 minutes (1 hour)
-export const PHASE_TIMEOUT_MS = 15_000; // 15 seconds
-export const CARD_REVEAL_TIMEOUT_MS = 7_000; // 7 seconds for Chance / Community Chest card
-export const TURN_END_TIMEOUT_MS = 7_000; // 7 seconds for End Turn (property management)
-export const DEBT_TIMEOUT_MS = 5_000; // 5 seconds
-export const AUCTION_START_MS = 15_000; // 15 seconds
-export const AUCTION_BID_RESET_MS = 5_000; // 5 seconds
+export const PHASE_TIMEOUT_MS = 15_000; // 15 seconds (await_roll)
+export const BUY_DECISION_TIMEOUT_MS = 20_000; // 20 seconds for Buy Decision
+export const CARD_REVEAL_TIMEOUT_MS = 12_000; // 12 seconds for Chance / Community Chest card
+export const TURN_END_TIMEOUT_MS = 15_000; // 15 seconds for End Turn (property management)
+export const DEBT_TIMEOUT_MS = 15_000; // 15 seconds for Debt Rescue
+export const AUCTION_START_MS = 20_000; // 20 seconds for Auction start
+export const AUCTION_BID_RESET_MS = 8_000; // 8 seconds after each bid
 
 export function formatMonopolyMoney(amount: number): string {
   const sign = amount < 0 ? '-' : '';

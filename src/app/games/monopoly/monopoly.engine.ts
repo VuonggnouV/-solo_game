@@ -11,6 +11,7 @@ import {
 import {
   AUCTION_BID_RESET_MS,
   AUCTION_START_MS,
+  BUY_DECISION_TIMEOUT_MS,
   CARD_REVEAL_TIMEOUT_MS,
   CardDeckType,
   DEBT_TIMEOUT_MS,
@@ -44,6 +45,7 @@ function shuffle<T>(items: readonly T[]): T[] {
 let moneyEventSeq = 1;
 let moveAnimSeq = 1;
 let rentNoticeSeq = 1;
+let jailAnimSeq = 1;
 
 function pushMoneyDelta(state: MonopolyGameState, playerId: string, delta: number): void {
   if (delta === 0) return;
@@ -192,6 +194,7 @@ export function startMonopolyMatch(state: MonopolyGameState, now = Date.now()): 
   next.lastMoveAnim = null;
   next.recentMoneyDeltas = [];
   next.lastRentNotice = null;
+  next.lastJailAnim = null;
   next.eventLog = [];
   next.winnerId = null;
   next.finishReason = null;
@@ -370,7 +373,7 @@ function setDebtOrContinue(
       returnPhase,
     };
     state.phaseDeadlineAt = now + DEBT_TIMEOUT_MS;
-    state.lastMessage = `${player.name} đang thiếu ${formatMonopolyMoney(Math.abs(player.cash))}! Có 5 giây bán nhà hoặc thế chấp.`;
+    state.lastMessage = `${player.name} đang thiếu ${formatMonopolyMoney(Math.abs(player.cash))}! Có 15 giây bán nhà hoặc thế chấp.`;
   } else {
     state.debt = null;
     if (returnPhase === 'await_roll') {
@@ -383,7 +386,22 @@ function setDebtOrContinue(
   }
 }
 
-function sendPlayerToJail(state: MonopolyGameState, player: MonopolyPlayer, reason: string, now: number): void {
+function sendPlayerToJail(
+  state: MonopolyGameState,
+  player: MonopolyPlayer,
+  reason: string,
+  now: number,
+  mode: 'fly' | 'drop' = 'fly'
+): void {
+  const fromPos = player.position;
+  jailAnimSeq = (state.lastJailAnim?.seq ?? jailAnimSeq) + 1;
+  state.lastJailAnim = {
+    seq: jailAnimSeq,
+    playerId: player.id,
+    fromPos,
+    mode,
+    reason,
+  };
   player.position = 10;
   player.isJailed = true;
   player.jailTurns = 0;
@@ -426,7 +444,8 @@ function resolveTileLanding(
       advanceTurnInternal(state, now);
     } else {
       state.phase = nextPhaseIfDone;
-      state.phaseDeadlineAt = now + PHASE_TIMEOUT_MS;
+      state.phaseDeadlineAt =
+        now + (nextPhaseIfDone === 'turn_end' ? TURN_END_TIMEOUT_MS : PHASE_TIMEOUT_MS);
     }
   };
 
@@ -438,6 +457,19 @@ function resolveTileLanding(
     }
 
     case 'jail': {
+      const someoneInJail = state.players.some(
+        (p) => !p.bankrupt && p.id !== player.id && p.isJailed
+      );
+      if (!someoneInJail) {
+        sendPlayerToJail(
+          state,
+          player,
+          `${player.name} dừng trúng Nhà Tù đang trống — bị giam luôn!`,
+          now,
+          'drop'
+        );
+        return;
+      }
       state.lastMessage = `${player.name} ghé thăm nhà tù Quy Nhơn.`;
       finishOrAdvance();
       return;
@@ -479,6 +511,7 @@ function resolveTileLanding(
     case 'chest': {
       const cardId = drawNextCardFromDeck(state, tile.type);
       const card = getCardById(cardId);
+      const deckLabel = tile.type === 'chance' ? 'Cơ Hội' : 'Khí Vận';
       state.activeCard = {
         deck: tile.type,
         cardId,
@@ -488,7 +521,7 @@ function resolveTileLanding(
       };
       state.phase = 'card_reveal';
       state.phaseDeadlineAt = now + CARD_REVEAL_TIMEOUT_MS;
-      state.lastMessage = `${player.name} rút thẻ ${tile.type === 'chance' ? 'Cơ Hội' : 'Khí Vận'}!`;
+      state.lastMessage = `${player.name} rút thẻ ${deckLabel} - ${card?.text ?? ''}`;
       return;
     }
 
@@ -499,7 +532,7 @@ function resolveTileLanding(
       if (!prop) {
         state.pendingBuyTileId = tile.id;
         state.phase = 'buy_decision';
-        state.phaseDeadlineAt = now + PHASE_TIMEOUT_MS;
+        state.phaseDeadlineAt = now + BUY_DECISION_TIMEOUT_MS;
         state.lastMessage = `${player.name} đến ${tile.name} (Giá ${formatMonopolyMoney(tile.price ?? 0)}).`;
         return;
       }
@@ -738,31 +771,36 @@ export function confirmActiveCard(state: MonopolyGameState, now = Date.now()): M
 
   const diceSum = next.lastDice[0] + next.lastDice[1];
   const nextPhase: 'await_roll' | 'turn_end' = next.extraRollEarned ? 'await_roll' : 'turn_end';
+  const deckLabel = card.deck === 'chance' ? 'Cơ Hội' : 'Khí Vận';
+  const combinedCardMsg = `${player.name} rút thẻ ${deckLabel} - ${card.text}`;
+  const alreadyLoggedCard =
+    Boolean(next.eventLog && next.eventLog.length > 0 && next.eventLog[next.eventLog.length - 1] === combinedCardMsg);
 
   switch (card.effect) {
     case 'money': {
       const amt = card.amount ?? 0;
       player.cash += amt;
       pushMoneyDelta(next, player.id, amt);
-      next.lastMessage = `${player.name}: ${card.text}`;
       setDebtOrContinue(next, player, null, card.text, now, nextPhase);
+      next.lastMessage = combinedCardMsg;
       break;
     }
 
     case 'get_out_of_jail': {
       player.getOutOfJailCards.push(card.deck);
-      next.lastMessage = `${player.name} nhận được Thẻ Ra Tù Miễn Phí!`;
+      next.lastMessage = combinedCardMsg;
       next.phase = nextPhase;
-      next.phaseDeadlineAt = now + PHASE_TIMEOUT_MS;
+      next.phaseDeadlineAt = now + (nextPhase === 'turn_end' ? TURN_END_TIMEOUT_MS : PHASE_TIMEOUT_MS);
       break;
     }
 
     case 'goto_jail': {
-      sendPlayerToJail(next, player, `${player.name} rút thẻ Vào tù ngay lập tức!`, now);
+      sendPlayerToJail(next, player, combinedCardMsg, now);
       break;
     }
 
     case 'goto': {
+      if (!alreadyLoggedCard) next.eventLog = [...(next.eventLog ?? []), combinedCardMsg];
       const target = card.targetTileId ?? 0;
       const steps = (target - player.position + 40) % 40 || 40;
       const passedGo = target === 0 || player.position > target;
@@ -786,6 +824,7 @@ export function confirmActiveCard(state: MonopolyGameState, now = Date.now()): M
     }
 
     case 'goto_nearest_transport': {
+      if (!alreadyLoggedCard) next.eventLog = [...(next.eventLog ?? []), combinedCardMsg];
       const target =
         TRANSPORT_TILE_IDS.find((id) => id > player.position) ?? TRANSPORT_TILE_IDS[0];
       const steps = (target - player.position + 40) % 40;
@@ -810,6 +849,7 @@ export function confirmActiveCard(state: MonopolyGameState, now = Date.now()): M
     }
 
     case 'goto_nearest_supermarket': {
+      if (!alreadyLoggedCard) next.eventLog = [...(next.eventLog ?? []), combinedCardMsg];
       const target =
         SUPERMARKET_TILE_IDS.find((id) => id > player.position) ?? SUPERMARKET_TILE_IDS[0];
       const steps = (target - player.position + 40) % 40;
@@ -834,6 +874,7 @@ export function confirmActiveCard(state: MonopolyGameState, now = Date.now()): M
     }
 
     case 'move_back': {
+      if (!alreadyLoggedCard) next.eventLog = [...(next.eventLog ?? []), combinedCardMsg];
       const stepsBack = card.amount ?? 3;
       const path = buildStepPath(player.position, -stepsBack);
       player.position = ((player.position - stepsBack) % 40 + 40) % 40;
@@ -861,8 +902,8 @@ export function confirmActiveCard(state: MonopolyGameState, now = Date.now()): M
       const total = houses * (card.houseCost ?? 25) + hotels * (card.hotelCost ?? 100);
       player.cash -= total;
       if (total > 0) pushMoneyDelta(next, player.id, -total);
-      next.lastMessage = `${player.name} đóng phí bảo trì (${houses} nhà, ${hotels} khách sạn): -${formatMonopolyMoney(total)}.`;
       setDebtOrContinue(next, player, null, 'Phí bảo trì tài sản', now, nextPhase);
+      next.lastMessage = `${combinedCardMsg} (-${formatMonopolyMoney(total)}).`;
       break;
     }
 
@@ -876,8 +917,8 @@ export function confirmActiveCard(state: MonopolyGameState, now = Date.now()): M
         other.cash += perPlayer;
         pushMoneyDelta(next, other.id, perPlayer);
       }
-      next.lastMessage = `${player.name} trả ${formatMonopolyMoney(perPlayer)} cho mỗi người chơi khác (Tổng -${formatMonopolyMoney(total)}).`;
       setDebtOrContinue(next, player, null, card.text, now, nextPhase);
+      next.lastMessage = combinedCardMsg;
       break;
     }
 
@@ -895,7 +936,7 @@ export function confirmActiveCard(state: MonopolyGameState, now = Date.now()): M
       }
       player.cash += collected;
       if (collected > 0) pushMoneyDelta(next, player.id, collected);
-      next.lastMessage = `Sinh nhật ${player.name}! Nhận tổng cộng +${formatMonopolyMoney(collected)} từ mọi người.`;
+      next.lastMessage = combinedCardMsg;
       next.phase = nextPhase;
       next.phaseDeadlineAt = now + PHASE_TIMEOUT_MS;
       break;
@@ -920,6 +961,7 @@ export function buyPendingProperty(state: MonopolyGameState, now = Date.now()): 
   pushMoneyDelta(next, player.id, -price);
   next.properties[tileId] = { ownerId: player.id, houses: 0, mortgaged: false };
   next.pendingBuyTileId = null;
+  next.skippedBuyTileId = null;
 
   const gotMonopoly =
     tile.type === 'street' && tile.colorGroup
@@ -947,14 +989,48 @@ export function skipPendingProperty(
   if (!isAfkAuto) player.afkCount = 0;
   const tile = getTileById(tileId);
   next.pendingBuyTileId = null;
-  next.lastMessage = `${player.name} bỏ qua không mua ${tile.name}.`;
   if (isAfkAuto) {
+    next.lastMessage = `${player.name} bỏ qua không mua ${tile.name}.`;
+    next.skippedBuyTileId = null;
     // AFK timeout on buy decision -> advance directly to next player without waiting for End Turn
     advanceTurnInternal(next, now);
   } else {
     next.phase = next.extraRollEarned ? 'await_roll' : 'turn_end';
+    if (next.phase === 'turn_end') {
+      // Defer logging "bỏ qua không mua" until the turn actually ends (user might re-click the tile to buy!)
+      next.skippedBuyTileId = tileId;
+    } else {
+      next.skippedBuyTileId = null;
+      next.lastMessage = `${player.name} bỏ qua không mua ${tile.name}.`;
+    }
     next.phaseDeadlineAt = now + (next.phase === 'turn_end' ? TURN_END_TIMEOUT_MS : PHASE_TIMEOUT_MS);
   }
+  return bumpVersion(next);
+}
+
+export function reopenSkippedProperty(
+  state: MonopolyGameState,
+  playerId: string,
+  now = Date.now()
+): MonopolyGameState {
+  const next = cloneState(state);
+  const player = getActivePlayer(next);
+  if (
+    !player ||
+    player.id !== playerId ||
+    next.phase !== 'turn_end' ||
+    next.skippedBuyTileId === null ||
+    next.skippedBuyTileId === undefined
+  ) {
+    return state;
+  }
+  const tileId = next.skippedBuyTileId;
+  if (player.position !== tileId || next.properties[tileId]) return state;
+
+  next.skippedBuyTileId = null;
+  next.pendingBuyTileId = tileId;
+  next.phase = 'buy_decision';
+  next.phaseDeadlineAt = Math.max(next.phaseDeadlineAt ?? 0, now + 10_000);
   return bumpVersion(next);
 }
 
@@ -1212,6 +1288,23 @@ export function endPlayerTurn(state: MonopolyGameState, now = Date.now()): Monop
 }
 
 function advanceTurnInternal(state: MonopolyGameState, now: number): void {
+  // Flush deferred skip-buy history entry if the turn ended without buying the skipped property
+  if (state.skippedBuyTileId !== null && state.skippedBuyTileId !== undefined) {
+    const prevPlayer = getActivePlayer(state);
+    if (prevPlayer && !state.properties[state.skippedBuyTileId]) {
+      const skippedTile = getTileById(state.skippedBuyTileId);
+      const skipMsg = `${prevPlayer.name} bỏ qua không mua ${skippedTile.name}.`;
+      const log = state.eventLog ? [...state.eventLog] : [];
+      if (log[log.length - 1] !== skipMsg) {
+        log.push(skipMsg);
+        if (log.length > 120) log.splice(0, log.length - 120);
+        state.eventLog = log;
+      }
+      state.lastMessage = skipMsg;
+    }
+    state.skippedBuyTileId = null;
+  }
+
   const alive = state.players.filter((p) => !p.bankrupt);
   if (alive.length <= 1) {
     finishMatchInternal(state, alive[0]?.id ?? null, 'last_standing');
@@ -1234,6 +1327,7 @@ function advanceTurnInternal(state: MonopolyGameState, now: number): void {
     state.currentTurnIndex = nextIdx;
     state.phase = 'await_roll';
     state.extraRollEarned = false;
+    state.skippedBuyTileId = null;
     candidate.consecutiveDoubles = 0;
     state.phaseDeadlineAt = now + PHASE_TIMEOUT_MS;
     return;

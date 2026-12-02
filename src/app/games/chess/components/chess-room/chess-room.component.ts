@@ -12,6 +12,7 @@ import { Chess, Square } from 'chess.js';
 import { IdentityService } from '../../../../core/services/identity.service';
 import { SoundService } from '../../../../core/services/sound.service';
 import { ToastService } from '../../../../core/services/toast.service';
+import { VoiceChatService } from '../../../../core/services/voice-chat.service';
 import {
   ChessColor,
   ChessRoom,
@@ -133,6 +134,25 @@ interface PlayerDisplaySlot {
                 <span>👁️ Khán giả</span>
               }
             </span>
+
+            <!-- Mic Toggle Button (Players only) -->
+            @if (role() !== 'spectator') {
+              <button
+                type="button"
+                (click)="voice.toggleMic()"
+                [disabled]="voice.connecting()"
+                class="arena-btn arena-btn-sm px-2.5 text-[11px] sm:text-xs"
+                [class]="
+                  voice.micEnabled()
+                    ? 'border-emerald-500 bg-emerald-500/20 text-emerald-500'
+                    : 'arena-btn-secondary'
+                "
+                [title]="voice.micEnabled() ? 'Bấm để tắt Mic' : 'Bấm để bật Mic nói chuyện'"
+              >
+                <span>{{ voice.micEnabled() ? '🎙️' : '🔇' }}</span>
+                <span class="hidden sm:inline">{{ voice.micEnabled() ? 'Mic Bật' : 'Mic Tắt' }}</span>
+              </button>
+            }
 
             <!-- Spectator Count -->
             <span
@@ -844,6 +864,7 @@ export class ChessRoomComponent implements OnInit, OnDestroy {
   private readonly identity = inject(IdentityService);
   private readonly toast = inject(ToastService);
   readonly sound = inject(SoundService);
+  readonly voice = inject(VoiceChatService);
 
   readonly emojis = EMOJI_REACTIONS;
   readonly promotionChoices: { type: 'q' | 'r' | 'b' | 'n'; label: string }[] = [
@@ -1069,6 +1090,7 @@ export class ChessRoomComponent implements OnInit, OnDestroy {
     this.role.set(assignedRole);
     this.syncClocksFromRoom(joinedRoom);
     this.loading.set(false);
+    void this.voice.joinRoom(`chess:${joinedRoom.room_code}`, player.id);
 
     if (joinedRoom.status === 'finished') {
       this.showGameOverModal.set(true);
@@ -1128,6 +1150,7 @@ export class ChessRoomComponent implements OnInit, OnDestroy {
   }
 
   private cleanupSubscriptions(): void {
+    this.voice.leaveRoom();
     document.removeEventListener('visibilitychange', this.onVisibilityChange);
     if (this.clockInterval) {
       clearInterval(this.clockInterval);

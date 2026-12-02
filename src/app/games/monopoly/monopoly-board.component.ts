@@ -15,6 +15,22 @@ export interface BoardChatBubble {
   text: string;
 }
 
+export interface BoardMoneyAnim {
+  id: number;
+  text: string;
+  positive: boolean;
+  fromTileId: number;
+  toTileId: number | null; // null = float in place at fromTileId; number = fly from fromTileId to toTileId
+}
+
+export interface BoardJailAnim {
+  id: number;
+  playerId: string;
+  fromTileId: number;
+  mode: 'fly' | 'drop';
+  reason: string;
+}
+
 interface PositionedTile {
   tile: MonopolyTile;
   gridRow: number;
@@ -43,8 +59,13 @@ function getTileCoords(tileId: number): { row: number; col: number } {
   selector: 'app-monopoly-board',
   standalone: true,
   template: `
-    <!-- Clean Square 11x11 Tabletop Board (Zero overflow, Zero diamond clipping!) -->
-    <div class="relative mx-auto flex w-full items-center justify-center py-1">
+    <!-- Clean Square 11x11 Tabletop Board (Double-tap zoom locked on iOS Safari; 2-finger pinch-zoom allowed) -->
+    <div
+      class="relative mx-auto flex w-full items-center justify-center py-1"
+      (touchstart)="onBoardTouchStart($event)"
+      (touchmove)="onBoardTouchMove($event)"
+      (touchend)="onBoardTouchEnd($event)"
+    >
       <div
         class="relative aspect-square w-full rounded-2xl border-[3px] border-slate-900 bg-[#FFFBEB] shadow-[0_6px_0_rgba(15,23,42,0.22),0_14px_30px_rgba(15,23,42,0.12)]"
         [class]="compactLandscape() ? 'max-w-[min(78dvw,380px)]' : 'max-w-[min(96vw,560px)] lg:max-w-[min(74vh,640px)]'"
@@ -202,13 +223,13 @@ function getTileCoords(tileId: number): { row: number; col: number } {
             </button>
           }
 
-          <!-- Center Court (Clean upright controls) -->
+          <!-- Center Court (Shifted higher so Event History has plenty of room!) -->
           <div
-            class="col-start-2 col-end-11 row-start-2 row-end-11 flex items-center justify-center overflow-hidden rounded-xl bg-gradient-to-br from-[#FFFBEB] via-[#FEF3C7]/70 to-[#DCFCE7]/75 p-2"
+            class="col-start-2 col-end-11 row-start-2 row-end-11 flex items-stretch justify-center overflow-hidden rounded-xl bg-gradient-to-br from-[#FFFBEB] via-[#FEF3C7]/70 to-[#DCFCE7]/75 px-2 pt-2 pb-2 sm:px-3 sm:pt-3 sm:pb-2.5"
           >
-            <div class="flex w-full max-w-[260px] flex-col items-center justify-center gap-2 text-center">
+            <div class="flex h-full w-full max-w-[295px] flex-col items-center justify-start gap-1.5 sm:gap-2 text-center">
               <!-- Match Clock + Phase Timer -->
-              <div class="flex items-center justify-center gap-1.5">
+              <div class="flex items-center justify-center gap-1.5 shrink-0">
                 <span
                   class="rounded-xl border-2 border-slate-900 bg-white px-2.5 py-0.5 font-mono text-xs sm:text-sm font-black text-slate-900 shadow-[0_2px_0_#0F172A]"
                 >
@@ -228,21 +249,23 @@ function getTileCoords(tileId: number): { row: number; col: number } {
                 }
               </div>
 
-              <!-- Highlighted Active Turn / Auction Leader Pill -->
+              <!-- Highlighted Active Turn / Auction Leader Pill (Compact: only player badge, no verbose prefix) -->
               @if (centerHighlight(); as hl) {
                 <div
-                  class="flex max-w-[248px] flex-wrap items-center justify-center gap-1 rounded-2xl border-2 border-slate-900 px-2.5 py-1 text-[11px] sm:text-xs font-black text-slate-950 shadow-[0_0_14px_rgba(250,204,21,0.85),0_2px_0_#0F172A]"
+                  class="inline-flex max-w-[245px] shrink-0 items-center justify-center gap-1.5 rounded-2xl border-2 border-slate-900 px-2.5 py-1 text-[11px] sm:text-xs font-black text-slate-950 shadow-[0_0_14px_rgba(250,204,21,0.85),0_2px_0_#0F172A]"
                   [style.background-color]="hl.bgHex"
                 >
-                  <span class="text-[9px] sm:text-[10px] font-extrabold uppercase tracking-wide text-slate-700">
-                    {{ hl.prefix }}:
-                  </span>
-                  <span class="inline-flex items-center gap-1 rounded-lg border border-slate-900 bg-white px-1.5 py-0.5 shadow-[0_0_8px_rgba(250,204,21,0.65)]">
+                  @if (hl.prefix) {
+                    <span class="text-[9px] sm:text-[10px] font-extrabold uppercase tracking-wide text-slate-700">
+                      {{ hl.prefix }}:
+                    </span>
+                  }
+                  <span class="inline-flex items-center gap-1 rounded-lg border border-slate-900 bg-white px-2 py-0.5 shadow-[0_0_8px_rgba(250,204,21,0.65)]">
                     <span
                       class="h-2.5 w-2.5 shrink-0 rounded-full border border-slate-900"
                       [style.background-color]="hl.colorHex"
                     ></span>
-                    <span class="max-w-[115px] truncate font-black text-slate-950">
+                    <span class="max-w-[130px] truncate font-black text-slate-950">
                       {{ hl.name }}
                     </span>
                     @if (hl.amount) {
@@ -254,119 +277,151 @@ function getTileCoords(tileId: number): { row: number; col: number } {
                 </div>
               }
 
-              <!-- 2 Cartoon 3D Pipped Dice (Face 1 = Red Dot!) -->
-              <div class="flex items-center justify-center gap-3 my-0.5">
-                @for (val of displayedDice(); track $index) {
-                  <div
-                    class="relative flex h-12 w-12 sm:h-14 sm:w-14 items-center justify-center rounded-2xl border-[2.5px] border-slate-900 bg-gradient-to-br from-white via-[#FFFDF7] to-slate-200/80 shadow-[0_4px_0_#0F172A,inset_0_2px_3px_rgba(255,255,255,0.95)]"
-                    [class.animate-mono-dice-shake]="isDiceRolling()"
-                    [class.animate-mono-dice-land]="diceJustLanded()"
-                    [attr.aria-label]="'Xúc xắc ' + val"
-                  >
-                    <svg viewBox="0 0 48 48" class="h-full w-full p-1" aria-hidden="true">
-                      <!-- Subtle inner rounded bevel -->
-                      <rect
-                        x="3"
-                        y="3"
-                        width="42"
-                        height="42"
-                        rx="9"
-                        fill="none"
-                        stroke="rgba(15,23,42,0.08)"
-                        stroke-width="1.5"
+              <!-- 2 Cartoon 3D Pipped Dice + Inline Roll Button between them! -->
+              <div class="flex w-full items-center justify-center gap-2 sm:gap-3 my-0.5 shrink-0">
+                <!-- Die 1 -->
+                <div
+                  class="relative flex h-11 w-11 sm:h-13 sm:w-13 shrink-0 items-center justify-center rounded-2xl border-[2.5px] border-slate-900 bg-gradient-to-br from-white via-[#FFFDF7] to-slate-200/80 shadow-[0_4px_0_#0F172A,inset_0_2px_3px_rgba(255,255,255,0.95)] transition-transform duration-200"
+                  [class.animate-mono-dice-shake]="isDiceRolling()"
+                  [class.animate-mono-dice-land]="diceJustLanded()"
+                  [attr.aria-label]="'Xúc xắc ' + displayedDice()[0]"
+                >
+                  <svg viewBox="0 0 48 48" class="h-full w-full p-1" aria-hidden="true">
+                    <rect x="3" y="3" width="42" height="42" rx="9" fill="none" stroke="rgba(15,23,42,0.08)" stroke-width="1.5" />
+                    @for (pip of dicePips(displayedDice()[0]); track $index) {
+                      <circle
+                        [attr.cx]="pip.cx"
+                        [attr.cy]="pip.cy"
+                        [attr.r]="pip.r"
+                        [attr.fill]="pip.red ? '#EF4444' : '#0F172A'"
+                        [attr.stroke]="pip.red ? '#991B1B' : '#020617'"
+                        stroke-width="1.2"
                       />
-                      @for (pip of dicePips(val); track $index) {
-                        <circle
-                          [attr.cx]="pip.cx"
-                          [attr.cy]="pip.cy"
-                          [attr.r]="pip.r"
-                          [attr.fill]="pip.red ? '#EF4444' : '#0F172A'"
-                          [attr.stroke]="pip.red ? '#991B1B' : '#020617'"
-                          stroke-width="1.2"
-                        />
-                        <circle
-                          [attr.cx]="pip.cx - pip.r * 0.28"
-                          [attr.cy]="pip.cy - pip.r * 0.28"
-                          [attr.r]="pip.r * 0.26"
-                          fill="rgba(255,255,255,0.55)"
-                        />
-                      }
-                    </svg>
-                  </div>
+                      <circle
+                        [attr.cx]="pip.cx - pip.r * 0.28"
+                        [attr.cy]="pip.cy - pip.r * 0.28"
+                        [attr.r]="pip.r * 0.26"
+                        fill="rgba(255,255,255,0.55)"
+                      />
+                    }
+                  </svg>
+                </div>
+
+                <!-- Inline Roll / End-Turn Button (disappears on final tap so both dice tumble cleanly together!) -->
+                @if (canTapRoll()) {
+                  <button
+                    type="button"
+                    (click)="rollTap.emit()"
+                    class="mono-candy-btn min-h-[42px] sm:min-h-[46px] px-3 sm:px-4 rounded-full bg-gradient-to-b from-amber-300 to-orange-400 text-[11px] sm:text-sm font-black text-slate-950 shrink-0 whitespace-nowrap"
+                  >
+                    @if (spamTapActive()) {
+                      <span>BẤM TIẾP! ({{ spamTapCount() }})</span>
+                    } @else if (state().phase === 'utility_card_roll') {
+                      <span>GIEO TÍNH TIỀN</span>
+                    } @else {
+                      <span>ĐỔ XÚC XẮC</span>
+                    }
+                  </button>
+                } @else if (canEndTurn()) {
+                  <button
+                    type="button"
+                    (click)="endTurnTap.emit()"
+                    class="mono-candy-btn min-h-[42px] sm:min-h-[46px] px-3 sm:px-4 rounded-full bg-emerald-400 text-[11px] sm:text-sm font-black text-slate-950 shrink-0 whitespace-nowrap"
+                  >
+                    KẾT THÚC LƯỢT
+                  </button>
                 }
+
+                <!-- Die 2 -->
+                <div
+                  class="relative flex h-11 w-11 sm:h-13 sm:w-13 shrink-0 items-center justify-center rounded-2xl border-[2.5px] border-slate-900 bg-gradient-to-br from-white via-[#FFFDF7] to-slate-200/80 shadow-[0_4px_0_#0F172A,inset_0_2px_3px_rgba(255,255,255,0.95)] transition-transform duration-200"
+                  [class.animate-mono-dice-shake]="isDiceRolling()"
+                  [class.animate-mono-dice-land]="diceJustLanded()"
+                  [attr.aria-label]="'Xúc xắc ' + displayedDice()[1]"
+                >
+                  <svg viewBox="0 0 48 48" class="h-full w-full p-1" aria-hidden="true">
+                    <rect x="3" y="3" width="42" height="42" rx="9" fill="none" stroke="rgba(15,23,42,0.08)" stroke-width="1.5" />
+                    @for (pip of dicePips(displayedDice()[1]); track $index) {
+                      <circle
+                        [attr.cx]="pip.cx"
+                        [attr.cy]="pip.cy"
+                        [attr.r]="pip.r"
+                        [attr.fill]="pip.red ? '#EF4444' : '#0F172A'"
+                        [attr.stroke]="pip.red ? '#991B1B' : '#020617'"
+                        stroke-width="1.2"
+                      />
+                      <circle
+                        [attr.cx]="pip.cx - pip.r * 0.28"
+                        [attr.cy]="pip.cy - pip.r * 0.28"
+                        [attr.r]="pip.r * 0.26"
+                        fill="rgba(255,255,255,0.55)"
+                      />
+                    }
+                  </svg>
+                </div>
               </div>
 
-              <!-- Main Action Button -->
-              @if (canTapRoll()) {
-                <button
-                  type="button"
-                  (click)="rollTap.emit()"
-                  class="mono-candy-btn min-h-[44px] sm:min-h-[48px] w-full max-w-[205px] rounded-full bg-gradient-to-b from-amber-300 to-orange-400 text-sm sm:text-base font-black text-slate-950"
-                >
-                  @if (spamTapActive()) {
-                    <span>BẤM TIẾP! ({{ spamTapCount() }})</span>
-                  } @else if (state().phase === 'utility_card_roll') {
-                    <span>GIEO TÍNH TIỀN</span>
-                  } @else {
-                    <span>ĐỔ XÚC XẮC</span>
-                  }
-                </button>
-                @if (spamTapActive()) {
-                  <div class="w-full max-w-[175px] h-2 rounded-full border border-slate-900 bg-white overflow-hidden">
-                    <div
-                      class="h-full bg-emerald-500 transition-all duration-100"
-                      [style.width.%]="spamTapProgressPercent()"
-                    ></div>
-                  </div>
-                }
-              } @else if (canEndTurn()) {
-                <button
-                  type="button"
-                  (click)="endTurnTap.emit()"
-                  class="mono-candy-btn min-h-[44px] w-full max-w-[195px] rounded-full bg-emerald-400 text-sm sm:text-base font-black text-slate-950"
-                >
-                  KẾT THÚC LƯỢT
-                </button>
-              } @else {
-                <div
-                  class="rounded-xl border-2 border-slate-900/35 bg-white/90 px-3 py-1.5 text-xs font-extrabold text-slate-800"
-                >
-                  {{ centerStatusHint() }}
+              @if (canTapRoll() && spamTapActive()) {
+                <div class="w-full max-w-[175px] h-1.5 shrink-0 rounded-full border border-slate-900 bg-white overflow-hidden">
+                  <div
+                    class="h-full bg-emerald-500 transition-all duration-100"
+                    [style.width.%]="spamTapProgressPercent()"
+                  ></div>
                 </div>
               }
 
-              <!-- Scrollable Event History Box (Newest on Top, Compact Colored Pawn Chips, Hidden Scrollbar) -->
+              <!-- Expanded Scrollable Event History Box (Grouped by Player Turn, Newest on Top, Hidden Scrollbar) -->
               <div
                 #eventHistoryBox
-                class="mono-hide-scrollbar mt-2 sm:mt-3 w-full max-w-[275px] sm:max-w-[305px] max-h-[76px] sm:max-h-[120px] overflow-y-auto overscroll-contain rounded-xl border-2 border-slate-900/25 bg-white/90 px-2 py-1.5 text-left shadow-inner space-y-1"
+                class="mono-hide-scrollbar mt-1 w-full flex-1 min-h-[68px] overflow-y-auto overscroll-contain rounded-xl border-2 border-slate-900/25 bg-white/90 px-2 py-1.5 text-left shadow-inner space-y-1.5"
               >
-                @for (entry of eventHistoryItems(); track $index; let first = $first) {
+                @for (grp of eventHistoryGroups(); track $index; let first = $first) {
                   <div
-                    class="rounded-lg px-1.5 py-0.5 text-[10px] sm:text-[11px] leading-snug font-semibold transition-colors"
-                    [class]="
-                      first
-                        ? 'bg-amber-100/90 text-slate-950 border border-amber-400/70'
-                        : 'text-slate-700'
-                    "
+                    class="flex items-start gap-1.5 rounded-xl border-[1.5px] px-2 py-1 text-[10px] sm:text-[11px] leading-snug font-semibold transition-all"
+                    [style.background-color]="grp.lightBg"
+                    [style.border-color]="grp.hex"
+                    [class.shadow-[0_2px_0_rgba(15,23,42,0.2)]]="first"
                   >
-                    @for (seg of entry; track $index) {
-                      @if (seg.playerColorHex) {
-                        <span
-                          class="inline-flex items-center justify-center rounded-md border border-slate-900/50 px-1 py-0.5 mx-0.5 align-middle"
-                          [style.background-color]="seg.playerLightBg"
-                          [title]="seg.playerName"
-                        >
-                          <svg viewBox="0 0 24 24" class="h-3 w-3 shrink-0" aria-hidden="true">
-                            <circle cx="12" cy="7" r="4.5" [attr.fill]="seg.playerColorHex" stroke="#0F172A" stroke-width="2" />
-                            <path d="M5 20c0-4.2 3.1-7.5 7-7.5s7 3.3 7 7.5H5z" [attr.fill]="seg.playerColorHex" stroke="#0F172A" stroke-width="2" />
-                          </svg>
-                        </span>
-                      } @else if (seg.boldCard) {
-                        <strong class="font-black text-slate-950">{{ seg.text }}</strong>
-                      } @else {
-                        <span>{{ seg.text }}</span>
-                      }
+                    @if (grp.hex) {
+                      <span
+                        class="mt-0.5 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-md border border-slate-900/45 bg-white/85"
+                        [title]="grp.playerName"
+                      >
+                        <svg viewBox="0 0 24 24" class="h-3 w-3 shrink-0" aria-hidden="true">
+                          <circle cx="12" cy="7" r="4.5" [attr.fill]="grp.hex" stroke="#0F172A" stroke-width="2" />
+                          <path d="M5 20c0-4.2 3.1-7.5 7-7.5s7 3.3 7 7.5H5z" [attr.fill]="grp.hex" stroke="#0F172A" stroke-width="2" />
+                        </svg>
+                      </span>
                     }
+
+                    <div class="min-w-0 flex-1 space-y-0.5 text-slate-900">
+                      @for (line of grp.lines; track $index; let lineFirst = $first) {
+                        <div
+                          class="rounded px-1 -mx-1"
+                          [class.font-bold]="first && lineFirst"
+                          [class.animate-mono-card-flash]="first && lineFirst && line.isCard && grp.playerId !== myPlayerId()"
+                        >
+                          @for (seg of line.segments; track $index) {
+                            @if (seg.playerColorHex) {
+                              <span
+                                class="inline-flex items-center justify-center rounded-md border border-slate-900/50 px-1 py-0.5 mx-0.5 align-middle"
+                                [style.background-color]="seg.playerLightBg"
+                                [title]="seg.playerName"
+                              >
+                                <svg viewBox="0 0 24 24" class="h-3 w-3 shrink-0" aria-hidden="true">
+                                  <circle cx="12" cy="7" r="4.5" [attr.fill]="seg.playerColorHex" stroke="#0F172A" stroke-width="2" />
+                                  <path d="M5 20c0-4.2 3.1-7.5 7-7.5s7 3.3 7 7.5H5z" [attr.fill]="seg.playerColorHex" stroke="#0F172A" stroke-width="2" />
+                                </svg>
+                              </span>
+                            } @else if (seg.boldCard) {
+                              <strong class="font-black text-slate-950">{{ seg.text }}</strong>
+                            } @else {
+                              <span>{{ seg.text }}</span>
+                            }
+                          }
+                        </div>
+                      }
+                    </div>
                   </div>
                 }
               </div>
@@ -480,6 +535,49 @@ function getTileCoords(tileId: number): { row: number; col: number } {
               ></span>
             </div>
           }
+
+          <!-- On-Board Money Transfer (Payer -> Owner) & Fee/Reward Float -->
+          @for (m of positionedMoneyAnims(); track m.id) {
+            @if (m.toX !== null && m.toY !== null) {
+              <div
+                class="animate-mono-board-money-fly absolute -translate-x-1/2 -translate-y-1/2 rounded-xl border-2 border-slate-900 bg-amber-300 px-2 py-0.5 font-mono text-xs sm:text-sm font-black text-slate-950 shadow-[0_3px_0_#0F172A] whitespace-nowrap"
+                [style.--from-x]="m.fromX + '%'"
+                [style.--from-y]="m.fromY + '%'"
+                [style.--to-x]="m.toX + '%'"
+                [style.--to-y]="m.toY + '%'"
+              >
+                💸 {{ m.text }}
+              </div>
+            } @else {
+              <div
+                class="animate-mono-board-money-float absolute rounded-xl border-2 border-slate-900 px-2 py-0.5 font-mono text-xs sm:text-sm font-black text-slate-950 shadow-[0_3px_0_#0F172A] whitespace-nowrap"
+                [class]="m.positive ? 'bg-emerald-400' : 'bg-rose-400'"
+                [style.left.%]="m.fromX"
+                [style.top.%]="m.fromY"
+              >
+                {{ m.text }}
+              </div>
+            }
+          }
+
+          <!-- Jail Capture Zoom -> Fly / Drop Overlay + Red Alert -->
+          @if (positionedJailAnim(); as ja) {
+            <div
+              class="animate-mono-jail-fly absolute flex flex-col items-center gap-1"
+              [style.--from-x]="ja.fromX + '%'"
+              [style.--from-y]="ja.fromY + '%'"
+              [style.--to-x]="ja.toX + '%'"
+              [style.--to-y]="ja.toY + '%'"
+            >
+              <span class="rounded-lg border-2 border-slate-900 bg-rose-500 px-2 py-0.5 text-[10px] sm:text-xs font-black uppercase text-white shadow-[0_2px_0_#0F172A] whitespace-nowrap">
+                VÀO TÙ!
+              </span>
+              <svg viewBox="0 0 24 24" class="h-8 w-8 sm:h-10 sm:w-10 drop-shadow-[0_3px_0_rgba(15,23,42,0.8)]">
+                <circle cx="12" cy="7" r="4.5" [attr.fill]="ja.colorHex" stroke="#0F172A" stroke-width="2" />
+                <path d="M5 20c0-4.2 3.1-7.5 7-7.5s7 3.3 7 7.5H5z" [attr.fill]="ja.colorHex" stroke="#0F172A" stroke-width="2" />
+              </svg>
+            </div>
+          }
         </div>
       </div>
     </div>
@@ -504,6 +602,12 @@ export class MonopolyBoardComponent {
   readonly compactLandscape = input<boolean>(false);
   readonly inspectedTileId = input<number | null>(null);
   readonly chatBubbles = input<BoardChatBubble[]>([]);
+  readonly moneyAnims = input<BoardMoneyAnim[]>([]);
+  readonly jailAnim = input<BoardJailAnim | null>(null);
+
+  private lastTouchEndAt = 0;
+  private touchMoved = false;
+  private isMultiTouch = false;
 
   readonly rollTap = output<void>();
   readonly endTurnTap = output<void>();
@@ -526,7 +630,7 @@ export class MonopolyBoardComponent {
       if (bidder) {
         const def = getTokenColorDef(bidder.tokenColor);
         return {
-          prefix: 'Đấu giá dẫn đầu',
+          prefix: 'Đấu giá',
           name: bidder.name,
           amount: formatMonopolyMoney(s.auction.highestBid),
           colorHex: def.hex,
@@ -546,17 +650,8 @@ export class MonopolyBoardComponent {
     if (!active) return null;
     const def = getTokenColorDef(active.tokenColor);
 
-    const prefixMap: Record<string, string> = {
-      await_roll: 'Lượt thảy xúc xắc',
-      utility_card_roll: 'Gieo tính tiền',
-      buy_decision: 'Đang chọn mua',
-      card_reveal: 'Vừa rút thẻ',
-      debt_resolution: 'Đang xoay tiền',
-      turn_end: 'Lượt của',
-    };
-
     return {
-      prefix: prefixMap[s.phase] ?? 'Lượt của',
+      prefix: null as string | null,
       name: active.name,
       amount: null as string | null,
       colorHex: def.hex,
@@ -568,8 +663,8 @@ export class MonopolyBoardComponent {
 
   constructor() {
     effect(() => {
-      // Auto-scroll history box to the top (newest event) whenever eventHistoryItems updates
-      this.eventHistoryItems();
+      // Auto-scroll history box to the top (newest event) whenever eventHistoryGroups updates
+      this.eventHistoryGroups();
       const el = this.eventHistoryBox()?.nativeElement;
       if (el) {
         queueMicrotask(() => {
@@ -579,7 +674,7 @@ export class MonopolyBoardComponent {
     });
   }
 
-  readonly eventHistoryItems = computed(() => {
+  readonly eventHistoryGroups = computed(() => {
     const s = this.state();
     const rawLog = (s.eventLog && s.eventLog.length > 0 ? s.eventLog : s.lastMessage ? [s.lastMessage] : []).slice().reverse();
     const players = [...s.players].sort((a, b) => b.name.length - a.name.length);
@@ -605,7 +700,6 @@ export class MonopolyBoardComponent {
 
     const compactText = (raw: string): string =>
       raw
-        // Strip trailing price clauses so entries stay compact on 1 line
         .replace(/\s*\(Giá\s+[^)]+\)\.?/gi, '')
         .replace(/\s*với giá\s+[0-9a-zA-Ztr]+\.?/gi, '')
         .replace(/\s*\([+-]?[0-9a-zA-Ztr]+\)\.?$/gi, '')
@@ -614,8 +708,7 @@ export class MonopolyBoardComponent {
         .replace(/\.$/, '')
         .trim();
 
-    return rawLog.map((rawMsg) => {
-      const msg = compactText(rawMsg);
+    const tokenize = (msg: string): LogSegment[] => {
       if (!regex) {
         return [{ text: msg, playerName: '', playerColorHex: null, playerLightBg: null, boldCard: false }];
       }
@@ -667,7 +760,57 @@ export class MonopolyBoardComponent {
         });
       }
       return segments;
-    });
+    };
+
+    type HistoryLine = {
+      isCard: boolean;
+      segments: LogSegment[];
+    };
+
+    type HistoryGroup = {
+      playerId: string | null;
+      playerName: string;
+      hex: string | null;
+      lightBg: string;
+      lines: HistoryLine[];
+    };
+
+    const groups: HistoryGroup[] = [];
+
+    for (const rawMsg of rawLog) {
+      let msg = compactText(rawMsg);
+      const isCard = msg.includes('rút thẻ ');
+      // Detect leading player owner of this log line
+      let owner: MonopolyPlayer | null = null;
+      for (const p of players) {
+        const name = p.name.trim();
+        if (!name) continue;
+        if (msg === name || msg.startsWith(name + ' ') || msg.startsWith(name + ':')) {
+          owner = p;
+          msg = msg.slice(name.length).replace(/^[:\s]+/, '').trim();
+          break;
+        }
+      }
+
+      const ownerId = owner?.id ?? null;
+      const def = owner ? getTokenColorDef(owner.tokenColor) : null;
+      const lineObj: HistoryLine = { isCard, segments: tokenize(msg) };
+
+      const prev = groups[groups.length - 1];
+      if (prev && prev.playerId === ownerId) {
+        prev.lines.push(lineObj);
+      } else {
+        groups.push({
+          playerId: ownerId,
+          playerName: owner?.name ?? '',
+          hex: def?.hex ?? '#CBD5E1',
+          lightBg: def?.lightBg ?? '#F8FAFC',
+          lines: [lineObj],
+        });
+      }
+    }
+
+    return groups;
   });
 
   dicePips(val: number): { cx: number; cy: number; r: number; red?: boolean }[] {
@@ -831,6 +974,70 @@ export class MonopolyBoardComponent {
       return { ...b, leftPct, topPct, colorHex };
     });
   });
+
+  readonly positionedMoneyAnims = computed(() => {
+    return this.moneyAnims().map((m) => {
+      const fromC = getTileCoords(m.fromTileId);
+      const fromX = ((fromC.col - 0.5) / 11) * 100;
+      const fromY = ((fromC.row - 0.5) / 11) * 100;
+      let toX: number | null = null;
+      let toY: number | null = null;
+      if (m.toTileId !== null) {
+        const toC = getTileCoords(m.toTileId);
+        toX = ((toC.col - 0.5) / 11) * 100;
+        toY = ((toC.row - 0.5) / 11) * 100;
+      }
+      return { ...m, fromX, fromY, toX, toY };
+    });
+  });
+
+  readonly positionedJailAnim = computed(() => {
+    const ja = this.jailAnim();
+    if (!ja) return null;
+    const player = this.state().players.find((p) => p.id === ja.playerId);
+    const colorHex = player ? getTokenColorDef(player.tokenColor).hex : '#EF4444';
+    const fromC = getTileCoords(ja.fromTileId);
+    const toC = getTileCoords(10);
+    return {
+      ...ja,
+      colorHex,
+      fromX: ((fromC.col - 0.5) / 11) * 100,
+      fromY: ((fromC.row - 0.5) / 11) * 100,
+      toX: ((toC.col - 0.5) / 11) * 100,
+      toY: ((toC.row - 0.5) / 11) * 100,
+    };
+  });
+
+  onBoardTouchStart(e: TouchEvent): void {
+    this.touchMoved = false;
+    this.isMultiTouch = e.touches.length > 1;
+  }
+
+  onBoardTouchMove(e: TouchEvent): void {
+    if (e.touches.length > 1) {
+      this.isMultiTouch = true;
+    } else {
+      this.touchMoved = true;
+    }
+  }
+
+  onBoardTouchEnd(e: TouchEvent): void {
+    if (this.isMultiTouch || this.touchMoved || e.touches.length > 0 || e.changedTouches.length !== 1) {
+      if (e.touches.length === 0) {
+        this.isMultiTouch = false;
+        this.touchMoved = false;
+      }
+      return;
+    }
+    const now = Date.now();
+    if (now - this.lastTouchEndAt < 350) {
+      e.preventDefault();
+      const target = e.target as HTMLElement | null;
+      const clickable = target?.closest('button, a') as HTMLElement | null;
+      if (clickable) clickable.click();
+    }
+    this.lastTouchEndAt = now;
+  }
 
   effectivePosition(p: MonopolyPlayer): number {
     return this.displayPositions()[p.id] ?? p.position;
