@@ -550,3 +550,24 @@
 .animate-mono-confetti {
   animation: monoConfettiFall 2.8s linear forwards;
 }
+
+/* Disable double-tap-to-zoom on mobile (keeps 2-finger pinch-zoom intact!) */
+html,
+body,
+button,
+a,
+input,
+select,
+textarea {
+  touch-action: manipulation;
+}
+
+/* Hide scrollbar cleanly while preserving touch/wheel scroll */
+.mono-hide-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.mono-hide-scrollbar::-webkit-scrollbar {
+  display: none;
+}

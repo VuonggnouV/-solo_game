@@ -183,6 +183,60 @@ import { ChessService } from '../../services/chess.service';
           </p>
         </section>
       </div>
+
+      <!-- Card 3: Play vs Bot -->
+      <section class="arena-panel mt-5 p-5 sm:p-6">
+        <div class="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
+          <div class="flex items-center gap-3">
+            <span
+              class="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border-2 border-emerald-500/50 bg-emerald-500/15 text-2xl"
+            >
+              🤖
+            </span>
+            <div>
+              <h2 class="font-display text-xl font-extrabold text-main">Chơi với Bot AI</h2>
+              <p class="text-xs sm:text-sm font-medium text-muted">
+                Luyện tập trực tiếp không cần chờ đối thủ — chọn độ khó và màu quân ở trên
+              </p>
+            </div>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              (click)="selectBotDifficulty('easy')"
+              class="arena-btn arena-btn-sm text-xs"
+              [class]="botDifficulty() === 'easy' ? 'border-emerald-500 bg-emerald-500/20 text-emerald-500' : 'arena-btn-secondary'"
+            >
+              Dễ
+            </button>
+            <button
+              type="button"
+              (click)="selectBotDifficulty('medium')"
+              class="arena-btn arena-btn-sm text-xs"
+              [class]="botDifficulty() === 'medium' ? 'border-amber-500 bg-amber-500/20 text-amber-500' : 'arena-btn-secondary'"
+            >
+              Trung bình
+            </button>
+            <button
+              type="button"
+              (click)="selectBotDifficulty('hard')"
+              class="arena-btn arena-btn-sm text-xs"
+              [class]="botDifficulty() === 'hard' ? 'border-rose-500 bg-rose-500/20 text-rose-500' : 'arena-btn-secondary'"
+            >
+              Khó
+            </button>
+
+            <button
+              type="button"
+              (click)="handlePlayWithBot()"
+              class="arena-btn arena-btn-primary text-sm px-5"
+            >
+              🤖 Đấu với Bot ngay
+            </button>
+          </div>
+        </div>
+      </section>
     </main>
   `,
 })
@@ -194,6 +248,7 @@ export class ChessLobbyComponent {
   readonly sound = inject(SoundService);
 
   readonly colorPref = signal<ColorPreference>('random');
+  readonly botDifficulty = signal<'easy' | 'medium' | 'hard'>('medium');
   readonly joinCode = signal<string>('');
   readonly creating = signal<boolean>(false);
   readonly joining = signal<boolean>(false);
@@ -216,6 +271,21 @@ export class ChessLobbyComponent {
   selectColor(pref: ColorPreference): void {
     this.sound.playClick();
     this.colorPref.set(pref);
+  }
+
+  selectBotDifficulty(diff: 'easy' | 'medium' | 'hard'): void {
+    this.sound.playClick();
+    this.botDifficulty.set(diff);
+  }
+
+  handlePlayWithBot(): void {
+    this.sound.playClick();
+    void this.router.navigate(['/chess/bot'], {
+      queryParams: {
+        difficulty: this.botDifficulty(),
+        side: this.colorPref(),
+      },
+    });
   }
 
   onCodeInput(value: string): void {

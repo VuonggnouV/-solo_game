@@ -8,6 +8,7 @@ import { ToastService } from '../../core/services/toast.service';
 import { BoardChatBubble, MonopolyBoardComponent } from './monopoly-board.component';
 import { STREET_GROUP_COLORS, getTileById } from './monopoly.data';
 import {
+  addBotPlayer,
   buildHouseOnTile,
   buyPendingProperty,
   canBuildHouse,
@@ -26,6 +27,7 @@ import {
   handlePhaseTimeout,
   mortgageTile,
   placeAuctionBid,
+  removeBotPlayer,
   resolveDiceRoll,
   sellHouseOnTile,
   skipPendingProperty,
@@ -164,13 +166,25 @@ const QUICK_REACTIONS = [
                   </h1>
                 </div>
 
-                <button
-                  type="button"
-                  (click)="copyInviteLink()"
-                  class="mono-candy-btn bg-sky-300 text-sm text-slate-950"
-                >
-                  Copy Link mời bạn
-                </button>
+                <div class="flex flex-wrap items-center gap-2">
+                  @if (isHost() && r.game_state.players.length < 4) {
+                    <button
+                      type="button"
+                      (click)="addBot()"
+                      [disabled]="busyAction()"
+                      class="mono-candy-btn bg-amber-300 text-sm text-slate-950"
+                    >
+                      + Thêm Bot
+                    </button>
+                  }
+                  <button
+                    type="button"
+                    (click)="copyInviteLink()"
+                    class="mono-candy-btn bg-sky-300 text-sm text-slate-950"
+                  >
+                    Copy Link mời bạn
+                  </button>
+                </div>
               </div>
 
               <!-- Player List & Color Selection -->
@@ -193,12 +207,26 @@ const QUICK_REACTIONS = [
                           @if (p.id === myId()) {
                             <span class="ml-1 rounded bg-slate-900 px-1.5 py-0.5 text-[10px] text-white">Bạn</span>
                           }
+                          @if (p.isBot) {
+                            <span class="ml-1 rounded bg-violet-600 px-1.5 py-0.5 text-[10px] text-white">BOT</span>
+                          }
                         </div>
                         <div class="text-xs font-bold text-slate-700">
-                          {{ p.id === r.host_id ? 'Chủ phòng' : 'Người chơi' }} • Màu {{ tokenColorDef(p.tokenColor).label }}
+                          {{ p.isBot ? 'Máy tự động' : p.id === r.host_id ? 'Chủ phòng' : 'Người chơi' }} • Màu {{ tokenColorDef(p.tokenColor).label }}
                         </div>
                       </div>
                     </div>
+
+                    @if (p.isBot && isHost()) {
+                      <button
+                        type="button"
+                        (click)="removeBot(p.id)"
+                        [disabled]="busyAction()"
+                        class="mono-candy-btn mono-candy-btn-sm bg-rose-300 text-xs text-slate-950 shrink-0 px-2.5"
+                      >
+                        Xóa
+                      </button>
+                    }
                   </div>
                 }
               </div>
@@ -302,6 +330,11 @@ const QUICK_REACTIONS = [
                       <span class="truncate text-xs sm:text-sm font-black text-slate-900">
                         {{ p.name }}
                       </span>
+                      @if (p.isBot) {
+                        <span class="shrink-0 rounded bg-violet-600 px-1 py-0.5 text-[9px] font-black text-white">
+                          BOT
+                        </span>
+                      }
                       <!-- Red AFK Countdown Warning (hidden at 0 AFK; shows 2 after 1st AFK, 1 after 2nd AFK) -->
                       @if (!p.bankrupt && p.afkCount > 0 && p.afkCount < 3) {
                         <span
@@ -711,14 +744,27 @@ const QUICK_REACTIONS = [
               <div class="p-4 text-center space-y-3">
                 <div class="rounded-xl border-2 border-slate-900 bg-[#FFFDF7] p-3">
                   <div class="text-xs font-bold text-slate-500 uppercase">Giá cao nhất hiện tại</div>
-                  <div class="font-mono text-2xl font-black text-emerald-700">
+                  <div class="font-mono text-2xl font-black text-emerald-700 my-0.5">
                     {{ auc.highestBid > 0 ? money(auc.highestBid) : 'Khởi điểm 10k' }}
                   </div>
-                  <div class="text-xs font-extrabold text-slate-700 mt-0.5">
+                  <div class="mt-1.5 flex items-center justify-center">
                     @if (auc.highestBidderId) {
-                      Người dẫn đầu: {{ playerNameById(auc.highestBidderId) }}
+                      <span
+                        class="inline-flex items-center gap-1.5 rounded-xl border-2 border-slate-900 bg-amber-200 px-3 py-1 text-xs sm:text-sm font-black text-slate-950 shadow-[0_0_12px_rgba(250,204,21,0.85),0_2px_0_#0F172A]"
+                      >
+                        <span
+                          class="h-3 w-3 shrink-0 rounded-full border border-slate-900"
+                          [style.background-color]="playerColorHexById(auc.highestBidderId)"
+                        ></span>
+                        <span>{{ playerNameById(auc.highestBidderId) }}</span>
+                        <span class="rounded-md bg-emerald-300 border border-slate-900 px-1.5 py-0.5 font-mono text-xs">
+                          hô {{ money(auc.highestBid) }}
+                        </span>
+                      </span>
                     } @else {
-                      Chưa có ai trả giá (Hết giờ sẽ thành Vô chủ)
+                      <span class="text-xs font-extrabold text-slate-600">
+                        Chưa có ai trả giá (Hết giờ sẽ thành Vô chủ)
+                      </span>
                     }
                   </div>
                 </div>
@@ -753,6 +799,53 @@ const QUICK_REACTIONS = [
                 } @else {
                   <p class="text-xs font-bold text-slate-500">Bạn đang xem trực tiếp phiên đấu giá.</p>
                 }
+              </div>
+            </div>
+          </div>
+        }
+
+        <!-- MODAL 4B: RENT PAID NOTICE (5s auto-close + 1 OK button + highlighted owner name) -->
+        @if (activeRentPopup(); as rentPop) {
+          <div class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 p-3 backdrop-blur-xs">
+            <div class="mono-card animate-pop-in w-[92vw] max-w-sm overflow-hidden bg-white text-center">
+              <div class="flex items-center justify-between border-b-2 border-slate-900 bg-rose-400 px-4 py-2.5 text-slate-950">
+                <span class="text-xs font-black uppercase tracking-wide">Trả tiền thuê đất</span>
+                <span class="rounded-lg border-2 border-slate-900 bg-white px-2 py-0.5 font-mono text-xs font-black text-slate-950">
+                  {{ rentPopupCountdownSec() }}s
+                </span>
+              </div>
+
+              <div class="p-4 space-y-3">
+                <p class="text-sm font-extrabold text-slate-800 leading-relaxed">
+                  Bạn vừa dừng tại
+                  <span class="font-black text-slate-950">{{ tileName(rentPop.tileId) }}</span>
+                  của
+                  <span
+                    class="inline-flex items-center gap-1 rounded-xl border-2 border-slate-900 px-2.5 py-0.5 text-sm font-black text-slate-950 shadow-[0_0_12px_rgba(250,204,21,0.85),0_2px_0_#0F172A] align-middle mx-0.5"
+                    [style.background-color]="playerLightBgById(rentPop.ownerId)"
+                  >
+                    <span
+                      class="h-2.5 w-2.5 shrink-0 rounded-full border border-slate-900"
+                      [style.background-color]="playerColorHexById(rentPop.ownerId)"
+                    ></span>
+                    <span>{{ playerNameById(rentPop.ownerId) }}</span>
+                  </span>
+                </p>
+
+                <div class="rounded-xl border-2 border-slate-900 bg-rose-50 py-2.5">
+                  <div class="text-[11px] font-extrabold uppercase text-rose-600">Tiền thuê bị trừ</div>
+                  <div class="font-mono text-2xl font-black text-rose-600">
+                    -{{ money(rentPop.amount) }}
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  (click)="dismissRentPopup()"
+                  class="mono-candy-btn w-full bg-amber-300 text-sm font-black text-slate-950"
+                >
+                  OK ({{ rentPopupCountdownSec() }}s)
+                </button>
               </div>
             </div>
           </div>
@@ -942,6 +1035,10 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
   readonly showGuide = signal<boolean>(false);
   readonly showPropertyModal = signal<boolean>(false);
   readonly showVictoryModal = signal<boolean>(false);
+  readonly activeRentPopup = signal<{ tileId: number; ownerId: string; amount: number; expiresAt: number } | null>(null);
+  private pendingRentNotice: { seq: number; payerId: string; ownerId: string; tileId: number; amount: number } | null = null;
+  private lastRentNoticeSeq = 0;
+  private rentPopupTimer: ReturnType<typeof setTimeout> | null = null;
   readonly showConfetti = signal<boolean>(false);
   readonly cardFaceRevealed = signal<boolean>(false);
   readonly inspectedTileId = signal<number | null>(null);
@@ -984,6 +1081,8 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
   private channel: RealtimeChannel | null = null;
   private tickInterval: ReturnType<typeof setInterval> | null = null;
   private waitingPollInterval: ReturnType<typeof setInterval> | null = null;
+  private botActionTimer: ReturnType<typeof setTimeout> | null = null;
+  private botAuctionCaps = new Map<string, number>();
   private lastAppliedVersion = -1;
   private lastAnimSeq = 0;
   private lastMoneySeq = 0;
@@ -1122,6 +1221,12 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
     return Math.max(0, Math.ceil((deadline - this.nowTick()) / 1000));
   });
 
+  readonly rentPopupCountdownSec = computed<number>(() => {
+    const pop = this.activeRentPopup();
+    if (!pop) return 0;
+    return Math.max(0, Math.ceil((pop.expiresAt - this.nowTick()) / 1000));
+  });
+
   readonly centerStatusHint = computed(() => {
     const st = this.room()?.game_state;
     if (!st) return '';
@@ -1227,6 +1332,14 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
       clearInterval(this.waitingPollInterval);
       this.waitingPollInterval = null;
     }
+    if (this.botActionTimer) {
+      clearTimeout(this.botActionTimer);
+      this.botActionTimer = null;
+    }
+    if (this.rentPopupTimer) {
+      clearTimeout(this.rentPopupTimer);
+      this.rentPopupTimer = null;
+    }
     if (this.channel) {
       this.monopolyService.removeChannel(this.channel);
       this.channel = null;
@@ -1275,6 +1388,18 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
       }
     }
 
+    // Queue Rent Paid Popup (5s auto-close + OK button) when local human pays rent
+    if (st.lastRentNotice && st.lastRentNotice.seq > this.lastRentNoticeSeq) {
+      this.lastRentNoticeSeq = st.lastRentNotice.seq;
+      if (!isInitial && st.lastRentNotice.payerId === this.myId()) {
+        if (this.isMovingAnim()) {
+          this.pendingRentNotice = st.lastRentNotice;
+        } else {
+          this.openRentPopup(st.lastRentNotice);
+        }
+      }
+    }
+
     // Trigger smooth 2-sided 3D card flip when a new card is drawn
     if (st.phase === 'card_reveal' && st.activeCard && st.activeCard.drawnAt !== this.lastCardDrawnAt) {
       this.lastCardDrawnAt = st.activeCard.drawnAt;
@@ -1293,6 +1418,9 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
       this.triggerConfetti();
       this.sound.playGameOver(st.winnerId === this.myId());
     }
+
+    // Host automatically drives fast Bot turns & random Bot auction bids
+    this.scheduleBotActionIfNeeded();
   }
 
   private syncAllPositionsImmediate(st: MonopolyGameState): void {
@@ -1317,6 +1445,12 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
         this.hoppingPlayerId.set(null);
         this.isMovingAnim.set(false);
         this.syncAllPositionsImmediate(this.room()?.game_state ?? st);
+        if (this.pendingRentNotice) {
+          const notice = this.pendingRentNotice;
+          this.pendingRentNotice = null;
+          this.openRentPopup(notice);
+        }
+        this.scheduleBotActionIfNeeded();
         return;
       }
       const pos = path[step++];
@@ -1441,11 +1575,11 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
 
     const r = this.room();
     const me = this.myPlayer();
+    const canDriveTimers = this.isHost() || Boolean(me && !me.bankrupt);
     if (
       !r ||
       r.status !== 'playing' ||
-      !me ||
-      me.bankrupt ||
+      !canDriveTimers ||
       this.busyAction() ||
       this.isDiceRolling() ||
       this.isRollLocked() ||
@@ -1488,6 +1622,222 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
       this.timeoutHandledVersion = st.version;
       const nextState = handlePhaseTimeout(st, now);
       this.commitGameState(nextState);
+    }
+  }
+
+  // Bot Management & Fast Autonomous Bot Runner (Host-driven)
+  async addBot(): Promise<void> {
+    const r = this.room();
+    if (!r || r.status !== 'waiting' || !this.isHost() || this.busyAction()) return;
+    if (r.game_state.players.length >= 4) return;
+    this.sound.playClick();
+    const nextState = addBotPlayer(r.game_state);
+    await this.commitGameState(nextState);
+  }
+
+  async removeBot(botId: string): Promise<void> {
+    const r = this.room();
+    if (!r || r.status !== 'waiting' || !this.isHost() || this.busyAction()) return;
+    this.sound.playClick();
+    const nextState = removeBotPlayer(r.game_state, botId);
+    await this.commitGameState(nextState);
+  }
+
+  private scheduleBotActionIfNeeded(): void {
+    if (this.botActionTimer) {
+      clearTimeout(this.botActionTimer);
+      this.botActionTimer = null;
+    }
+
+    const r = this.room();
+    if (!r || r.status !== 'playing' || !this.isHost()) return;
+    if (this.isMovingAnim() || this.isDiceRolling() || this.isRollLocked()) return;
+
+    const st = r.game_state;
+    const active = getActivePlayer(st);
+
+    // 1. Live Bankruptcy Auction: ANY alive Bot may randomly bid!
+    if (st.phase === 'auction' && st.auction) {
+      const aliveBots = st.players.filter((p) => p.isBot && !p.bankrupt);
+      if (aliveBots.length === 0) return;
+      const delay = 1100 + Math.floor(Math.random() * 900);
+      const scheduledVersion = st.version;
+      this.botActionTimer = setTimeout(() => {
+        this.botActionTimer = null;
+        void this.executeBotStep(scheduledVersion);
+      }, delay);
+      return;
+    }
+
+    // 2. Debt Resolution for a Bot debtor
+    if (st.phase === 'debt_resolution' && st.debt) {
+      const debtor = st.players.find((p) => p.id === st.debt!.debtorId);
+      if (!debtor?.isBot) return;
+      const scheduledVersion = st.version;
+      this.botActionTimer = setTimeout(() => {
+        this.botActionTimer = null;
+        void this.executeBotStep(scheduledVersion);
+      }, 1000);
+      return;
+    }
+
+    // 3. Normal Turn Phases for an Active Bot Player
+    if (!active || !active.isBot || active.bankrupt) return;
+
+    let delay = 1100;
+    if (st.phase === 'card_reveal') delay = 2800;
+    else if (st.phase === 'buy_decision') delay = 1150;
+    else if (st.phase === 'turn_end') delay = 1200;
+
+    const scheduledVersion = st.version;
+    this.botActionTimer = setTimeout(() => {
+      this.botActionTimer = null;
+      void this.executeBotStep(scheduledVersion);
+    }, delay);
+  }
+
+  private async executeBotStep(expectedVersion: number): Promise<void> {
+    const r = this.room();
+    if (!r || r.status !== 'playing' || !this.isHost()) return;
+    if (r.game_state.version !== expectedVersion) return;
+    if (this.busyAction() || this.isMovingAnim() || this.isDiceRolling()) return;
+
+    const st = r.game_state;
+
+    // A) Auction: Random Bot bidding for excitement!
+    if (st.phase === 'auction' && st.auction) {
+      const auc = st.auction;
+      const tile = getTileById(auc.currentTileId);
+      const basePrice = tile.price ?? 200;
+      const minBid = auc.highestBid === 0 ? 10 : auc.highestBid + 10;
+
+      const eligibleBots = st.players.filter(
+        (p) => p.isBot && !p.bankrupt && p.id !== auc.highestBidderId && p.cash >= minBid
+      );
+      if (eligibleBots.length === 0) return;
+
+      const bot = eligibleBots[Math.floor(Math.random() * eligibleBots.length)];
+      const capKey = `${auc.currentTileId}_${bot.id}`;
+      let cap = this.botAuctionCaps.get(capKey);
+      if (cap === undefined) {
+        // Random willingness between 45% and 125% of tile price
+        const mult = 0.45 + Math.random() * 0.8;
+        cap = Math.min(bot.cash - 50, Math.round((basePrice * mult) / 10) * 10);
+        this.botAuctionCaps.set(capKey, Math.max(0, cap));
+      }
+
+      if (minBid <= cap && Math.random() < 0.72) {
+        const increments: (10 | 50 | 100)[] = [10, 50, 100];
+        const validIncs = increments.filter((inc) => {
+          const target = auc.highestBid === 0 ? Math.max(10, inc) : auc.highestBid + inc;
+          return target <= cap! && target <= bot.cash;
+        });
+        const chosenInc =
+          validIncs.length > 0 ? validIncs[Math.floor(Math.random() * validIncs.length)] : 10;
+        const nextState = placeAuctionBid(st, bot.id, chosenInc);
+        await this.commitGameState(nextState);
+      }
+      return;
+    }
+
+    // B) Debt Resolution: Bot liquidates houses/properties or declares bankruptcy
+    if (st.phase === 'debt_resolution' && st.debt) {
+      const debtor = st.players.find((p) => p.id === st.debt!.debtorId);
+      if (!debtor?.isBot) return;
+
+      let cur = st;
+      const owned = getPlayerOwnedTileIds(cur, debtor.id);
+      for (const tid of owned) {
+        const p = cur.players.find((x) => x.id === debtor.id)!;
+        if (p.cash >= 0) break;
+        while (canSellHouse(cur, debtor.id, tid) && cur.players.find((x) => x.id === debtor.id)!.cash < 0) {
+          cur = sellHouseOnTile(cur, debtor.id, tid);
+        }
+      }
+      for (const tid of owned) {
+        const p = cur.players.find((x) => x.id === debtor.id)!;
+        if (p.cash >= 0) break;
+        if (canMortgageProperty(cur, debtor.id, tid)) {
+          cur = mortgageTile(cur, debtor.id, tid);
+        }
+      }
+
+      const finalDebtor = cur.players.find((x) => x.id === debtor.id)!;
+      if (finalDebtor.cash < 0) {
+        cur = declareBankruptcy(cur, debtor.id, cur.debt?.creditorId ?? null, cur.debt?.reason ?? 'Phá sản');
+      }
+      await this.commitGameState(cur);
+      return;
+    }
+
+    const active = getActivePlayer(st);
+    if (!active || !active.isBot || active.bankrupt) return;
+
+    // C) Fast Dice Roll (including Jail escape)
+    if (st.phase === 'await_roll' || st.phase === 'utility_card_roll') {
+      if (st.phase === 'await_roll' && active.isJailed) {
+        if (active.getOutOfJailCards.length > 0) {
+          await this.commitGameState(escapeJailWithCard(st));
+          return;
+        }
+        if (active.cash >= JAIL_FINE + 100 && Math.random() < 0.55) {
+          await this.commitGameState(escapeJailWithFine(st));
+          return;
+        }
+      }
+
+      const d1 = Math.floor(Math.random() * 6) + 1;
+      const d2 = Math.floor(Math.random() * 6) + 1;
+      this.isDiceRolling.set(true);
+      this.displayedDice.set([
+        Math.floor(Math.random() * 6) + 1,
+        Math.floor(Math.random() * 6) + 1,
+      ]);
+
+      setTimeout(async () => {
+        this.isDiceRolling.set(false);
+        this.displayedDice.set([d1, d2]);
+        this.diceJustLanded.set(true);
+        setTimeout(() => this.diceJustLanded.set(false), 260);
+
+        const latest = this.room()?.game_state;
+        if (!latest || latest.version !== expectedVersion) return;
+        const nextState = resolveDiceRoll(latest, d1, d2);
+        await this.commitGameState(nextState);
+      }, 750);
+      return;
+    }
+
+    // D) Buy Decision: Random for excitement!
+    if (st.phase === 'buy_decision' && st.pendingBuyTileId !== null) {
+      const tile = getTileById(st.pendingBuyTileId);
+      const price = tile.price ?? 0;
+      const wantsToBuy = active.cash >= price && Math.random() < 0.65;
+      const nextState = wantsToBuy ? buyPendingProperty(st) : skipPendingProperty(st);
+      await this.commitGameState(nextState);
+      return;
+    }
+
+    // E) Card Reveal: Auto-confirm after short pause
+    if (st.phase === 'card_reveal') {
+      await this.commitGameState(confirmActiveCard(st));
+      return;
+    }
+
+    // F) Turn End: Optionally build 1 house if monopoly + spare cash, then end turn immediately
+    if (st.phase === 'turn_end') {
+      let cur = st;
+      if (Math.random() < 0.5) {
+        const buildable = getPlayerOwnedTileIds(cur, active.id).filter((tid) => {
+          const t = getTileById(tid);
+          return canBuildHouse(cur, active.id, tid) && active.cash >= (t.buildCost ?? 9999) + 150;
+        });
+        if (buildable.length > 0) {
+          const pick = buildable[Math.floor(Math.random() * buildable.length)];
+          cur = buildHouseOnTile(cur, active.id, pick);
+        }
+      }
+      await this.commitGameState(endPlayerTurn(cur));
     }
   }
 
@@ -1843,9 +2193,43 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
     return this.room()?.game_state.players.find((p) => p.id === id)?.name ?? '';
   }
 
+  private openRentPopup(notice: { tileId: number; ownerId: string; amount: number }): void {
+    if (this.rentPopupTimer) {
+      clearTimeout(this.rentPopupTimer);
+      this.rentPopupTimer = null;
+    }
+    const now = Date.now();
+    this.nowTick.set(now);
+    this.activeRentPopup.set({
+      tileId: notice.tileId,
+      ownerId: notice.ownerId,
+      amount: notice.amount,
+      expiresAt: now + 5000,
+    });
+    this.rentPopupTimer = setTimeout(() => {
+      this.rentPopupTimer = null;
+      this.activeRentPopup.set(null);
+    }, 5000);
+  }
+
+  dismissRentPopup(): void {
+    this.sound.playClick();
+    if (this.rentPopupTimer) {
+      clearTimeout(this.rentPopupTimer);
+      this.rentPopupTimer = null;
+    }
+    this.activeRentPopup.set(null);
+  }
+
   playerColorHexById(id: string | null): string {
     if (!id) return '#94A3B8';
     const player = this.room()?.game_state.players.find((p) => p.id === id);
     return player ? getTokenColorDef(player.tokenColor).hex : '#94A3B8';
+  }
+
+  playerLightBgById(id: string | null): string {
+    if (!id) return '#F1F5F9';
+    const player = this.room()?.game_state.players.find((p) => p.id === id);
+    return player ? getTokenColorDef(player.tokenColor).lightBg : '#F1F5F9';
   }
 }

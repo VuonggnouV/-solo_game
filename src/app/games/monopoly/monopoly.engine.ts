@@ -23,6 +23,7 @@ import {
   STARTING_CASH,
   StreetColorGroup,
   TOKEN_COLORS,
+  TURN_END_TIMEOUT_MS,
   TokenColorId,
   formatMonopolyMoney,
 } from './monopoly.models';
@@ -42,6 +43,7 @@ function shuffle<T>(items: readonly T[]): T[] {
 
 let moneyEventSeq = 1;
 let moveAnimSeq = 1;
+let rentNoticeSeq = 1;
 
 function pushMoneyDelta(state: MonopolyGameState, playerId: string, delta: number): void {
   if (delta === 0) return;
@@ -52,6 +54,16 @@ function pushMoneyDelta(state: MonopolyGameState, playerId: string, delta: numbe
 
 function bumpVersion(state: MonopolyGameState): MonopolyGameState {
   state.version = (state.version ?? 0) + 1;
+  if (state.status !== 'waiting' && state.lastMessage) {
+    const log = state.eventLog ? [...state.eventLog] : [];
+    if (log[log.length - 1] !== state.lastMessage) {
+      log.push(state.lastMessage);
+      if (log.length > 120) {
+        log.splice(0, log.length - 120);
+      }
+      state.eventLog = log;
+    }
+  }
   return state;
 }
 
@@ -101,6 +113,50 @@ export function createWaitingGameState(
   };
 }
 
+const BOT_PRESET_NAMES = ['Bot Tỉ Phú', 'Bot Quy Nhơn', 'Bot Đại Gia', 'Bot Bất Động Sản'];
+
+export function addBotPlayer(state: MonopolyGameState): MonopolyGameState {
+  if (state.status !== 'waiting' || state.players.length >= 4) return state;
+  const next = cloneState(state);
+  const takenColors = new Set(next.players.map((p) => p.tokenColor));
+  const freeColor =
+    TOKEN_COLORS.find((c) => !takenColors.has(c.id))?.id ?? TOKEN_COLORS[next.players.length % TOKEN_COLORS.length].id;
+
+  const existingNames = new Set(next.players.map((p) => p.name));
+  const botName =
+    BOT_PRESET_NAMES.find((n) => !existingNames.has(n)) ?? `Bot ${next.players.length + 1}`;
+  const botId = `bot_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+
+  next.players.push({
+    id: botId,
+    name: botName,
+    isGuest: false,
+    isBot: true,
+    tokenColor: freeColor,
+    cash: STARTING_CASH,
+    position: 0,
+    isJailed: false,
+    jailTurns: 0,
+    getOutOfJailCards: [],
+    skipNextTurn: false,
+    bankrupt: false,
+    afkCount: 0,
+    consecutiveDoubles: 0,
+  });
+  next.lastMessage = `Đã thêm ${botName} vào phòng.`;
+  return bumpVersion(next);
+}
+
+export function removeBotPlayer(state: MonopolyGameState, botId: string): MonopolyGameState {
+  if (state.status !== 'waiting') return state;
+  const next = cloneState(state);
+  const target = next.players.find((p) => p.id === botId && p.isBot);
+  if (!target) return state;
+  next.players = next.players.filter((p) => p.id !== botId);
+  next.lastMessage = `Đã xóa ${target.name} khỏi phòng.`;
+  return bumpVersion(next);
+}
+
 export function startMonopolyMatch(state: MonopolyGameState, now = Date.now()): MonopolyGameState {
   const next = cloneState(state);
   const shuffledPlayers = shuffle(next.players).map((p) => ({
@@ -135,6 +191,8 @@ export function startMonopolyMatch(state: MonopolyGameState, now = Date.now()): 
   next.auction = null;
   next.lastMoveAnim = null;
   next.recentMoneyDeltas = [];
+  next.lastRentNotice = null;
+  next.eventLog = [];
   next.winnerId = null;
   next.finishReason = null;
   next.lastMessage = `Trận đấu bắt đầu! Lượt đầu tiên thuộc về ${shuffledPlayers[0].name}.`;
@@ -320,7 +378,7 @@ function setDebtOrContinue(
       state.phaseDeadlineAt = now + PHASE_TIMEOUT_MS;
     } else {
       state.phase = 'turn_end';
-      state.phaseDeadlineAt = now + PHASE_TIMEOUT_MS;
+      state.phaseDeadlineAt = now + TURN_END_TIMEOUT_MS;
     }
   }
 }
@@ -394,7 +452,7 @@ function resolveTileLanding(
         advanceTurnInternal(state, now);
       } else {
         state.phase = 'turn_end';
-        state.phaseDeadlineAt = now + PHASE_TIMEOUT_MS;
+        state.phaseDeadlineAt = now + TURN_END_TIMEOUT_MS;
       }
       return;
     }
@@ -475,6 +533,13 @@ function resolveTileLanding(
         owner.cash += rent;
         pushMoneyDelta(state, owner.id, rent);
       }
+      state.lastRentNotice = {
+        seq: ++rentNoticeSeq,
+        payerId: player.id,
+        ownerId: prop.ownerId,
+        tileId: tile.id,
+        amount: rent,
+      };
       state.lastMessage = `${player.name} trả ${formatMonopolyMoney(rent)} tiền thuê tại ${tile.name} cho ${owner?.name ?? 'chủ đất'}.`;
       if (autoEnd && player.cash >= 0) {
         advanceTurnInternal(state, now);
@@ -514,6 +579,13 @@ export function resolveDiceRoll(
       owner.cash += rent;
       pushMoneyDelta(next, owner.id, rent);
     }
+    next.lastRentNotice = {
+      seq: ++rentNoticeSeq,
+      payerId: player.id,
+      ownerId: next.pendingUtilityOwnerId,
+      tileId: player.position,
+      amount: rent,
+    };
     next.pendingUtilityOwnerId = null;
     next.lastMessage = `${player.name} gieo được ${d1} + ${d2} = ${diceSum}, trả ${formatMonopolyMoney(rent)} cho ${owner?.name ?? 'chủ đất'}.`;
     const retPhase: 'await_roll' | 'turn_end' = next.extraRollEarned ? 'await_roll' : 'turn_end';
@@ -858,7 +930,7 @@ export function buyPendingProperty(state: MonopolyGameState, now = Date.now()): 
     : `${player.name} đã mua ${tile.name} với giá ${formatMonopolyMoney(price)}.`;
 
   next.phase = next.extraRollEarned ? 'await_roll' : 'turn_end';
-  next.phaseDeadlineAt = now + PHASE_TIMEOUT_MS;
+  next.phaseDeadlineAt = now + (next.phase === 'turn_end' ? TURN_END_TIMEOUT_MS : PHASE_TIMEOUT_MS);
   return bumpVersion(next);
 }
 
@@ -881,7 +953,7 @@ export function skipPendingProperty(
     advanceTurnInternal(next, now);
   } else {
     next.phase = next.extraRollEarned ? 'await_roll' : 'turn_end';
-    next.phaseDeadlineAt = now + PHASE_TIMEOUT_MS;
+    next.phaseDeadlineAt = now + (next.phase === 'turn_end' ? TURN_END_TIMEOUT_MS : PHASE_TIMEOUT_MS);
   }
   return bumpVersion(next);
 }
@@ -889,7 +961,8 @@ export function skipPendingProperty(
 export function buildHouseOnTile(
   state: MonopolyGameState,
   playerId: string,
-  tileId: number
+  tileId: number,
+  now = Date.now()
 ): MonopolyGameState {
   if (!canBuildHouse(state, playerId, tileId)) return state;
   const next = cloneState(state);
@@ -902,6 +975,9 @@ export function buildHouseOnTile(
   next.properties[tileId].houses += 1;
   const label = next.properties[tileId].houses === 5 ? 'Khách sạn' : `${next.properties[tileId].houses} nhà`;
   next.lastMessage = `${player.name} xây thêm tại ${tile.name} (${label}).`;
+  if (next.phase === 'turn_end') {
+    next.phaseDeadlineAt = now + TURN_END_TIMEOUT_MS;
+  }
   return bumpVersion(next);
 }
 
@@ -922,6 +998,9 @@ export function sellHouseOnTile(
   pushMoneyDelta(next, player.id, refund);
   next.lastMessage = `${player.name} bán 1 nhà tại ${tile.name} (+${formatMonopolyMoney(refund)}).`;
   resolveDebtIfCleared(next, player, now);
+  if (next.phase === 'turn_end') {
+    next.phaseDeadlineAt = now + TURN_END_TIMEOUT_MS;
+  }
   return bumpVersion(next);
 }
 
@@ -942,13 +1021,17 @@ export function mortgageTile(
   pushMoneyDelta(next, player.id, payout);
   next.lastMessage = `${player.name} thế chấp ${tile.name} (+${formatMonopolyMoney(payout)}).`;
   resolveDebtIfCleared(next, player, now);
+  if (next.phase === 'turn_end') {
+    next.phaseDeadlineAt = now + TURN_END_TIMEOUT_MS;
+  }
   return bumpVersion(next);
 }
 
 export function unmortgageTile(
   state: MonopolyGameState,
   playerId: string,
-  tileId: number
+  tileId: number,
+  now = Date.now()
 ): MonopolyGameState {
   if (!canUnmortgageProperty(state, playerId, tileId)) return state;
   const next = cloneState(state);
@@ -960,6 +1043,9 @@ export function unmortgageTile(
   player.cash -= cost;
   pushMoneyDelta(next, player.id, -cost);
   next.lastMessage = `${player.name} chuộc lại ${tile.name} (-${formatMonopolyMoney(cost)}).`;
+  if (next.phase === 'turn_end') {
+    next.phaseDeadlineAt = now + TURN_END_TIMEOUT_MS;
+  }
   return bumpVersion(next);
 }
 
@@ -968,7 +1054,7 @@ function resolveDebtIfCleared(state: MonopolyGameState, player: MonopolyPlayer, 
     const retPhase = state.debt.returnPhase;
     state.debt = null;
     state.phase = retPhase;
-    state.phaseDeadlineAt = now + PHASE_TIMEOUT_MS;
+    state.phaseDeadlineAt = now + (retPhase === 'turn_end' ? TURN_END_TIMEOUT_MS : PHASE_TIMEOUT_MS);
     state.lastMessage = `${player.name} đã xoay đủ tiền trả nợ!`;
   }
 }

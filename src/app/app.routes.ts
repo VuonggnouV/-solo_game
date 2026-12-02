@@ -16,6 +16,14 @@ export const routes: Routes = [
     title: 'Cờ Vua — Sảnh phòng | PlayBox',
   },
   {
+    path: 'chess/bot',
+    loadComponent: () =>
+      import('./games/chess/components/chess-bot-room/chess-bot-room.component').then(
+        (m) => m.ChessBotRoomComponent
+      ),
+    title: 'Cờ Vua vs Bot AI | PlayBox',
+  },
+  {
     path: 'chess/:roomCode',
     loadComponent: () =>
       import('./games/chess/components/chess-room/chess-room.component').then(
@@ -30,6 +38,14 @@ export const routes: Routes = [
         (m) => m.XiangqiLobbyComponent
       ),
     title: 'Cờ Tướng — Sảnh phòng | PlayBox',
+  },
+  {
+    path: 'xiangqi/bot',
+    loadComponent: () =>
+      import('./games/xiangqi/components/xiangqi-bot-room/xiangqi-bot-room.component').then(
+        (m) => m.XiangqiBotRoomComponent
+      ),
+    title: 'Cờ Tướng vs Bot AI | PlayBox',
   },
   {
     path: 'xiangqi/:roomCode',

@@ -1,4 +1,4 @@
-import { Component, computed, input, output } from '@angular/core';
+import { Component, ElementRef, computed, effect, input, output, viewChild } from '@angular/core';
 import { MONOPOLY_TILES, STREET_GROUP_COLORS, getTileById } from './monopoly.data';
 import {
   MonopolyGameState,
@@ -160,14 +160,20 @@ function getTileCoords(tileId: number): { row: number; col: number } {
                   }
                 </div>
 
-                <!-- Owner Strip / Mortgaged Label -->
+                <!-- Bright Glowing Owner Strip / Mortgaged Label -->
                 @if (propertyOf(item.tile.id); as prop) {
                   <div
-                    class="flex h-[15%] w-full shrink-0 items-center justify-center border-t border-slate-900/50"
+                    class="relative flex h-[19%] w-full shrink-0 items-center justify-center overflow-hidden border-t-[1.5px] border-white/80"
                     [style.background-color]="ownerColorHex(prop.ownerId)"
+                    [style.box-shadow]="
+                      'inset 0 2px 3px rgba(255,255,255,0.85), 0 0 8px ' + ownerColorHex(prop.ownerId)
+                    "
                   >
+                    <span
+                      class="pointer-events-none absolute inset-x-0 top-0 h-[45%] bg-gradient-to-b from-white/55 to-transparent"
+                    ></span>
                     @if (prop.mortgaged) {
-                      <span class="text-[5px] font-black uppercase text-white bg-slate-900/85 px-0.5 rounded-xs leading-none">
+                      <span class="relative z-10 text-[5px] font-black uppercase text-white bg-slate-900/85 px-0.5 rounded-xs leading-none">
                         TC
                       </span>
                     }
@@ -222,15 +228,70 @@ function getTileCoords(tileId: number): { row: number; col: number } {
                 }
               </div>
 
-              <!-- 2 Cartoon 3D Dice -->
+              <!-- Highlighted Active Turn / Auction Leader Pill -->
+              @if (centerHighlight(); as hl) {
+                <div
+                  class="flex max-w-[248px] flex-wrap items-center justify-center gap-1 rounded-2xl border-2 border-slate-900 px-2.5 py-1 text-[11px] sm:text-xs font-black text-slate-950 shadow-[0_0_14px_rgba(250,204,21,0.85),0_2px_0_#0F172A]"
+                  [style.background-color]="hl.bgHex"
+                >
+                  <span class="text-[9px] sm:text-[10px] font-extrabold uppercase tracking-wide text-slate-700">
+                    {{ hl.prefix }}:
+                  </span>
+                  <span class="inline-flex items-center gap-1 rounded-lg border border-slate-900 bg-white px-1.5 py-0.5 shadow-[0_0_8px_rgba(250,204,21,0.65)]">
+                    <span
+                      class="h-2.5 w-2.5 shrink-0 rounded-full border border-slate-900"
+                      [style.background-color]="hl.colorHex"
+                    ></span>
+                    <span class="max-w-[115px] truncate font-black text-slate-950">
+                      {{ hl.name }}
+                    </span>
+                    @if (hl.amount) {
+                      <span class="rounded bg-emerald-300 px-1 font-mono text-[10px] sm:text-xs font-black text-slate-950">
+                        {{ hl.amount }}
+                      </span>
+                    }
+                  </span>
+                </div>
+              }
+
+              <!-- 2 Cartoon 3D Pipped Dice (Face 1 = Red Dot!) -->
               <div class="flex items-center justify-center gap-3 my-0.5">
                 @for (val of displayedDice(); track $index) {
                   <div
-                    class="flex h-11 w-11 sm:h-13 sm:w-13 items-center justify-center rounded-2xl border-[2.5px] border-slate-900 bg-white font-mono text-xl sm:text-2xl font-black text-slate-900 shadow-[0_4px_0_#0F172A]"
+                    class="relative flex h-12 w-12 sm:h-14 sm:w-14 items-center justify-center rounded-2xl border-[2.5px] border-slate-900 bg-gradient-to-br from-white via-[#FFFDF7] to-slate-200/80 shadow-[0_4px_0_#0F172A,inset_0_2px_3px_rgba(255,255,255,0.95)]"
                     [class.animate-mono-dice-shake]="isDiceRolling()"
                     [class.animate-mono-dice-land]="diceJustLanded()"
+                    [attr.aria-label]="'Xúc xắc ' + val"
                   >
-                    {{ val }}
+                    <svg viewBox="0 0 48 48" class="h-full w-full p-1" aria-hidden="true">
+                      <!-- Subtle inner rounded bevel -->
+                      <rect
+                        x="3"
+                        y="3"
+                        width="42"
+                        height="42"
+                        rx="9"
+                        fill="none"
+                        stroke="rgba(15,23,42,0.08)"
+                        stroke-width="1.5"
+                      />
+                      @for (pip of dicePips(val); track $index) {
+                        <circle
+                          [attr.cx]="pip.cx"
+                          [attr.cy]="pip.cy"
+                          [attr.r]="pip.r"
+                          [attr.fill]="pip.red ? '#EF4444' : '#0F172A'"
+                          [attr.stroke]="pip.red ? '#991B1B' : '#020617'"
+                          stroke-width="1.2"
+                        />
+                        <circle
+                          [attr.cx]="pip.cx - pip.r * 0.28"
+                          [attr.cy]="pip.cy - pip.r * 0.28"
+                          [attr.r]="pip.r * 0.26"
+                          fill="rgba(255,255,255,0.55)"
+                        />
+                      }
+                    </svg>
                   </div>
                 }
               </div>
@@ -274,12 +335,41 @@ function getTileCoords(tileId: number): { row: number; col: number } {
                 </div>
               }
 
-              <!-- 1-Line Clean Event Ticker -->
-              <p
-                class="line-clamp-2 max-w-[235px] rounded-lg bg-white/90 px-2.5 py-1 text-[11px] sm:text-xs font-extrabold text-slate-800 border border-slate-900/20"
+              <!-- Scrollable Event History Box (Newest on Top, Compact Colored Pawn Chips, Hidden Scrollbar) -->
+              <div
+                #eventHistoryBox
+                class="mono-hide-scrollbar mt-2 sm:mt-3 w-full max-w-[275px] sm:max-w-[305px] max-h-[76px] sm:max-h-[120px] overflow-y-auto overscroll-contain rounded-xl border-2 border-slate-900/25 bg-white/90 px-2 py-1.5 text-left shadow-inner space-y-1"
               >
-                {{ state().lastMessage }}
-              </p>
+                @for (entry of eventHistoryItems(); track $index; let first = $first) {
+                  <div
+                    class="rounded-lg px-1.5 py-0.5 text-[10px] sm:text-[11px] leading-snug font-semibold transition-colors"
+                    [class]="
+                      first
+                        ? 'bg-amber-100/90 text-slate-950 border border-amber-400/70'
+                        : 'text-slate-700'
+                    "
+                  >
+                    @for (seg of entry; track $index) {
+                      @if (seg.playerColorHex) {
+                        <span
+                          class="inline-flex items-center justify-center rounded-md border border-slate-900/50 px-1 py-0.5 mx-0.5 align-middle"
+                          [style.background-color]="seg.playerLightBg"
+                          [title]="seg.playerName"
+                        >
+                          <svg viewBox="0 0 24 24" class="h-3 w-3 shrink-0" aria-hidden="true">
+                            <circle cx="12" cy="7" r="4.5" [attr.fill]="seg.playerColorHex" stroke="#0F172A" stroke-width="2" />
+                            <path d="M5 20c0-4.2 3.1-7.5 7-7.5s7 3.3 7 7.5H5z" [attr.fill]="seg.playerColorHex" stroke="#0F172A" stroke-width="2" />
+                          </svg>
+                        </span>
+                      } @else if (seg.boldCard) {
+                        <strong class="font-black text-slate-950">{{ seg.text }}</strong>
+                      } @else {
+                        <span>{{ seg.text }}</span>
+                      }
+                    }
+                  </div>
+                }
+              </div>
             </div>
           </div>
         </div>
@@ -424,6 +514,204 @@ export class MonopolyBoardComponent {
   readonly boardLayout = BOARD_LAYOUT;
 
   readonly alivePlayers = computed(() => this.state().players.filter((p) => !p.bankrupt));
+
+  readonly centerHighlight = computed(() => {
+    const s = this.state();
+    if (s.status !== 'playing') return null;
+
+    if (s.phase === 'auction' && s.auction) {
+      const bidder = s.auction.highestBidderId
+        ? s.players.find((p) => p.id === s.auction!.highestBidderId)
+        : null;
+      if (bidder) {
+        const def = getTokenColorDef(bidder.tokenColor);
+        return {
+          prefix: 'Đấu giá dẫn đầu',
+          name: bidder.name,
+          amount: formatMonopolyMoney(s.auction.highestBid),
+          colorHex: def.hex,
+          bgHex: '#FEF08A',
+        };
+      }
+      return {
+        prefix: 'Đấu giá',
+        name: 'Chưa có ai hô giá',
+        amount: null as string | null,
+        colorHex: '#F59E0B',
+        bgHex: '#FEF3C7',
+      };
+    }
+
+    const active = s.players[s.currentTurnIndex];
+    if (!active) return null;
+    const def = getTokenColorDef(active.tokenColor);
+
+    const prefixMap: Record<string, string> = {
+      await_roll: 'Lượt thảy xúc xắc',
+      utility_card_roll: 'Gieo tính tiền',
+      buy_decision: 'Đang chọn mua',
+      card_reveal: 'Vừa rút thẻ',
+      debt_resolution: 'Đang xoay tiền',
+      turn_end: 'Lượt của',
+    };
+
+    return {
+      prefix: prefixMap[s.phase] ?? 'Lượt của',
+      name: active.name,
+      amount: null as string | null,
+      colorHex: def.hex,
+      bgHex: def.lightBg,
+    };
+  });
+
+  readonly eventHistoryBox = viewChild<ElementRef<HTMLDivElement>>('eventHistoryBox');
+
+  constructor() {
+    effect(() => {
+      // Auto-scroll history box to the top (newest event) whenever eventHistoryItems updates
+      this.eventHistoryItems();
+      const el = this.eventHistoryBox()?.nativeElement;
+      if (el) {
+        queueMicrotask(() => {
+          el.scrollTop = 0;
+        });
+      }
+    });
+  }
+
+  readonly eventHistoryItems = computed(() => {
+    const s = this.state();
+    const rawLog = (s.eventLog && s.eventLog.length > 0 ? s.eventLog : s.lastMessage ? [s.lastMessage] : []).slice().reverse();
+    const players = [...s.players].sort((a, b) => b.name.length - a.name.length);
+    const escapedPlayers = players
+      .map((p) => p.name.trim())
+      .filter(Boolean)
+      .map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+
+    const cardKeywords = ['Thẻ Cơ Hội', 'Thẻ Khí Vận', 'thẻ Cơ Hội', 'thẻ Khí Vận', 'Cơ Hội', 'Khí Vận'];
+    const allTokens = [...escapedPlayers, ...cardKeywords];
+    const regex =
+      allTokens.length > 0
+        ? new RegExp(`(?<![\\p{L}\\p{N}_])(${allTokens.join('|')})(?![\\p{L}\\p{N}_])`, 'gu')
+        : null;
+
+    type LogSegment = {
+      text: string;
+      playerName: string;
+      playerColorHex: string | null;
+      playerLightBg: string | null;
+      boldCard: boolean;
+    };
+
+    const compactText = (raw: string): string =>
+      raw
+        // Strip trailing price clauses so entries stay compact on 1 line
+        .replace(/\s*\(Giá\s+[^)]+\)\.?/gi, '')
+        .replace(/\s*với giá\s+[0-9a-zA-Ztr]+\.?/gi, '')
+        .replace(/\s*\([+-]?[0-9a-zA-Ztr]+\)\.?$/gi, '')
+        .replace(/:\s*-[0-9a-zA-Ztr]+\.?$/gi, '')
+        .replace(/\s+tiền thuê tại\s+/gi, ' thuê ')
+        .replace(/\.$/, '')
+        .trim();
+
+    return rawLog.map((rawMsg) => {
+      const msg = compactText(rawMsg);
+      if (!regex) {
+        return [{ text: msg, playerName: '', playerColorHex: null, playerLightBg: null, boldCard: false }];
+      }
+      regex.lastIndex = 0;
+      const segments: LogSegment[] = [];
+      let lastIndex = 0;
+      let match: RegExpExecArray | null;
+
+      while ((match = regex.exec(msg)) !== null) {
+        if (match.index > lastIndex) {
+          segments.push({
+            text: msg.slice(lastIndex, match.index),
+            playerName: '',
+            playerColorHex: null,
+            playerLightBg: null,
+            boldCard: false,
+          });
+        }
+        const matchedText = match[0];
+        const player = players.find((p) => p.name === matchedText);
+        if (player) {
+          const def = getTokenColorDef(player.tokenColor);
+          segments.push({
+            text: '',
+            playerName: player.name,
+            playerColorHex: def.hex,
+            playerLightBg: def.lightBg,
+            boldCard: false,
+          });
+        } else {
+          segments.push({
+            text: matchedText,
+            playerName: '',
+            playerColorHex: null,
+            playerLightBg: null,
+            boldCard: true,
+          });
+        }
+        lastIndex = match.index + matchedText.length;
+      }
+
+      if (lastIndex < msg.length) {
+        segments.push({
+          text: msg.slice(lastIndex),
+          playerName: '',
+          playerColorHex: null,
+          playerLightBg: null,
+          boldCard: false,
+        });
+      }
+      return segments;
+    });
+  });
+
+  dicePips(val: number): { cx: number; cy: number; r: number; red?: boolean }[] {
+    switch (val) {
+      case 1:
+        return [{ cx: 24, cy: 24, r: 6.5, red: true }];
+      case 2:
+        return [
+          { cx: 14.5, cy: 14.5, r: 4.3 },
+          { cx: 33.5, cy: 33.5, r: 4.3 },
+        ];
+      case 3:
+        return [
+          { cx: 14, cy: 14, r: 4.1 },
+          { cx: 24, cy: 24, r: 4.1 },
+          { cx: 34, cy: 34, r: 4.1 },
+        ];
+      case 4:
+        return [
+          { cx: 14.5, cy: 14.5, r: 4.2 },
+          { cx: 33.5, cy: 14.5, r: 4.2 },
+          { cx: 14.5, cy: 33.5, r: 4.2 },
+          { cx: 33.5, cy: 33.5, r: 4.2 },
+        ];
+      case 5:
+        return [
+          { cx: 14, cy: 14, r: 4.0 },
+          { cx: 34, cy: 14, r: 4.0 },
+          { cx: 24, cy: 24, r: 4.0 },
+          { cx: 14, cy: 34, r: 4.0 },
+          { cx: 34, cy: 34, r: 4.0 },
+        ];
+      case 6:
+      default:
+        return [
+          { cx: 15, cy: 13, r: 3.9 },
+          { cx: 15, cy: 24, r: 3.9 },
+          { cx: 15, cy: 35, r: 3.9 },
+          { cx: 33, cy: 13, r: 3.9 },
+          { cx: 33, cy: 24, r: 3.9 },
+          { cx: 33, cy: 35, r: 3.9 },
+        ];
+    }
+  }
 
   readonly jailedPlayers = computed(() =>
     this.alivePlayers().filter((p) => this.effectivePosition(p) === 10 && p.isJailed)
