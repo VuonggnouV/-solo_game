@@ -1683,20 +1683,60 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
     }
 
     if (!isInitial) {
+      const tileDelayCount = new Map<number, number>();
+      const nextDelayForTile = (tileId: number): number => {
+        const count = tileDelayCount.get(tileId) ?? 0;
+        tileDelayCount.set(tileId, count + 1);
+        return count * 700;
+      };
+
       if (rentNoticeHandled) {
+        // Show any non-rent bonus (e.g. +200k pass GO) staggered cleanly before/after rent fly
+        for (const d of newDeltas) {
+          if (
+            d.playerId === rentNoticeHandled.payerId &&
+            d.delta === -rentNoticeHandled.amount
+          ) {
+            continue;
+          }
+          if (
+            d.playerId === rentNoticeHandled.ownerId &&
+            d.delta === rentNoticeHandled.amount
+          ) {
+            continue;
+          }
+          const p = st.players.find((x) => x.id === d.playerId);
+          if (!p) continue;
+          const sign = d.delta > 0 ? '+' : '';
+          this.spawnBoardMoneyAnim(
+            `${sign}${formatMonopolyMoney(d.delta)}`,
+            d.delta > 0,
+            p.position,
+            null,
+            nextDelayForTile(p.position)
+          );
+        }
+
         const owner = st.players.find((p) => p.id === rentNoticeHandled!.ownerId);
         this.spawnBoardMoneyAnim(
           formatMonopolyMoney(rentNoticeHandled.amount),
           false,
           rentNoticeHandled.tileId,
-          owner ? owner.position : null
+          owner ? owner.position : null,
+          nextDelayForTile(rentNoticeHandled.tileId)
         );
       } else {
         for (const d of newDeltas) {
           const p = st.players.find((x) => x.id === d.playerId);
           if (!p) continue;
           const sign = d.delta > 0 ? '+' : '';
-          this.spawnBoardMoneyAnim(`${sign}${formatMonopolyMoney(d.delta)}`, d.delta > 0, p.position, null);
+          this.spawnBoardMoneyAnim(
+            `${sign}${formatMonopolyMoney(d.delta)}`,
+            d.delta > 0,
+            p.position,
+            null,
+            nextDelayForTile(p.position)
+          );
         }
       }
     }
@@ -1727,13 +1767,21 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
     text: string,
     positive: boolean,
     fromTileId: number,
-    toTileId: number | null
+    toTileId: number | null,
+    delayMs = 0
   ): void {
-    const id = this.boardAnimNextId++;
-    this.boardMoneyAnims.update((list) => [...list, { id, text, positive, fromTileId, toTileId }]);
-    setTimeout(() => {
-      this.boardMoneyAnims.update((list) => list.filter((x) => x.id !== id));
-    }, 2600);
+    const trigger = () => {
+      const id = this.boardAnimNextId++;
+      this.boardMoneyAnims.update((list) => [...list, { id, text, positive, fromTileId, toTileId }]);
+      setTimeout(() => {
+        this.boardMoneyAnims.update((list) => list.filter((x) => x.id !== id));
+      }, 2600);
+    };
+    if (delayMs > 0) {
+      setTimeout(trigger, delayMs);
+    } else {
+      trigger();
+    }
   }
 
   private syncAllPositionsImmediate(st: MonopolyGameState): void {

@@ -120,23 +120,23 @@ function getTileCoords(tileId: number): { row: number; col: number } {
               @if (item.tile.id === 10) {
                 <div class="relative flex h-full w-full min-h-0 flex-col justify-between p-[1.5px]">
                   <div
-                    class="ml-auto flex h-[60%] w-[64%] flex-col items-center justify-center rounded-[3px] border border-slate-900 bg-orange-200/95 px-0.5"
+                    class="ml-auto flex h-[62%] w-[72%] flex-col items-center justify-start rounded-[3px] border border-slate-900 bg-orange-200/95 px-0.5 pt-[1.5px] overflow-hidden"
                     style="background-image: repeating-linear-gradient(90deg, transparent, transparent 4px, rgba(15,23,42,0.22) 4px, rgba(15,23,42,0.22) 5px);"
                   >
-                    <span class="text-[5.5px] sm:text-[6.5px] font-black leading-none text-slate-900 bg-orange-100/90 px-0.5 rounded-xs">
-                      TRONG TÙ
+                    <span class="shrink-0 whitespace-nowrap rounded-xs bg-orange-100/95 px-1 text-[5px] sm:text-[6.5px] font-black leading-tight text-slate-900">
+                      TÙ
                     </span>
-                    <div class="mt-0.5 flex flex-wrap items-center justify-center gap-0.5">
+                    <div class="flex flex-1 flex-wrap items-center justify-center content-center gap-[1px] w-full">
                       @for (p of jailedPlayers(); track p.id) {
                         <span
-                          class="relative inline-flex h-3 w-3 sm:h-4 sm:w-4 items-center justify-center"
+                          class="relative inline-flex h-2.5 w-2.5 sm:h-3.5 sm:w-3.5 items-center justify-center"
                           [class.animate-mono-hop]="hoppingPlayerId() === p.id"
                         >
                           <span
-                            class="animate-mono-pawn-halo pointer-events-none absolute -inset-1 rounded-full blur-[2px]"
+                            class="animate-mono-pawn-halo pointer-events-none absolute -inset-0.5 rounded-full blur-[1.5px]"
                             [style.background-color]="tokenHex(p)"
                           ></span>
-                          <svg viewBox="0 0 24 24" class="relative z-10 h-full w-full drop-shadow-[0_1.5px_0_rgba(15,23,42,0.7)]">
+                          <svg viewBox="0 0 24 24" class="relative z-10 h-full w-full drop-shadow-[0_1px_0_rgba(15,23,42,0.7)]">
                             <circle cx="12" cy="7" r="4.5" [attr.fill]="tokenHex(p)" stroke="#0F172A" stroke-width="2" />
                             <path d="M5 20c0-4.2 3.1-7.5 7-7.5s7 3.3 7 7.5H5z" [attr.fill]="tokenHex(p)" stroke="#0F172A" stroke-width="2" />
                           </svg>
@@ -145,17 +145,21 @@ function getTileCoords(tileId: number): { row: number; col: number } {
                     </div>
                   </div>
 
-                  <div class="flex items-center justify-between px-0.5">
-                    <span class="text-[5px] sm:text-[6px] font-black leading-none text-slate-700">
-                      THĂM TÙ
+                  <div class="flex h-[34%] w-full items-center justify-between px-0.5">
+                    <span class="shrink-0 whitespace-nowrap text-[4.8px] sm:text-[6px] font-black leading-none text-slate-700">
+                      THĂM
                     </span>
-                    <div class="flex items-center gap-0.5">
+                    <div class="flex flex-wrap items-center justify-end gap-[1px]">
                       @for (p of visitingPlayers(); track p.id) {
                         <span
-                          class="inline-block h-3 w-3 sm:h-4 sm:w-4"
+                          class="relative inline-flex h-2.5 w-2.5 sm:h-3.5 sm:w-3.5 items-center justify-center"
                           [class.animate-mono-hop]="hoppingPlayerId() === p.id"
                         >
-                          <svg viewBox="0 0 24 24" class="h-full w-full drop-shadow-[0_1.5px_0_rgba(15,23,42,0.7)]">
+                          <span
+                            class="animate-mono-pawn-halo pointer-events-none absolute -inset-0.5 rounded-full blur-[1.5px]"
+                            [style.background-color]="tokenHex(p)"
+                          ></span>
+                          <svg viewBox="0 0 24 24" class="relative z-10 h-full w-full drop-shadow-[0_1px_0_rgba(15,23,42,0.7)]">
                             <circle cx="12" cy="7" r="4.5" [attr.fill]="tokenHex(p)" stroke="#0F172A" stroke-width="2" />
                             <path d="M5 20c0-4.2 3.1-7.5 7-7.5s7 3.3 7 7.5H5z" [attr.fill]="tokenHex(p)" stroke="#0F172A" stroke-width="2" />
                           </svg>
