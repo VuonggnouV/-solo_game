@@ -1650,7 +1650,7 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
     this.boardMoneyAnims.update((list) => [...list, { id, text, positive, fromTileId, toTileId }]);
     setTimeout(() => {
       this.boardMoneyAnims.update((list) => list.filter((x) => x.id !== id));
-    }, 1400);
+    }, 2600);
   }
 
   private syncAllPositionsImmediate(st: MonopolyGameState): void {
