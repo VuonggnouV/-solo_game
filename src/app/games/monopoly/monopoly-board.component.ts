@@ -129,10 +129,14 @@ function getTileCoords(tileId: number): { row: number; col: number } {
                     <div class="mt-0.5 flex flex-wrap items-center justify-center gap-0.5">
                       @for (p of jailedPlayers(); track p.id) {
                         <span
-                          class="inline-block h-3 w-3 sm:h-4 sm:w-4"
+                          class="relative inline-flex h-3 w-3 sm:h-4 sm:w-4 items-center justify-center"
                           [class.animate-mono-hop]="hoppingPlayerId() === p.id"
                         >
-                          <svg viewBox="0 0 24 24" class="h-full w-full drop-shadow-[0_1.5px_0_rgba(15,23,42,0.7)]">
+                          <span
+                            class="animate-mono-pawn-halo pointer-events-none absolute -inset-1 rounded-full blur-[2px]"
+                            [style.background-color]="tokenHex(p)"
+                          ></span>
+                          <svg viewBox="0 0 24 24" class="relative z-10 h-full w-full drop-shadow-[0_1.5px_0_rgba(15,23,42,0.7)]">
                             <circle cx="12" cy="7" r="4.5" [attr.fill]="tokenHex(p)" stroke="#0F172A" stroke-width="2" />
                             <path d="M5 20c0-4.2 3.1-7.5 7-7.5s7 3.3 7 7.5H5z" [attr.fill]="tokenHex(p)" stroke="#0F172A" stroke-width="2" />
                           </svg>
@@ -181,18 +185,14 @@ function getTileCoords(tileId: number): { row: number; col: number } {
                   }
                 </div>
 
-                <!-- Bright Glowing Owner Strip / Mortgaged Label -->
+                <!-- Bright Vivid Owner Strip / Mortgaged Label -->
                 @if (propertyOf(item.tile.id); as prop) {
                   <div
-                    class="relative flex h-[19%] w-full shrink-0 items-center justify-center overflow-hidden border-t-[1.5px] border-white/80"
+                    class="relative flex h-[19%] w-full shrink-0 items-center justify-center border-t border-slate-900/40"
                     [style.background-color]="ownerColorHex(prop.ownerId)"
-                    [style.box-shadow]="
-                      'inset 0 2px 3px rgba(255,255,255,0.85), 0 0 8px ' + ownerColorHex(prop.ownerId)
-                    "
+                    [style.filter]="'brightness(1.22) saturate(1.3)'"
+                    [style.box-shadow]="'0 0 8px ' + ownerColorHex(prop.ownerId)"
                   >
-                    <span
-                      class="pointer-events-none absolute inset-x-0 top-0 h-[45%] bg-gradient-to-b from-white/55 to-transparent"
-                    ></span>
                     @if (prop.mortgaged) {
                       <span class="relative z-10 text-[5px] font-black uppercase text-white bg-slate-900/85 px-0.5 rounded-xs leading-none">
                         TC
@@ -201,7 +201,7 @@ function getTileCoords(tileId: number): { row: number; col: number } {
                   </div>
                 }
 
-                <!-- Players Standing on This Tile -->
+                <!-- Players Standing on This Tile (with slow gentle colored halo glow) -->
                 @if (playersAtTile(item.tile.id).length > 0) {
                   <div
                     class="pointer-events-none absolute inset-0 z-20 flex flex-wrap items-center justify-center gap-0.5 p-0.5"
@@ -211,7 +211,11 @@ function getTileCoords(tileId: number): { row: number; col: number } {
                         class="relative inline-flex h-4 w-4 sm:h-5 sm:w-5 items-center justify-center"
                         [class.animate-mono-hop]="hoppingPlayerId() === p.id"
                       >
-                        <svg viewBox="0 0 24 24" class="h-full w-full drop-shadow-[0_2px_0_rgba(15,23,42,0.75)]">
+                        <span
+                          class="animate-mono-pawn-halo pointer-events-none absolute -inset-1.5 rounded-full blur-[3px]"
+                          [style.background-color]="tokenHex(p)"
+                        ></span>
+                        <svg viewBox="0 0 24 24" class="relative z-10 h-full w-full drop-shadow-[0_2px_0_rgba(15,23,42,0.85)]">
                           <circle cx="12" cy="7" r="4.5" [attr.fill]="tokenHex(p)" stroke="#0F172A" stroke-width="2" />
                           <path d="M5 20c0-4.2 3.1-7.5 7-7.5s7 3.3 7 7.5H5z" [attr.fill]="tokenHex(p)" stroke="#0F172A" stroke-width="2" />
                         </svg>

@@ -12,7 +12,12 @@ import {
   BoardMoneyAnim,
   MonopolyBoardComponent,
 } from './monopoly-board.component';
-import { STREET_GROUP_COLORS, getTileById } from './monopoly.data';
+import {
+  STREET_GROUP_COLORS,
+  SUPERMARKET_TILE_IDS,
+  TRANSPORT_TILE_IDS,
+  getTileById,
+} from './monopoly.data';
 import {
   addBotPlayer,
   buildHouseOnTile,
@@ -339,16 +344,6 @@ const QUICK_REACTIONS = [
                   [class.opacity-55]="p.bankrupt"
                   [style.border-color]="isPlayerTurn(p.id) ? '#F59E0B' : '#0F172A'"
                 >
-                  <!-- Floating Money Delta Popup on this Player Card -->
-                  @for (pop of moneyPopupsFor(p.id); track pop.id) {
-                    <span
-                      class="animate-mono-money pointer-events-none absolute left-1/2 top-1 z-30 rounded-lg border-2 border-slate-900 px-2 py-0.5 font-mono text-xs sm:text-sm font-black shadow-md"
-                      [class]="pop.positive ? 'bg-emerald-400 text-slate-950' : 'bg-rose-400 text-slate-950'"
-                    >
-                      {{ pop.text }}
-                    </span>
-                  }
-
                   <div class="flex items-center justify-between gap-1.5 mb-1">
                     <div class="flex items-center gap-1.5 min-w-0">
                       <span
@@ -974,14 +969,14 @@ const QUICK_REACTIONS = [
             (click)="showPropertyModal.set(false)"
           >
             <div
-              class="mono-card animate-pop-in flex max-h-[85dvh] w-[95vw] max-w-lg flex-col overflow-hidden bg-white"
+              class="mono-card animate-pop-in flex max-h-[85dvh] w-[96vw] max-w-2xl flex-col overflow-hidden bg-white"
               (click)="$event.stopPropagation()"
             >
               <div class="flex items-center justify-between border-b-2 border-slate-900 bg-violet-300 px-4 py-3">
                 <div>
                   <h3 class="text-lg font-black text-slate-950">Tài sản của bạn</h3>
                   <p class="text-xs font-bold text-slate-800">
-                    Tiền mặt hiện có: <span class="font-mono">{{ money(myPlayer()?.cash ?? 0) }}</span>
+                    Tiền mặt: <span class="font-mono">{{ money(myPlayer()?.cash ?? 0) }}</span> • Tổng: {{ myOwnedTileIds().length }}/28 ô
                   </p>
                 </div>
                 <button
@@ -993,71 +988,95 @@ const QUICK_REACTIONS = [
                 </button>
               </div>
 
-              <div class="flex-1 overflow-y-auto p-3.5 space-y-2.5">
+              <div class="flex-1 overflow-y-auto p-3 sm:p-4">
                 @if (myOwnedTileIds().length === 0) {
                   <p class="py-8 text-center text-sm font-bold text-slate-500">
                     Bạn chưa sở hữu ô đất nào.
                   </p>
                 } @else {
-                  @for (tid of myOwnedTileIds(); track tid) {
-                    <div class="rounded-xl border-2 border-slate-900 bg-[#FFFDF7] p-3">
-                      <div class="flex items-center justify-between gap-2 mb-2">
-                        <div class="flex items-center gap-2 min-w-0">
-                          <span
-                            class="h-4 w-4 shrink-0 rounded-sm border border-slate-900"
-                            [style.background-color]="tileHeaderColor(tid)"
-                          ></span>
-                          <span class="truncate text-sm font-black text-slate-900">{{ tileName(tid) }}</span>
+                  <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    @for (grp of myPropertyGroups(); track grp.key) {
+                      <div class="flex flex-col overflow-hidden rounded-xl border-2 border-slate-900 bg-[#FFFDF7]">
+                        <!-- Group Header with Color + Progress -->
+                        <div
+                          class="flex items-center justify-between border-b-2 border-slate-900 px-3 py-1.5"
+                          [style.background-color]="grp.bg"
+                          [style.color]="grp.text"
+                        >
+                          <span class="text-xs font-black uppercase tracking-wide">{{ grp.label }}</span>
+                          <span class="rounded-md border border-slate-900 bg-white/95 px-1.5 py-0.5 font-mono text-[10px] font-black text-slate-950">
+                            {{ grp.ownedCount }}/{{ grp.totalCount }}{{ grp.isMonopoly ? ' • FULL' : '' }}
+                          </span>
                         </div>
-                        <span class="rounded-md border border-slate-900 bg-white px-2 py-0.5 text-[11px] font-black text-slate-800 shrink-0">
-                          {{ propertyStatusText(tid) }}
-                        </span>
-                      </div>
 
-                      <div class="flex flex-wrap gap-1.5">
-                        @if (canBuild(tid)) {
-                          <button
-                            type="button"
-                            (click)="buildHouse(tid)"
-                            [disabled]="busyAction()"
-                            class="mono-candy-btn mono-candy-btn-sm bg-emerald-400 text-xs text-slate-950"
-                          >
-                            Xây nhà ({{ money(tileBuildCost(tid)) }})
-                          </button>
-                        }
-                        @if (canSell(tid)) {
-                          <button
-                            type="button"
-                            (click)="sellHouse(tid)"
-                            [disabled]="busyAction()"
-                            class="mono-candy-btn mono-candy-btn-sm bg-amber-300 text-xs text-slate-950"
-                          >
-                            Bán nhà (+{{ money(Math.round(tileBuildCost(tid) * 0.5)) }})
-                          </button>
-                        }
-                        @if (canMortgage(tid)) {
-                          <button
-                            type="button"
-                            (click)="mortgage(tid)"
-                            [disabled]="busyAction()"
-                            class="mono-candy-btn mono-candy-btn-sm bg-sky-300 text-xs text-slate-950"
-                          >
-                            Thế chấp (+{{ money(Math.round(tilePrice(tid) * 0.5)) }})
-                          </button>
-                        }
-                        @if (canUnmortgage(tid)) {
-                          <button
-                            type="button"
-                            (click)="unmortgage(tid)"
-                            [disabled]="busyAction()"
-                            class="mono-candy-btn mono-candy-btn-sm bg-pink-300 text-xs text-slate-950"
-                          >
-                            Chuộc đất (-{{ money(Math.round(tilePrice(tid) * 0.55)) }})
-                          </button>
-                        }
+                        <!-- Vertical Slots for Every Address in This Group -->
+                        <div class="flex-1 space-y-1.5 p-2">
+                          @for (slot of grp.slots; track slot.tileId) {
+                            @if (slot.owned) {
+                              <div class="rounded-lg border border-slate-900/35 bg-white p-2">
+                                <div class="flex items-center justify-between gap-1.5">
+                                  <span class="truncate text-xs font-black text-slate-900">
+                                    {{ slot.shortName }}
+                                  </span>
+                                  <span class="shrink-0 rounded border border-slate-900/40 bg-slate-100 px-1.5 py-0.5 text-[10px] font-black text-slate-800">
+                                    {{ propertyStatusText(slot.tileId) }}
+                                  </span>
+                                </div>
+
+                                <div class="mt-1.5 flex flex-wrap gap-1">
+                                  @if (canBuild(slot.tileId)) {
+                                    <button
+                                      type="button"
+                                      (click)="buildHouse(slot.tileId)"
+                                      [disabled]="busyAction()"
+                                      class="mono-candy-btn mono-candy-btn-sm bg-emerald-400 px-2 py-0.5 text-[10px] text-slate-950"
+                                    >
+                                      +Nhà ({{ money(tileBuildCost(slot.tileId)) }})
+                                    </button>
+                                  }
+                                  @if (canSell(slot.tileId)) {
+                                    <button
+                                      type="button"
+                                      (click)="sellHouse(slot.tileId)"
+                                      [disabled]="busyAction()"
+                                      class="mono-candy-btn mono-candy-btn-sm bg-amber-300 px-2 py-0.5 text-[10px] text-slate-950"
+                                    >
+                                      -Nhà (+{{ money(Math.round(tileBuildCost(slot.tileId) * 0.5)) }})
+                                    </button>
+                                  }
+                                  @if (canMortgage(slot.tileId)) {
+                                    <button
+                                      type="button"
+                                      (click)="mortgage(slot.tileId)"
+                                      [disabled]="busyAction()"
+                                      class="mono-candy-btn mono-candy-btn-sm bg-sky-300 px-2 py-0.5 text-[10px] text-slate-950"
+                                    >
+                                      Thế chấp (+{{ money(Math.round(tilePrice(slot.tileId) * 0.5)) }})
+                                    </button>
+                                  }
+                                  @if (canUnmortgage(slot.tileId)) {
+                                    <button
+                                      type="button"
+                                      (click)="unmortgage(slot.tileId)"
+                                      [disabled]="busyAction()"
+                                      class="mono-candy-btn mono-candy-btn-sm bg-pink-300 px-2 py-0.5 text-[10px] text-slate-950"
+                                    >
+                                      Chuộc (-{{ money(Math.round(tilePrice(slot.tileId) * 0.55)) }})
+                                    </button>
+                                  }
+                                </div>
+                              </div>
+                            } @else {
+                              <div class="flex items-center justify-between rounded-lg border border-dashed border-slate-300 bg-slate-50/70 px-2 py-1.5 text-[11px] font-bold text-slate-400">
+                                <span class="truncate">{{ slot.shortName }}</span>
+                                <span class="shrink-0 text-[9px] uppercase">Chưa có</span>
+                              </div>
+                            }
+                          }
+                        </div>
                       </div>
-                    </div>
-                  }
+                    }
+                  </div>
                 }
               </div>
             </div>
@@ -1339,6 +1358,66 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
     return getPlayerOwnedTileIds(st, id);
   });
 
+  readonly myPropertyGroups = computed(() => {
+    const st = this.room()?.game_state;
+    const id = this.myId();
+    if (!st || !id) return [];
+
+    const stripPrefix = (name: string) =>
+      name.replace(/^Đường\s+/i, '').trim();
+
+    const definitions: {
+      key: string;
+      label: string;
+      bg: string;
+      text: string;
+      tileIds: readonly number[];
+    }[] = [
+      ...Object.entries(STREET_GROUP_COLORS).map(([key, g]) => ({
+        key,
+        label: `Cụm ${g.label}`,
+        bg: g.bg,
+        text: g.text,
+        tileIds: g.tileIds,
+      })),
+      {
+        key: 'transport',
+        label: 'Bến xe / Ga / Cảng',
+        bg: '#334155',
+        text: '#FFFFFF',
+        tileIds: TRANSPORT_TILE_IDS,
+      },
+      {
+        key: 'supermarket',
+        label: 'Siêu thị',
+        bg: '#0D9488',
+        text: '#FFFFFF',
+        tileIds: SUPERMARKET_TILE_IDS,
+      },
+    ];
+
+    return definitions
+      .map((def) => {
+        const slots = def.tileIds.map((tileId) => ({
+          tileId,
+          shortName: stripPrefix(getTileById(tileId).name),
+          owned: st.properties[tileId]?.ownerId === id,
+        }));
+        const ownedCount = slots.filter((s) => s.owned).length;
+        return {
+          key: def.key,
+          label: def.label,
+          bg: def.bg,
+          text: def.text,
+          totalCount: slots.length,
+          ownedCount,
+          isMonopoly: ownedCount === slots.length,
+          slots,
+        };
+      })
+      .filter((g) => g.ownedCount > 0);
+  });
+
   readonly matchClockText = computed(() => {
     const endsAt = this.room()?.game_state.matchEndsAt;
     if (!endsAt) return '60:00';
@@ -1594,7 +1673,9 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
       if (!isInitial) {
         rentNoticeHandled = st.lastRentNotice;
         if (st.lastRentNotice.payerId === this.myId()) {
-          this.openRentPopup(st.lastRentNotice);
+          const notice = st.lastRentNotice;
+          // Let the flying money animation on the board play visibly first before showing the rent modal
+          setTimeout(() => this.openRentPopup(notice), 1150);
         }
       }
     }

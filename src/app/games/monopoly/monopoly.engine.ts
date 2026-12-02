@@ -903,7 +903,7 @@ export function confirmActiveCard(state: MonopolyGameState, now = Date.now()): M
       player.cash -= total;
       if (total > 0) pushMoneyDelta(next, player.id, -total);
       setDebtOrContinue(next, player, null, 'Phí bảo trì tài sản', now, nextPhase);
-      next.lastMessage = `${combinedCardMsg} (-${formatMonopolyMoney(total)}).`;
+      next.lastMessage = combinedCardMsg;
       break;
     }
 

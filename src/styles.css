@@ -688,5 +688,21 @@
 }
 
 .animate-mono-card-flash {
-  animation: monoCardLogFlash 0.36s ease-in-out 10;
+  animation: monoCardLogFlash 0.16s ease-in-out 10;
+}
+
+@keyframes monoPawnHalo {
+  0%,
+  100% {
+    transform: scale(0.92);
+    opacity: 0.38;
+  }
+  50% {
+    transform: scale(1.42);
+    opacity: 0.85;
+  }
+}
+
+.animate-mono-pawn-halo {
+  animation: monoPawnHalo 2.4s ease-in-out infinite;
 }
