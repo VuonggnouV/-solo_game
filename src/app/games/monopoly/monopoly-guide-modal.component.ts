@@ -75,18 +75,18 @@ import { MonopolyTile, formatMonopolyMoney } from './monopoly.models';
             @if (activeTab() === 'rules') {
               <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div class="rounded-xl border-2 border-slate-900 bg-white p-3.5">
-                  <h3 class="font-black text-slate-900 mb-1.5">1. Gieo xúc xắc (5 giây) & Số đôi</h3>
+                  <h3 class="font-black text-slate-900 mb-1.5">1. Gieo xúc xắc (5 giây) & Số đôi / 1-6</h3>
                   <ul class="space-y-1 text-xs sm:text-sm font-semibold text-slate-700 list-disc pl-4">
                     <li>Khi tới lượt, bạn có tối đa <strong>5 giây</strong> để bấm nút <strong>ĐỔ XÚC XẮC</strong> liên tục.</li>
                     <li>Ngừng bấm quá <strong>0,5 giây</strong> (hoặc hết 5 giây), hệ thống khóa kết quả lần bấm cuối, lắc 1,5 giây và cho quân nhảy từng ô.</li>
-                    <li>Ra <strong>số đôi</strong> được gieo thêm lượt. Ra đôi <strong>3 lần liên tiếp</strong> sẽ vào thẳng vùng <strong>Trong tù</strong> (ô 10), không nhận 200k.</li>
+                    <li>Ra <strong>số đôi</strong> hoặc <strong>1-6 / 6-1</strong> được gieo thêm lượt. Ra <strong>3 lần liên tiếp</strong> sẽ vào thẳng vùng <strong>Trong tù</strong> (ô 10), không nhận 200k.</li>
                   </ul>
                 </div>
 
                 <div class="rounded-xl border-2 border-slate-900 bg-white p-3.5">
                   <h3 class="font-black text-slate-900 mb-1.5">2. Luật Ở Tù & 3 cách Ra Tù</h3>
                   <ul class="space-y-1 text-xs sm:text-sm font-semibold text-slate-700 list-disc pl-4">
-                    <li><strong>Gieo tìm đôi (tối đa 3 lượt):</strong> Ra đôi được ra tù, đi ngay và hưởng lượt thêm. Trượt lần 3 bắt buộc đóng <strong>50k</strong>, ra vùng <strong>Thăm tù</strong> và kết thúc lượt.</li>
+                    <li><strong>Gieo tìm đôi / 1-6 (tối đa 3 lượt):</strong> Ra đôi hoặc 1-6 / 6-1 được ra tù, đi ngay và hưởng lượt thêm. Trượt lần 3 bắt buộc đóng <strong>50k</strong>, ra vùng <strong>Thăm tù</strong> và kết thúc lượt.</li>
                     <li><strong>Dùng Thẻ Ra Tù Miễn Phí:</strong> Ra ngay vùng Thăm tù, không gieo xúc xắc, chuyển lượt ngay.</li>
                     <li><strong>Đóng 50k bảo lãnh:</strong> Trừ 50k, ra ngay vùng Thăm tù, không gieo xúc xắc, chuyển lượt ngay.</li>
                   </ul>

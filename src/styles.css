@@ -551,14 +551,10 @@
   animation: monoConfettiFall 2.8s linear forwards;
 }
 
-/* Disable double-tap-to-zoom on mobile (keeps 2-finger pinch-zoom intact!) */
-html,
-body,
-button,
-a,
-input,
-select,
-textarea {
+/* Disable double-tap-to-zoom everywhere (boards, tiles, buttons, SVGs) while keeping 2-finger pinch-zoom & scroll intact! */
+*,
+*::before,
+*::after {
   touch-action: manipulation;
 }
 

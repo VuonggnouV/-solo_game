@@ -566,7 +566,7 @@ export function resolveDiceRoll(
   }
 
   const diceSum = d1 + d2;
-  const isDouble = d1 === d2;
+  const isDouble = d1 === d2 || (d1 === 1 && d2 === 6) || (d1 === 6 && d2 === 1);
   next.lastDice = [d1, d2];
 
   // Utility card special re-roll (Chance card #4)
@@ -636,7 +636,7 @@ export function resolveDiceRoll(
       return bumpVersion(next);
     }
 
-    next.lastMessage = `${player.name} gieo ${d1} + ${d2} (không ra đôi), tiếp tục ở tù (${player.jailTurns}/3).`;
+    next.lastMessage = `${player.name} gieo ${d1} + ${d2} (không ra đôi hoặc 1-6), tiếp tục ở tù (${player.jailTurns}/3).`;
     advanceTurnInternal(next, now);
     return bumpVersion(next);
   }
@@ -648,7 +648,7 @@ export function resolveDiceRoll(
       sendPlayerToJail(
         next,
         player,
-        `${player.name} gieo số đôi 3 lần liên tiếp — vào tù ngay lập tức!`,
+        `${player.name} gieo số đôi / 1-6 ba lần liên tiếp — vào tù ngay lập tức!`,
         now
       );
       return bumpVersion(next);

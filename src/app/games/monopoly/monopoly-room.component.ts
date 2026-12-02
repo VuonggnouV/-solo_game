@@ -407,7 +407,7 @@ const QUICK_REACTIONS = [
                     [disabled]="busyAction()"
                     class="mono-candy-btn mono-candy-btn-sm bg-amber-400 text-xs text-slate-950"
                   >
-                    Gieo tìm số đôi
+                    Gieo tìm đôi / 1-6
                   </button>
                   <button
                     type="button"
