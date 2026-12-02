@@ -988,7 +988,7 @@ const QUICK_REACTIONS = [
                 </button>
               </div>
 
-              <div class="flex-1 overflow-y-auto p-3 sm:p-4">
+              <div class="mono-hide-scrollbar flex-1 overflow-y-auto p-3 sm:p-4">
                 @if (myOwnedTileIds().length === 0) {
                   <p class="py-8 text-center text-sm font-bold text-slate-500">
                     Bạn chưa sở hữu ô đất nào.
@@ -1049,7 +1049,9 @@ const QUICK_REACTIONS = [
                                       type="button"
                                       (click)="mortgage(slot.tileId)"
                                       [disabled]="busyAction()"
-                                      class="mono-candy-btn mono-candy-btn-sm bg-sky-300 px-2 py-0.5 text-[10px] text-slate-950"
+                                      class="mono-candy-btn mono-candy-btn-sm px-2 py-0.5 text-[10px]"
+                                      [style.background-color]="grp.bg"
+                                      [style.color]="grp.text"
                                     >
                                       Thế chấp (+{{ money(Math.round(tilePrice(slot.tileId) * 0.5)) }})
                                     </button>

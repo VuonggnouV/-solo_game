@@ -573,7 +573,22 @@ function resolveTileLanding(
         tileId: tile.id,
         amount: rent,
       };
-      state.lastMessage = `${player.name} trả ${formatMonopolyMoney(rent)} tiền thuê tại ${tile.name} cho ${owner?.name ?? 'chủ đất'}.`;
+      const isMonopolyDoubled =
+        tile.type === 'street' &&
+        tile.colorGroup &&
+        prop.houses === 0 &&
+        ownsFullColorGroup(state, prop.ownerId, tile.colorGroup) &&
+        !hasMortgagedInGroup(state, tile.colorGroup);
+      if (isMonopolyDoubled) {
+        const baseRent = tile.rents?.[0] ?? rent;
+        const groupLabel = STREET_GROUP_COLORS[tile.colorGroup!].label;
+        state.lastMessage = `${player.name} trả ${formatMonopolyMoney(baseRent)} x 2 = ${formatMonopolyMoney(rent)} tại ${tile.name} cho ${owner?.name ?? 'chủ đất'} vì đạt cụm màu ${groupLabel}.`;
+      } else if (tile.type === 'transport' && options?.doubleTransport) {
+        const baseRent = Math.round(rent / 2);
+        state.lastMessage = `${player.name} trả ${formatMonopolyMoney(baseRent)} x 2 = ${formatMonopolyMoney(rent)} tại ${tile.name} cho ${owner?.name ?? 'chủ đất'} (thẻ Cơ Hội x2).`;
+      } else {
+        state.lastMessage = `${player.name} trả ${formatMonopolyMoney(rent)} tiền thuê tại ${tile.name} cho ${owner?.name ?? 'chủ đất'}.`;
+      }
       if (autoEnd && player.cash >= 0) {
         advanceTurnInternal(state, now);
       } else {

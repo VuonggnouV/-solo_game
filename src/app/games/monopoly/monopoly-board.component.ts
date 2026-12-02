@@ -381,24 +381,31 @@ function getTileCoords(tileId: number): { row: number; col: number } {
               >
                 @for (grp of eventHistoryGroups(); track $index; let first = $first) {
                   <div
-                    class="flex items-start gap-1.5 rounded-xl border-[1.5px] px-2 py-1 text-[10px] sm:text-[11px] leading-snug font-semibold transition-all"
+                    class="rounded-xl border-[1.5px] px-2 py-1.5 text-[10px] sm:text-[11px] leading-snug font-semibold transition-all"
                     [style.background-color]="grp.lightBg"
                     [style.border-color]="grp.hex"
                     [class.shadow-[0_2px_0_rgba(15,23,42,0.2)]]="first"
                   >
-                    @if (grp.hex) {
-                      <span
-                        class="mt-0.5 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-md border border-slate-900/45 bg-white/85"
-                        [title]="grp.playerName"
-                      >
-                        <svg viewBox="0 0 24 24" class="h-3 w-3 shrink-0" aria-hidden="true">
-                          <circle cx="12" cy="7" r="4.5" [attr.fill]="grp.hex" stroke="#0F172A" stroke-width="2" />
-                          <path d="M5 20c0-4.2 3.1-7.5 7-7.5s7 3.3 7 7.5H5z" [attr.fill]="grp.hex" stroke="#0F172A" stroke-width="2" />
-                        </svg>
-                      </span>
+                    @if (grp.hex && grp.playerName) {
+                      <div class="mb-1 flex items-center">
+                        <span class="inline-flex items-center overflow-hidden rounded-md border border-slate-900/50 shadow-[0_1px_0_rgba(15,23,42,0.18)]">
+                          <span
+                            class="inline-flex items-center justify-center px-1 py-0.5"
+                            [style.background-color]="grp.lightBg"
+                          >
+                            <svg viewBox="0 0 24 24" class="h-3 w-3 shrink-0" aria-hidden="true">
+                              <circle cx="12" cy="7" r="4.5" [attr.fill]="grp.hex" stroke="#0F172A" stroke-width="2" />
+                              <path d="M5 20c0-4.2 3.1-7.5 7-7.5s7 3.3 7 7.5H5z" [attr.fill]="grp.hex" stroke="#0F172A" stroke-width="2" />
+                            </svg>
+                          </span>
+                          <span class="border-l border-slate-900/25 bg-white px-1.5 py-0.5 text-[9.5px] sm:text-[10.5px] font-black text-slate-950 leading-none">
+                            {{ grp.playerName }}
+                          </span>
+                        </span>
+                      </div>
                     }
 
-                    <div class="min-w-0 flex-1 space-y-0.5 text-slate-900">
+                    <div class="min-w-0 space-y-0.5 text-slate-900">
                       @for (line of grp.lines; track $index; let lineFirst = $first) {
                         <div
                           class="rounded px-1 -mx-1"
@@ -408,14 +415,21 @@ function getTileCoords(tileId: number): { row: number; col: number } {
                           @for (seg of line.segments; track $index) {
                             @if (seg.playerColorHex) {
                               <span
-                                class="inline-flex items-center justify-center rounded-md border border-slate-900/50 px-1 py-0.5 mx-0.5 align-middle"
-                                [style.background-color]="seg.playerLightBg"
+                                class="inline-flex items-center overflow-hidden rounded-md border border-slate-900/50 mx-0.5 align-middle"
                                 [title]="seg.playerName"
                               >
-                                <svg viewBox="0 0 24 24" class="h-3 w-3 shrink-0" aria-hidden="true">
-                                  <circle cx="12" cy="7" r="4.5" [attr.fill]="seg.playerColorHex" stroke="#0F172A" stroke-width="2" />
-                                  <path d="M5 20c0-4.2 3.1-7.5 7-7.5s7 3.3 7 7.5H5z" [attr.fill]="seg.playerColorHex" stroke="#0F172A" stroke-width="2" />
-                                </svg>
+                                <span
+                                  class="inline-flex items-center justify-center px-1 py-0.5"
+                                  [style.background-color]="seg.playerLightBg"
+                                >
+                                  <svg viewBox="0 0 24 24" class="h-3 w-3 shrink-0" aria-hidden="true">
+                                    <circle cx="12" cy="7" r="4.5" [attr.fill]="seg.playerColorHex" stroke="#0F172A" stroke-width="2" />
+                                    <path d="M5 20c0-4.2 3.1-7.5 7-7.5s7 3.3 7 7.5H5z" [attr.fill]="seg.playerColorHex" stroke="#0F172A" stroke-width="2" />
+                                  </svg>
+                                </span>
+                                <span class="border-l border-slate-900/25 bg-white px-1.5 py-0.5 text-[9.5px] sm:text-[10.5px] font-black text-slate-950 leading-none">
+                                  {{ seg.playerName }}
+                                </span>
                               </span>
                             } @else if (seg.boldCard) {
                               <strong class="font-black text-slate-950">{{ seg.text }}</strong>
