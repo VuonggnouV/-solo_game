@@ -23,19 +23,19 @@ import { MonopolyTile, formatMonopolyMoney } from './monopoly.models';
           aria-labelledby="mono-guide-title"
         >
           <!-- Modal Header -->
-          <div class="flex items-center justify-between gap-2 border-b-2 border-slate-900 bg-amber-300 px-4 py-3">
-            <div>
-              <h2 id="mono-guide-title" class="text-lg sm:text-xl font-black text-slate-900">
-                Luật chơi & Bảng giá Cờ Tỉ Phú Quy Nhơn
+          <div class="flex items-center justify-between gap-2 border-b-2 border-slate-900 bg-amber-300 px-3.5 py-2.5 sm:px-4 sm:py-3">
+            <div class="min-w-0">
+              <h2 id="mono-guide-title" class="truncate text-base sm:text-xl font-black text-slate-900 leading-tight">
+                Luật & Bảng giá Cờ Tỉ Phú
               </h2>
-              <p class="text-xs font-bold text-slate-800">
-                Bản đồ 40 ô Quy Nhơn • 2–4 người chơi • Trận đấu 60 phút
+              <p class="truncate text-[11px] sm:text-xs font-bold text-slate-800 mt-0.5">
+                40 ô Quy Nhơn • 2–4 người • 60 phút
               </p>
             </div>
             <button
               type="button"
               (click)="closed.emit()"
-              class="mono-candy-btn mono-candy-btn-sm bg-white text-slate-900 text-xs"
+              class="mono-candy-btn mono-candy-btn-sm shrink-0 bg-white text-slate-900 text-xs"
             >
               Đóng
             </button>

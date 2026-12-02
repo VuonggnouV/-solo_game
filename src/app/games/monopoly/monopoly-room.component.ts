@@ -119,32 +119,48 @@ const QUICK_REACTIONS = [
             Luật & Bảng giá
           </button>
 
+          <!-- Speaker Sound Icon Only (Red diagonal slash when muted) -->
           <button
             type="button"
             (click)="sound.toggle()"
-            class="mono-candy-btn mono-candy-btn-sm flex-1 bg-white text-slate-900 text-xs whitespace-nowrap sm:flex-none"
+            [attr.aria-label]="sound.enabled() ? 'Tắt âm thanh' : 'Bật âm thanh'"
+            [title]="sound.enabled() ? 'Âm thanh: Bật' : 'Âm thanh: Tắt'"
+            class="mono-candy-btn mono-candy-btn-sm relative w-10 shrink-0 px-0 bg-white text-slate-900"
           >
-            Âm thanh: {{ sound.enabled() ? 'Bật' : 'Tắt' }}
+            <svg viewBox="0 0 24 24" class="h-4 w-4 fill-none stroke-current" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="currentColor" />
+              @if (sound.enabled()) {
+                <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+                <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
+              } @else {
+                <line x1="3" y1="3" x2="21" y2="21" stroke="#DC2626" stroke-width="2.8" />
+              }
+            </svg>
           </button>
 
+          <!-- Microphone Icon Only (Red diagonal slash when muted, Green when ON) -->
           @if (myPlayer()) {
             <button
               type="button"
               (click)="voice.toggleMic()"
               [disabled]="voice.connecting()"
-              class="mono-candy-btn mono-candy-btn-sm flex-1 text-xs whitespace-nowrap sm:flex-none"
+              [attr.aria-label]="voice.micEnabled() ? 'Tắt Mic' : 'Bật Mic'"
+              [title]="voice.micEnabled() ? 'Mic: Đang bật' : 'Mic: Đang tắt'"
+              class="mono-candy-btn mono-candy-btn-sm relative w-10 shrink-0 px-0"
               [class]="
                 voice.micEnabled()
                   ? 'bg-emerald-400 text-slate-950'
                   : 'bg-white text-slate-900'
               "
-              [title]="voice.micEnabled() ? 'Bấm để tắt Mic' : 'Bấm để bật Mic nói chuyện'"
             >
-              <svg viewBox="0 0 20 20" class="h-3.5 w-3.5 shrink-0 fill-current" aria-hidden="true">
-                <path d="M10 2a3 3 0 00-3 3v5a3 3 0 006 0V5a3 3 0 00-3-3z" />
-                <path d="M5 10a1 1 0 10-2 0 7 7 0 006 6.93V18H7a1 1 0 100 2h6a1 1 0 100-2h-2v-1.07A7 7 0 0017 10a1 1 0 10-2 0 5 5 0 01-10 0z" />
+              <svg viewBox="0 0 24 24" class="h-4 w-4 fill-none stroke-current" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z" fill="currentColor" />
+                <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+                <line x1="12" y1="19" x2="12" y2="22" />
+                @if (!voice.micEnabled()) {
+                  <line x1="3" y1="3" x2="21" y2="21" stroke="#DC2626" stroke-width="2.8" />
+                }
               </svg>
-              <span>{{ voice.micEnabled() ? 'Mic: Bật' : 'Mic: Tắt' }}</span>
             </button>
           }
 
