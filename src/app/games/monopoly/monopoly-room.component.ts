@@ -1192,6 +1192,8 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
   private spamMaxTimer: ReturnType<typeof setTimeout> | null = null;
   private spamProgressInterval: ReturnType<typeof setInterval> | null = null;
   private diceTumbleInterval: ReturnType<typeof setInterval> | null = null;
+  private remoteDiceTumbleInterval: ReturnType<typeof setInterval> | null = null;
+  private remoteDiceSafetyTimer: ReturnType<typeof setTimeout> | null = null;
   private spamStartedAt = 0;
 
   // Clocks
@@ -1437,6 +1439,14 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
       },
       onReactionBroadcast: (payload) =>
         this.spawnReaction(payload.text, payload.senderName, payload.senderId),
+      onDiceRollBroadcast: (payload) => {
+        if (payload.rollerId === this.myId()) return;
+        if (payload.state === 'rolling') {
+          this.startRemoteDiceTumble();
+        } else {
+          this.stopRemoteDiceTumble();
+        }
+      },
       onSubscribed: () => {
         const latest = this.room();
         if (latest) {
@@ -1456,6 +1466,7 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
 
   private cleanup(): void {
     this.voice.leaveRoom();
+    this.stopRemoteDiceTumble();
     document.removeEventListener('visibilitychange', this.onVisibilityChange);
     this.clearSpamTimers();
     if (this.tickInterval) {
@@ -1498,7 +1509,17 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
     this.room.set(updated);
 
     const st = updated.game_state;
-    this.displayedDice.set(st.lastDice);
+    const isNewMove = Boolean(st.lastMoveAnim && st.lastMoveAnim.seq > this.lastAnimSeq);
+    if (isNewMove || st.phase !== 'await_roll') {
+      this.stopRemoteDiceTumble();
+      if (!isInitial && isNewMove) {
+        this.diceJustLanded.set(true);
+        setTimeout(() => this.diceJustLanded.set(false), 300);
+      }
+    }
+    if (!this.isDiceRolling()) {
+      this.displayedDice.set(st.lastDice);
+    }
     if (st.phase === 'await_roll') {
       this.jailRollPromptDismissed.set(false);
     }
@@ -1696,6 +1717,7 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
       this.diceJustLanded.set(false);
       this.spamStartedAt = Date.now();
       this.spamTapProgress.set(100);
+      void this.monopolyService.broadcastDiceRolling(this.channel, this.myId(), 'rolling');
 
       // Start tumbling visual dice immediately while tapping
       if (this.diceTumbleInterval) clearInterval(this.diceTumbleInterval);
@@ -1720,6 +1742,34 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
     this.spamInactivityTimer = setTimeout(() => {
       this.lockAndRollDice();
     }, 500);
+  }
+
+  private startRemoteDiceTumble(): void {
+    if (this.remoteDiceTumbleInterval) return;
+    this.isDiceRolling.set(true);
+    this.diceJustLanded.set(false);
+    this.remoteDiceTumbleInterval = setInterval(() => {
+      this.displayedDice.set([
+        Math.floor(Math.random() * 6) + 1,
+        Math.floor(Math.random() * 6) + 1,
+      ]);
+    }, 95);
+    if (this.remoteDiceSafetyTimer) clearTimeout(this.remoteDiceSafetyTimer);
+    this.remoteDiceSafetyTimer = setTimeout(() => {
+      this.stopRemoteDiceTumble();
+    }, 7500);
+  }
+
+  private stopRemoteDiceTumble(): void {
+    if (this.remoteDiceTumbleInterval) {
+      clearInterval(this.remoteDiceTumbleInterval);
+      this.remoteDiceTumbleInterval = null;
+      this.isDiceRolling.set(false);
+    }
+    if (this.remoteDiceSafetyTimer) {
+      clearTimeout(this.remoteDiceSafetyTimer);
+      this.remoteDiceSafetyTimer = null;
+    }
   }
 
   private clearSpamTimers(): void {
@@ -2002,6 +2052,7 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
       const d1 = Math.floor(Math.random() * 6) + 1;
       const d2 = Math.floor(Math.random() * 6) + 1;
       this.isDiceRolling.set(true);
+      void this.monopolyService.broadcastDiceRolling(this.channel, active.id, 'rolling');
       if (this.diceTumbleInterval) clearInterval(this.diceTumbleInterval);
       this.diceTumbleInterval = setInterval(() => {
         this.displayedDice.set([

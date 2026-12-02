@@ -213,6 +213,7 @@ export class MonopolyService {
       onRoomChange: (room: MonopolyRoom) => void;
       onPresenceSync: (presences: MonopolyPresence[]) => void;
       onReactionBroadcast: (payload: { text: string; senderName: string; senderId: string }) => void;
+      onDiceRollBroadcast?: (payload: { rollerId: string; state: 'rolling' | 'stop' }) => void;
       onSubscribed?: () => void;
     }
   ): RealtimeChannel {
@@ -265,6 +266,17 @@ export class MonopolyService {
           });
         }
       })
+      .on('broadcast', { event: 'dice_roll' }, (payload) => {
+        const data = payload['payload'] as
+          | { rollerId?: string; state?: 'rolling' | 'stop' }
+          | undefined;
+        if (data?.rollerId && data?.state) {
+          callbacks.onDiceRollBroadcast?.({
+            rollerId: data.rollerId,
+            state: data.state,
+          });
+        }
+      })
       .subscribe(async (status) => {
         if (status === 'SUBSCRIBED') {
           await channel.track({
@@ -300,6 +312,19 @@ export class MonopolyService {
       type: 'broadcast',
       event: 'reaction',
       payload: { text, senderName, senderId },
+    });
+  }
+
+  async broadcastDiceRolling(
+    channel: RealtimeChannel | null,
+    rollerId: string,
+    state: 'rolling' | 'stop'
+  ): Promise<void> {
+    if (!channel) return;
+    await channel.send({
+      type: 'broadcast',
+      event: 'dice_roll',
+      payload: { rollerId, state },
     });
   }
 
