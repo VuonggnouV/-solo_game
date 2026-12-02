@@ -219,6 +219,7 @@ export const JAIL_FINE = 50;
 export const MATCH_DURATION_MS = 60 * 60 * 1000; // 60 minutes (1 hour)
 export const PHASE_TIMEOUT_MS = 15_000; // 15 seconds
 export const CARD_REVEAL_TIMEOUT_MS = 7_000; // 7 seconds for Chance / Community Chest card
+export const TURN_END_TIMEOUT_MS = 7_000; // 7 seconds for End Turn (property management)
 export const DEBT_TIMEOUT_MS = 5_000; // 5 seconds
 export const AUCTION_START_MS = 15_000; // 15 seconds
 export const AUCTION_BID_RESET_MS = 5_000; // 5 seconds

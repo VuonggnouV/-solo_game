@@ -222,6 +222,32 @@ function getTileCoords(tileId: number): { row: number; col: number } {
                 }
               </div>
 
+              <!-- Highlighted Active Turn / Auction Leader Pill -->
+              @if (centerHighlight(); as hl) {
+                <div
+                  class="flex max-w-[245px] flex-wrap items-center justify-center gap-1 rounded-2xl border-2 border-slate-900 px-2.5 py-1 text-[11px] sm:text-xs font-black text-slate-950 shadow-[0_0_14px_rgba(250,204,21,0.75),0_2px_0_#0F172A]"
+                  [style.background-color]="hl.bgHex"
+                >
+                  <span class="text-[9px] sm:text-[10px] font-extrabold uppercase tracking-wide text-slate-700">
+                    {{ hl.prefix }}:
+                  </span>
+                  <span class="inline-flex items-center gap-1 rounded-lg border border-slate-900 bg-white px-1.5 py-0.5 shadow-[0_0_8px_rgba(250,204,21,0.65)]">
+                    <span
+                      class="h-2.5 w-2.5 shrink-0 rounded-full border border-slate-900"
+                      [style.background-color]="hl.colorHex"
+                    ></span>
+                    <span class="max-w-[115px] truncate font-black text-slate-950">
+                      {{ hl.name }}
+                    </span>
+                    @if (hl.amount) {
+                      <span class="rounded bg-emerald-300 px-1 font-mono text-[10px] sm:text-xs font-black text-slate-950">
+                        {{ hl.amount }}
+                      </span>
+                    }
+                  </span>
+                </div>
+              }
+
               <!-- 2 Cartoon 3D Dice -->
               <div class="flex items-center justify-center gap-3 my-0.5">
                 @for (val of displayedDice(); track $index) {
@@ -424,6 +450,55 @@ export class MonopolyBoardComponent {
   readonly boardLayout = BOARD_LAYOUT;
 
   readonly alivePlayers = computed(() => this.state().players.filter((p) => !p.bankrupt));
+
+  readonly centerHighlight = computed(() => {
+    const s = this.state();
+    if (s.status !== 'playing') return null;
+
+    if (s.phase === 'auction' && s.auction) {
+      const bidder = s.auction.highestBidderId
+        ? s.players.find((p) => p.id === s.auction!.highestBidderId)
+        : null;
+      if (bidder) {
+        const def = getTokenColorDef(bidder.tokenColor);
+        return {
+          prefix: 'Đấu giá dẫn đầu',
+          name: bidder.name,
+          amount: formatMonopolyMoney(s.auction.highestBid),
+          colorHex: def.hex,
+          bgHex: '#FEF08A',
+        };
+      }
+      return {
+        prefix: 'Đấu giá',
+        name: 'Chưa có ai hô giá',
+        amount: null as string | null,
+        colorHex: '#F59E0B',
+        bgHex: '#FEF3C7',
+      };
+    }
+
+    const active = s.players[s.currentTurnIndex];
+    if (!active) return null;
+    const def = getTokenColorDef(active.tokenColor);
+
+    const prefixMap: Record<string, string> = {
+      await_roll: 'Lượt thảy xúc xắc',
+      utility_card_roll: 'Gieo tính tiền',
+      buy_decision: 'Đang chọn mua',
+      card_reveal: 'Vừa rút thẻ',
+      debt_resolution: 'Đang xoay tiền',
+      turn_end: 'Lượt của',
+    };
+
+    return {
+      prefix: prefixMap[s.phase] ?? 'Lượt của',
+      name: active.name,
+      amount: null as string | null,
+      colorHex: def.hex,
+      bgHex: def.lightBg,
+    };
+  });
 
   readonly jailedPlayers = computed(() =>
     this.alivePlayers().filter((p) => this.effectivePosition(p) === 10 && p.isJailed)

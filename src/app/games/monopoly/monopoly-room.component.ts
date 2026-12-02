@@ -711,14 +711,27 @@ const QUICK_REACTIONS = [
               <div class="p-4 text-center space-y-3">
                 <div class="rounded-xl border-2 border-slate-900 bg-[#FFFDF7] p-3">
                   <div class="text-xs font-bold text-slate-500 uppercase">Giá cao nhất hiện tại</div>
-                  <div class="font-mono text-2xl font-black text-emerald-700">
+                  <div class="font-mono text-2xl font-black text-emerald-700 my-0.5">
                     {{ auc.highestBid > 0 ? money(auc.highestBid) : 'Khởi điểm 10k' }}
                   </div>
-                  <div class="text-xs font-extrabold text-slate-700 mt-0.5">
+                  <div class="mt-1.5 flex items-center justify-center">
                     @if (auc.highestBidderId) {
-                      Người dẫn đầu: {{ playerNameById(auc.highestBidderId) }}
+                      <span
+                        class="inline-flex items-center gap-1.5 rounded-xl border-2 border-slate-900 bg-amber-200 px-3 py-1 text-xs sm:text-sm font-black text-slate-950 shadow-[0_0_12px_rgba(250,204,21,0.85),0_2px_0_#0F172A]"
+                      >
+                        <span
+                          class="h-3 w-3 shrink-0 rounded-full border border-slate-900"
+                          [style.background-color]="playerColorHexById(auc.highestBidderId)"
+                        ></span>
+                        <span>{{ playerNameById(auc.highestBidderId) }}</span>
+                        <span class="rounded-md bg-emerald-300 border border-slate-900 px-1.5 py-0.5 font-mono text-xs">
+                          hô {{ money(auc.highestBid) }}
+                        </span>
+                      </span>
                     } @else {
-                      Chưa có ai trả giá (Hết giờ sẽ thành Vô chủ)
+                      <span class="text-xs font-extrabold text-slate-600">
+                        Chưa có ai trả giá (Hết giờ sẽ thành Vô chủ)
+                      </span>
                     }
                   </div>
                 </div>

@@ -23,6 +23,7 @@ import {
   STARTING_CASH,
   StreetColorGroup,
   TOKEN_COLORS,
+  TURN_END_TIMEOUT_MS,
   TokenColorId,
   formatMonopolyMoney,
 } from './monopoly.models';
@@ -320,7 +321,7 @@ function setDebtOrContinue(
       state.phaseDeadlineAt = now + PHASE_TIMEOUT_MS;
     } else {
       state.phase = 'turn_end';
-      state.phaseDeadlineAt = now + PHASE_TIMEOUT_MS;
+      state.phaseDeadlineAt = now + TURN_END_TIMEOUT_MS;
     }
   }
 }
@@ -394,7 +395,7 @@ function resolveTileLanding(
         advanceTurnInternal(state, now);
       } else {
         state.phase = 'turn_end';
-        state.phaseDeadlineAt = now + PHASE_TIMEOUT_MS;
+        state.phaseDeadlineAt = now + TURN_END_TIMEOUT_MS;
       }
       return;
     }
@@ -858,7 +859,7 @@ export function buyPendingProperty(state: MonopolyGameState, now = Date.now()): 
     : `${player.name} đã mua ${tile.name} với giá ${formatMonopolyMoney(price)}.`;
 
   next.phase = next.extraRollEarned ? 'await_roll' : 'turn_end';
-  next.phaseDeadlineAt = now + PHASE_TIMEOUT_MS;
+  next.phaseDeadlineAt = now + (next.phase === 'turn_end' ? TURN_END_TIMEOUT_MS : PHASE_TIMEOUT_MS);
   return bumpVersion(next);
 }
 
@@ -881,7 +882,7 @@ export function skipPendingProperty(
     advanceTurnInternal(next, now);
   } else {
     next.phase = next.extraRollEarned ? 'await_roll' : 'turn_end';
-    next.phaseDeadlineAt = now + PHASE_TIMEOUT_MS;
+    next.phaseDeadlineAt = now + (next.phase === 'turn_end' ? TURN_END_TIMEOUT_MS : PHASE_TIMEOUT_MS);
   }
   return bumpVersion(next);
 }
@@ -889,7 +890,8 @@ export function skipPendingProperty(
 export function buildHouseOnTile(
   state: MonopolyGameState,
   playerId: string,
-  tileId: number
+  tileId: number,
+  now = Date.now()
 ): MonopolyGameState {
   if (!canBuildHouse(state, playerId, tileId)) return state;
   const next = cloneState(state);
@@ -902,6 +904,9 @@ export function buildHouseOnTile(
   next.properties[tileId].houses += 1;
   const label = next.properties[tileId].houses === 5 ? 'Khách sạn' : `${next.properties[tileId].houses} nhà`;
   next.lastMessage = `${player.name} xây thêm tại ${tile.name} (${label}).`;
+  if (next.phase === 'turn_end') {
+    next.phaseDeadlineAt = now + TURN_END_TIMEOUT_MS;
+  }
   return bumpVersion(next);
 }
 
@@ -922,6 +927,9 @@ export function sellHouseOnTile(
   pushMoneyDelta(next, player.id, refund);
   next.lastMessage = `${player.name} bán 1 nhà tại ${tile.name} (+${formatMonopolyMoney(refund)}).`;
   resolveDebtIfCleared(next, player, now);
+  if (next.phase === 'turn_end') {
+    next.phaseDeadlineAt = now + TURN_END_TIMEOUT_MS;
+  }
   return bumpVersion(next);
 }
 
@@ -942,13 +950,17 @@ export function mortgageTile(
   pushMoneyDelta(next, player.id, payout);
   next.lastMessage = `${player.name} thế chấp ${tile.name} (+${formatMonopolyMoney(payout)}).`;
   resolveDebtIfCleared(next, player, now);
+  if (next.phase === 'turn_end') {
+    next.phaseDeadlineAt = now + TURN_END_TIMEOUT_MS;
+  }
   return bumpVersion(next);
 }
 
 export function unmortgageTile(
   state: MonopolyGameState,
   playerId: string,
-  tileId: number
+  tileId: number,
+  now = Date.now()
 ): MonopolyGameState {
   if (!canUnmortgageProperty(state, playerId, tileId)) return state;
   const next = cloneState(state);
@@ -960,6 +972,9 @@ export function unmortgageTile(
   player.cash -= cost;
   pushMoneyDelta(next, player.id, -cost);
   next.lastMessage = `${player.name} chuộc lại ${tile.name} (-${formatMonopolyMoney(cost)}).`;
+  if (next.phase === 'turn_end') {
+    next.phaseDeadlineAt = now + TURN_END_TIMEOUT_MS;
+  }
   return bumpVersion(next);
 }
 
@@ -968,7 +983,7 @@ function resolveDebtIfCleared(state: MonopolyGameState, player: MonopolyPlayer, 
     const retPhase = state.debt.returnPhase;
     state.debt = null;
     state.phase = retPhase;
-    state.phaseDeadlineAt = now + PHASE_TIMEOUT_MS;
+    state.phaseDeadlineAt = now + (retPhase === 'turn_end' ? TURN_END_TIMEOUT_MS : PHASE_TIMEOUT_MS);
     state.lastMessage = `${player.name} đã xoay đủ tiền trả nợ!`;
   }
 }
