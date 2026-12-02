@@ -579,6 +579,28 @@ function getTileCoords(tileId: number): { row: number; col: number } {
             </div>
           }
         </div>
+
+        <!-- BLINKING "SUY NGHĨ LẠI?" SPEECH BUBBLE ON SKIPPED TILE DURING TURN_END -->
+        @if (rethinkHint(); as hint) {
+          <button
+            type="button"
+            (click)="tileSelected.emit(hint.tileId)"
+            class="absolute z-35 animate-pulse cursor-pointer rounded-xl border-2 border-slate-900 bg-amber-300 px-2.5 py-1 text-[10px] sm:text-xs font-black text-slate-950 shadow-[0_3px_0_#0F172A] whitespace-nowrap hover:bg-amber-200"
+            [style.left.%]="hint.leftPct"
+            [style.right.%]="hint.rightPct"
+            [style.top.%]="hint.topPct"
+            [style.bottom.%]="hint.bottomPct"
+            [style.transform]="hint.transform"
+          >
+            <span>Suy nghĩ lại?</span>
+            <span
+              class="pointer-events-none absolute h-2.5 w-2.5 rotate-45 border-slate-900 bg-amber-300"
+              [class]="hint.tailClass"
+              [style.left.%]="hint.tailLeftPct"
+              [style.top.%]="hint.tailTopPct"
+            ></span>
+          </button>
+        }
       </div>
     </div>
   `,
@@ -973,6 +995,77 @@ export class MonopolyBoardComponent {
 
       return { ...b, leftPct, topPct, colorHex };
     });
+  });
+
+  readonly rethinkHint = computed(() => {
+    const s = this.state();
+    const myId = this.myPlayerId();
+    if (
+      s.status !== 'playing' ||
+      s.phase !== 'turn_end' ||
+      s.skippedBuyTileId === null ||
+      s.skippedBuyTileId === undefined
+    ) {
+      return null;
+    }
+    const active = s.players[s.currentTurnIndex];
+    if (!active || active.id !== myId || s.properties[s.skippedBuyTileId]) return null;
+
+    const tileId = s.skippedBuyTileId;
+    const { row, col } = getTileCoords(tileId);
+    const tileCenterX = ((col - 0.5) / 11) * 100;
+    const tileCenterY = ((row - 0.5) / 11) * 100;
+
+    if (row === 11) {
+      return {
+        tileId,
+        leftPct: Math.min(84, Math.max(16, tileCenterX)),
+        rightPct: null as number | null,
+        topPct: null as number | null,
+        bottomPct: 10.8,
+        transform: 'translateX(-50%)',
+        tailClass: '-bottom-[6px] -translate-x-1/2 border-r-2 border-b-2',
+        tailLeftPct: 50,
+        tailTopPct: null as number | null,
+      };
+    }
+    if (row === 1) {
+      return {
+        tileId,
+        leftPct: Math.min(84, Math.max(16, tileCenterX)),
+        rightPct: null as number | null,
+        topPct: 10.8,
+        bottomPct: null as number | null,
+        transform: 'translateX(-50%)',
+        tailClass: '-top-[6px] -translate-x-1/2 border-l-2 border-t-2',
+        tailLeftPct: 50,
+        tailTopPct: null as number | null,
+      };
+    }
+    if (col === 1) {
+      return {
+        tileId,
+        leftPct: 10.8,
+        rightPct: null as number | null,
+        topPct: Math.min(86, Math.max(14, tileCenterY)),
+        bottomPct: null as number | null,
+        transform: 'translateY(-50%)',
+        tailClass: '-left-[6px] -translate-y-1/2 border-l-2 border-b-2',
+        tailLeftPct: null as number | null,
+        tailTopPct: 50,
+      };
+    }
+    return {
+      tileId,
+      leftPct: null as number | null,
+      rightPct: 10.8,
+      topPct: Math.min(86, Math.max(14, tileCenterY)),
+      bottomPct: null as number | null,
+      transform: 'translateY(-50%)',
+      tailClass: '-right-[6px] -translate-y-1/2 border-r-2 border-t-2',
+      tailLeftPct: null as number | null,
+      tailTopPct: 50,
+    };
   });
 
   readonly positionedMoneyAnims = computed(() => {
