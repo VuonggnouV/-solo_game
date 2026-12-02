@@ -165,9 +165,15 @@ const QUICK_REACTIONS = [
           }
 
           <span
-            class="inline-flex min-h-[36px] shrink-0 items-center justify-center rounded-xl border-2 border-slate-900 bg-white px-2.5 text-xs font-black text-slate-900 shadow-[0_3px_0_#0F172A] whitespace-nowrap"
+            class="inline-flex min-h-[36px] shrink-0 items-center justify-center gap-1 rounded-xl border-2 border-slate-900 bg-white px-2.5 text-xs font-black text-slate-900 shadow-[0_3px_0_#0F172A] whitespace-nowrap"
+            [title]="spectatorCount() + ' khán giả đang xem'"
+            [attr.aria-label]="spectatorCount() + ' khán giả đang xem'"
           >
-            Xem: {{ spectatorCount() }}
+            <svg viewBox="0 0 24 24" class="h-4 w-4 shrink-0 fill-none stroke-current" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
+              <circle cx="12" cy="12" r="3" />
+            </svg>
+            <span class="font-mono">{{ spectatorCount() }}</span>
           </span>
         </div>
       </header>
