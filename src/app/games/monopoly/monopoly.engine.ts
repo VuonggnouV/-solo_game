@@ -962,6 +962,7 @@ export function buyPendingProperty(state: MonopolyGameState, now = Date.now()): 
   next.properties[tileId] = { ownerId: player.id, houses: 0, mortgaged: false };
   next.pendingBuyTileId = null;
   next.skippedBuyTileId = null;
+  next.reopenedBuyActive = false;
 
   const gotMonopoly =
     tile.type === 'street' && tile.colorGroup
@@ -988,7 +989,9 @@ export function skipPendingProperty(
 
   if (!isAfkAuto) player.afkCount = 0;
   const tile = getTileById(tileId);
+  const wasReopened = Boolean(next.reopenedBuyActive);
   next.pendingBuyTileId = null;
+  next.reopenedBuyActive = false;
   if (isAfkAuto) {
     next.lastMessage = `${player.name} bỏ qua không mua ${tile.name}.`;
     next.skippedBuyTileId = null;
@@ -1003,15 +1006,17 @@ export function skipPendingProperty(
       next.skippedBuyTileId = null;
       next.lastMessage = `${player.name} bỏ qua không mua ${tile.name}.`;
     }
-    next.phaseDeadlineAt = now + (next.phase === 'turn_end' ? TURN_END_TIMEOUT_MS : PHASE_TIMEOUT_MS);
+    // Only grant fresh 15s on first-time skip; if reopened from "Suy nghĩ lại?", keep the original countdown!
+    if (!wasReopened || !next.phaseDeadlineAt) {
+      next.phaseDeadlineAt = now + (next.phase === 'turn_end' ? TURN_END_TIMEOUT_MS : PHASE_TIMEOUT_MS);
+    }
   }
   return bumpVersion(next);
 }
 
 export function reopenSkippedProperty(
   state: MonopolyGameState,
-  playerId: string,
-  now = Date.now()
+  playerId: string
 ): MonopolyGameState {
   const next = cloneState(state);
   const player = getActivePlayer(next);
@@ -1029,8 +1034,9 @@ export function reopenSkippedProperty(
 
   next.skippedBuyTileId = null;
   next.pendingBuyTileId = tileId;
+  next.reopenedBuyActive = true;
   next.phase = 'buy_decision';
-  next.phaseDeadlineAt = Math.max(next.phaseDeadlineAt ?? 0, now + 10_000);
+  // Keep next.phaseDeadlineAt unchanged so the 15s turn-end timer keeps ticking!
   return bumpVersion(next);
 }
 
@@ -1328,6 +1334,7 @@ function advanceTurnInternal(state: MonopolyGameState, now: number): void {
     state.phase = 'await_roll';
     state.extraRollEarned = false;
     state.skippedBuyTileId = null;
+    state.reopenedBuyActive = false;
     candidate.consecutiveDoubles = 0;
     state.phaseDeadlineAt = now + PHASE_TIMEOUT_MS;
     return;

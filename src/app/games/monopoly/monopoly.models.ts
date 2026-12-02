@@ -205,6 +205,7 @@ export interface MonopolyGameState {
   chestDeck: string[];
   pendingBuyTileId: number | null;
   skippedBuyTileId?: number | null;
+  reopenedBuyActive?: boolean;
   pendingUtilityOwnerId: string | null;
   activeCard: ActiveCardReveal | null;
   debt: DebtState | null;
