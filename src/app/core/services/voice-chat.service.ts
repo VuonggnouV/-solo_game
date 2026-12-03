@@ -16,7 +16,7 @@ interface PeerEntry {
   audioEl: HTMLAudioElement;
   pendingIce: RTCIceCandidateInit[];
   analyser?: AnalyserNode;
-  audioCtx?: AudioContext;
+  sourceNode?: MediaStreamAudioSourceNode;
 }
 
 const RTC_CONFIG: RTCConfiguration = {
@@ -42,11 +42,15 @@ export class VoiceChatService {
   private channel: RealtimeChannel | null = null;
   private myId = '';
   private localStream: MediaStream | null = null;
+  private sharedAudioCtx: AudioContext | null = null;
   private localAnalyser: AnalyserNode | null = null;
-  private localAudioCtx: AudioContext | null = null;
+  private localSourceNode: MediaStreamAudioSourceNode | null = null;
   private peers = new Map<string, PeerEntry>();
   private levelPollTimer: ReturnType<typeof setInterval> | null = null;
   private isJoined = false;
+  private readonly onUserGestureUnlock = () => {
+    this.unlockRemoteAudio();
+  };
 
   async joinRoom(channelKey: string, myPlayerId: string): Promise<void> {
     if (this.isJoined && this.myId === myPlayerId && this.channel) return;
@@ -76,6 +80,8 @@ export class VoiceChatService {
     });
 
     this.channel = ch;
+    window.addEventListener('pointerdown', this.onUserGestureUnlock, { passive: true });
+    window.addEventListener('keydown', this.onUserGestureUnlock, { passive: true });
     this.startLevelMonitor();
   }
 
@@ -106,10 +112,20 @@ export class VoiceChatService {
       this.localStream = null;
     }
 
-    if (this.localAudioCtx) {
-      void this.localAudioCtx.close().catch(() => {});
-      this.localAudioCtx = null;
-      this.localAnalyser = null;
+    window.removeEventListener('pointerdown', this.onUserGestureUnlock);
+    window.removeEventListener('keydown', this.onUserGestureUnlock);
+
+    if (this.localSourceNode) {
+      try {
+        this.localSourceNode.disconnect();
+      } catch {}
+      this.localSourceNode = null;
+    }
+    this.localAnalyser = null;
+
+    if (this.sharedAudioCtx) {
+      void this.sharedAudioCtx.close().catch(() => {});
+      this.sharedAudioCtx = null;
     }
 
     if (this.channel) {
@@ -158,16 +174,18 @@ export class VoiceChatService {
           video: false,
         });
         this.setupLocalAnalyser(this.localStream);
-        // Attach local audio track to any existing peer connections
+        // Attach local audio track to ALL existing peer connections and renegotiate!
         for (const [peerId, entry] of this.peers) {
           const senders = entry.pc.getSenders();
+          let addedNewTrack = false;
           for (const track of this.localStream.getAudioTracks()) {
             const alreadyAdded = senders.some((s) => s.track?.id === track.id);
             if (!alreadyAdded) {
               entry.pc.addTrack(track, this.localStream);
+              addedNewTrack = true;
             }
           }
-          if (this.myId < peerId) {
+          if (addedNewTrack) {
             await this.createAndSendOffer(peerId, entry);
           }
         }
@@ -193,6 +211,7 @@ export class VoiceChatService {
   toggleSpeaker(): void {
     const next = !this.speakerMuted();
     this.speakerMuted.set(next);
+    this.unlockRemoteAudio();
     for (const entry of this.peers.values()) {
       entry.audioEl.muted = next;
     }
@@ -206,14 +225,29 @@ export class VoiceChatService {
     return this.speakingIds().has(playerId);
   }
 
+  private ensureAudioContext(): AudioContext | null {
+    try {
+      if (!this.sharedAudioCtx) {
+        const AudioCtx =
+          window.AudioContext ||
+          (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+        if (!AudioCtx) return null;
+        this.sharedAudioCtx = new AudioCtx();
+      }
+      if (this.sharedAudioCtx.state === 'suspended') {
+        void this.sharedAudioCtx.resume().catch(() => {});
+      }
+      return this.sharedAudioCtx;
+    } catch {
+      return null;
+    }
+  }
+
   private unlockRemoteAudio(): void {
-    if (this.localAudioCtx?.state === 'suspended') {
-      void this.localAudioCtx.resume().catch(() => {});
+    if (this.sharedAudioCtx?.state === 'suspended') {
+      void this.sharedAudioCtx.resume().catch(() => {});
     }
     for (const entry of this.peers.values()) {
-      if (entry.audioCtx?.state === 'suspended') {
-        void entry.audioCtx.resume().catch(() => {});
-      }
       if (entry.audioEl.srcObject && entry.audioEl.paused) {
         void entry.audioEl.play().catch(() => {});
       }
@@ -225,15 +259,13 @@ export class VoiceChatService {
       case 'voice_join': {
         this.setPeerMicState(payload.from, payload.micOn);
         const entry = this.getOrCreatePeer(payload.from);
+        await this.sendSignal({
+          type: 'voice_mic_state',
+          from: this.myId,
+          micOn: this.micEnabled(),
+        });
         if (this.myId < payload.from) {
           await this.createAndSendOffer(payload.from, entry);
-        } else {
-          // Reply with our mic state so the smaller ID initiates offer
-          await this.sendSignal({
-            type: 'voice_mic_state',
-            from: this.myId,
-            micOn: this.micEnabled(),
-          });
         }
         break;
       }
@@ -258,6 +290,11 @@ export class VoiceChatService {
       case 'voice_offer': {
         if (payload.to !== this.myId) return;
         const entry = this.getOrCreatePeer(payload.from);
+        const polite = this.myId > payload.from;
+        if (entry.pc.signalingState !== 'stable') {
+          if (!polite) return;
+          await entry.pc.setLocalDescription({ type: 'rollback' }).catch(() => {});
+        }
         await entry.pc.setRemoteDescription(new RTCSessionDescription(payload.sdp));
         await this.flushPendingIce(entry);
         const answer = await entry.pc.createAnswer();
@@ -329,8 +366,7 @@ export class VoiceChatService {
     };
 
     pc.ontrack = (ev) => {
-      const [remoteStream] = ev.streams;
-      if (!remoteStream) return;
+      const remoteStream = ev.streams[0] ?? new MediaStream([ev.track]);
       audioEl.srcObject = remoteStream;
       void audioEl.play().catch(() => {});
       this.setupRemoteAnalyser(entry, remoteStream);
@@ -373,8 +409,10 @@ export class VoiceChatService {
     entry.pc.close();
     entry.audioEl.srcObject = null;
     entry.audioEl.remove();
-    if (entry.audioCtx) {
-      void entry.audioCtx.close().catch(() => {});
+    if (entry.sourceNode) {
+      try {
+        entry.sourceNode.disconnect();
+      } catch {}
     }
     this.peers.delete(peerId);
   }
@@ -390,16 +428,19 @@ export class VoiceChatService {
 
   private setupLocalAnalyser(stream: MediaStream): void {
     try {
-      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      if (!AudioCtx) return;
-      const ctx = new AudioCtx();
-      if (ctx.state === 'suspended') void ctx.resume().catch(() => {});
+      const ctx = this.ensureAudioContext();
+      if (!ctx) return;
+      if (this.localSourceNode) {
+        try {
+          this.localSourceNode.disconnect();
+        } catch {}
+      }
       const src = ctx.createMediaStreamSource(stream);
       const analyser = ctx.createAnalyser();
       analyser.fftSize = 256;
       analyser.smoothingTimeConstant = 0.3;
       src.connect(analyser);
-      this.localAudioCtx = ctx;
+      this.localSourceNode = src;
       this.localAnalyser = analyser;
     } catch {
       // AudioContext optional
@@ -408,16 +449,19 @@ export class VoiceChatService {
 
   private setupRemoteAnalyser(entry: PeerEntry, stream: MediaStream): void {
     try {
-      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      if (!AudioCtx) return;
-      const ctx = new AudioCtx();
-      if (ctx.state === 'suspended') void ctx.resume().catch(() => {});
+      const ctx = this.ensureAudioContext();
+      if (!ctx) return;
+      if (entry.sourceNode) {
+        try {
+          entry.sourceNode.disconnect();
+        } catch {}
+      }
       const src = ctx.createMediaStreamSource(stream);
       const analyser = ctx.createAnalyser();
       analyser.fftSize = 256;
       analyser.smoothingTimeConstant = 0.3;
       src.connect(analyser);
-      entry.audioCtx = ctx;
+      entry.sourceNode = src;
       entry.analyser = analyser;
     } catch {
       // AudioContext optional
@@ -427,9 +471,9 @@ export class VoiceChatService {
   private startLevelMonitor(): void {
     if (this.levelPollTimer) clearInterval(this.levelPollTimer);
     const buf = new Uint8Array(256);
-    const readRmsLevel = (analyser?: AnalyserNode | null, ctx?: AudioContext | null): number => {
+    const readRmsLevel = (analyser?: AnalyserNode | null): number => {
       if (!analyser) return 0;
-      if (ctx?.state === 'suspended') return 0;
+      if (this.sharedAudioCtx?.state === 'suspended') return 0;
       analyser.getByteTimeDomainData(buf);
       let sumSq = 0;
       for (let i = 0; i < buf.length; i++) {
@@ -439,18 +483,15 @@ export class VoiceChatService {
       return Math.sqrt(sumSq / buf.length);
     };
 
-    const SPEAKING_THRESHOLD = 3.5;
+    const SPEAKING_THRESHOLD = 2.2;
 
     this.levelPollTimer = setInterval(() => {
       const nextSpeaking = new Set<string>();
-      if (this.micEnabled() && readRmsLevel(this.localAnalyser, this.localAudioCtx) > SPEAKING_THRESHOLD) {
+      if (this.micEnabled() && readRmsLevel(this.localAnalyser) > SPEAKING_THRESHOLD) {
         nextSpeaking.add(this.myId);
       }
       for (const [peerId, entry] of this.peers) {
-        if (
-          this.activeMicIds().has(peerId) &&
-          readRmsLevel(entry.analyser, entry.audioCtx) > SPEAKING_THRESHOLD
-        ) {
+        if (this.activeMicIds().has(peerId) && readRmsLevel(entry.analyser) > SPEAKING_THRESHOLD) {
           nextSpeaking.add(peerId);
         }
       }
