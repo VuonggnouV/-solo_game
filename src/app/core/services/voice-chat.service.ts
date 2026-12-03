@@ -130,6 +130,12 @@ export class VoiceChatService {
         }
       }
       this.setPeerMicState(this.myId, false);
+      this.speakingIds.update((prev) => {
+        if (!prev.has(this.myId)) return prev;
+        const next = new Set(prev);
+        next.delete(this.myId);
+        return next;
+      });
       await this.sendSignal({ type: 'voice_mic_state', from: this.myId, micOn: false });
       return;
     }
@@ -201,7 +207,13 @@ export class VoiceChatService {
   }
 
   private unlockRemoteAudio(): void {
+    if (this.localAudioCtx?.state === 'suspended') {
+      void this.localAudioCtx.resume().catch(() => {});
+    }
     for (const entry of this.peers.values()) {
+      if (entry.audioCtx?.state === 'suspended') {
+        void entry.audioCtx.resume().catch(() => {});
+      }
       if (entry.audioEl.srcObject && entry.audioEl.paused) {
         void entry.audioEl.play().catch(() => {});
       }
@@ -381,9 +393,11 @@ export class VoiceChatService {
       const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (!AudioCtx) return;
       const ctx = new AudioCtx();
+      if (ctx.state === 'suspended') void ctx.resume().catch(() => {});
       const src = ctx.createMediaStreamSource(stream);
       const analyser = ctx.createAnalyser();
       analyser.fftSize = 256;
+      analyser.smoothingTimeConstant = 0.3;
       src.connect(analyser);
       this.localAudioCtx = ctx;
       this.localAnalyser = analyser;
@@ -397,9 +411,11 @@ export class VoiceChatService {
       const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (!AudioCtx) return;
       const ctx = new AudioCtx();
+      if (ctx.state === 'suspended') void ctx.resume().catch(() => {});
       const src = ctx.createMediaStreamSource(stream);
       const analyser = ctx.createAnalyser();
       analyser.fftSize = 256;
+      analyser.smoothingTimeConstant = 0.3;
       src.connect(analyser);
       entry.audioCtx = ctx;
       entry.analyser = analyser;
@@ -410,27 +426,36 @@ export class VoiceChatService {
 
   private startLevelMonitor(): void {
     if (this.levelPollTimer) clearInterval(this.levelPollTimer);
-    const buf = new Uint8Array(128);
-    const readLevel = (analyser?: AnalyserNode | null): number => {
+    const buf = new Uint8Array(256);
+    const readRmsLevel = (analyser?: AnalyserNode | null, ctx?: AudioContext | null): number => {
       if (!analyser) return 0;
-      analyser.getByteFrequencyData(buf);
-      let sum = 0;
-      for (let i = 0; i < buf.length; i++) sum += buf[i];
-      return sum / buf.length;
+      if (ctx?.state === 'suspended') return 0;
+      analyser.getByteTimeDomainData(buf);
+      let sumSq = 0;
+      for (let i = 0; i < buf.length; i++) {
+        const centered = buf[i] - 128;
+        sumSq += centered * centered;
+      }
+      return Math.sqrt(sumSq / buf.length);
     };
+
+    const SPEAKING_THRESHOLD = 3.5;
 
     this.levelPollTimer = setInterval(() => {
       const nextSpeaking = new Set<string>();
-      if (this.micEnabled() && readLevel(this.localAnalyser) > 10) {
+      if (this.micEnabled() && readRmsLevel(this.localAnalyser, this.localAudioCtx) > SPEAKING_THRESHOLD) {
         nextSpeaking.add(this.myId);
       }
       for (const [peerId, entry] of this.peers) {
-        if (this.activeMicIds().has(peerId) && readLevel(entry.analyser) > 10) {
+        if (
+          this.activeMicIds().has(peerId) &&
+          readRmsLevel(entry.analyser, entry.audioCtx) > SPEAKING_THRESHOLD
+        ) {
           nextSpeaking.add(peerId);
         }
       }
       this.speakingIds.set(nextSpeaking);
-    }, 150);
+    }, 80);
   }
 
   private async sendSignal(payload: VoiceSignalPayload): Promise<void> {

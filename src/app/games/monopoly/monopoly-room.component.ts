@@ -153,7 +153,7 @@ const QUICK_REACTIONS = [
               class="mono-candy-btn mono-candy-btn-sm relative w-10 shrink-0 px-0"
               [class]="
                 voice.micEnabled()
-                  ? 'bg-emerald-400 text-slate-950'
+                  ? 'bg-emerald-500 text-slate-950'
                   : 'bg-white text-slate-900'
               "
             >
@@ -386,9 +386,9 @@ const QUICK_REACTIONS = [
                       }
                       @if (!p.isBot && voice.isMicOn(p.id)) {
                         <span
-                          class="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full border border-slate-900"
-                          [class]="voice.isSpeaking(p.id) ? 'bg-emerald-400 animate-pulse' : 'bg-emerald-200'"
-                          title="Đang bật Mic"
+                          class="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full border border-slate-900 transition-colors duration-75"
+                          [class]="voice.isSpeaking(p.id) ? 'bg-emerald-500' : 'bg-emerald-200'"
+                          [title]="voice.isSpeaking(p.id) ? 'Đang nói' : 'Đang bật Mic'"
                         >
                           <svg viewBox="0 0 20 20" class="h-2.5 w-2.5 fill-slate-900" aria-hidden="true">
                             <path d="M10 2a3 3 0 00-3 3v5a3 3 0 006 0V5a3 3 0 00-3-3z" />
