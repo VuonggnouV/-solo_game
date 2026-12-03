@@ -708,7 +708,7 @@
 }
 
 .animate-mono-pawn-halo-active {
-  animation: monoPawnHalo 0.68s ease-in-out infinite;
+  animation: monoPawnHalo 0.3s ease-in-out infinite;
 }
 
 @keyframes monoSuggestPulse {

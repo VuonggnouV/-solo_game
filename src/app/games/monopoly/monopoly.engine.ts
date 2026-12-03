@@ -66,6 +66,16 @@ function pushEventLogLine(state: MonopolyGameState, line: string): void {
   }
 }
 
+function replaceLastCardLog(state: MonopolyGameState, baseCardMsg: string, fullMsg: string): void {
+  const log = state.eventLog ? [...state.eventLog] : [];
+  const idx = log.lastIndexOf(baseCardMsg);
+  if (idx !== -1) {
+    log[idx] = fullMsg;
+    state.eventLog = log;
+  }
+  state.lastMessage = fullMsg;
+}
+
 function bumpVersion(state: MonopolyGameState): MonopolyGameState {
   state.version = (state.version ?? 0) + 1;
   if (state.status !== 'waiting' && state.lastMessage) {
@@ -944,8 +954,9 @@ export function confirmActiveCard(state: MonopolyGameState, now = Date.now()): M
       const total = houses * (card.houseCost ?? 25) + hotels * (card.hotelCost ?? 100);
       player.cash -= total;
       if (total > 0) pushMoneyDelta(next, player.id, -total);
+      const fullMsg = `${combinedCardMsg}. → Thanh toán ${formatMonopolyMoney(total)}.`;
       setDebtOrContinue(next, player, null, 'Phí bảo trì tài sản', now, nextPhase);
-      next.lastMessage = `${combinedCardMsg} → Thanh toán ${formatMonopolyMoney(total)}.`;
+      replaceLastCardLog(next, combinedCardMsg, fullMsg);
       break;
     }
 
@@ -959,8 +970,9 @@ export function confirmActiveCard(state: MonopolyGameState, now = Date.now()): M
         other.cash += perPlayer;
         pushMoneyDelta(next, other.id, perPlayer);
       }
+      const fullMsg = `${combinedCardMsg} → Thanh toán ${formatMonopolyMoney(total)}.`;
       setDebtOrContinue(next, player, null, card.text, now, nextPhase);
-      next.lastMessage = `${combinedCardMsg} → Thanh toán ${formatMonopolyMoney(total)}.`;
+      replaceLastCardLog(next, combinedCardMsg, fullMsg);
       break;
     }
 
@@ -978,7 +990,8 @@ export function confirmActiveCard(state: MonopolyGameState, now = Date.now()): M
       }
       player.cash += collected;
       if (collected > 0) pushMoneyDelta(next, player.id, collected);
-      next.lastMessage = `${combinedCardMsg} → Nhận tổng ${formatMonopolyMoney(collected)}.`;
+      const fullMsg = `${combinedCardMsg} → Nhận tổng ${formatMonopolyMoney(collected)}.`;
+      replaceLastCardLog(next, combinedCardMsg, fullMsg);
       next.phase = nextPhase;
       next.phaseDeadlineAt = now + PHASE_TIMEOUT_MS;
       break;

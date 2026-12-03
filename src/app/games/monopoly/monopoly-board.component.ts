@@ -1,5 +1,6 @@
 import { Component, ElementRef, computed, effect, input, output, viewChild } from '@angular/core';
 import { MONOPOLY_TILES, STREET_GROUP_COLORS, getTileById } from './monopoly.data';
+import { canBuildHouse, canMortgageProperty, getActivePlayer } from './monopoly.engine';
 import {
   MonopolyGameState,
   MonopolyPlayer,
@@ -526,13 +527,25 @@ function getTileCoords(tileId: number): { row: number; col: number } {
               }
 
               @if (callout.isOwnedByMe) {
-                <div class="pt-1" (click)="$event.stopPropagation()">
+                <div class="grid grid-cols-2 gap-1.5 pt-1" (click)="$event.stopPropagation()">
+                  @if (callout.tile.type === 'street') {
+                    <button
+                      type="button"
+                      [disabled]="!callout.canBuildHere"
+                      (click)="calloutClosed.emit(); buildTileClicked.emit(callout.tile.id)"
+                      class="mono-candy-btn mono-candy-btn-sm bg-emerald-400 px-1.5 text-[10px] text-slate-950 disabled:opacity-45 disabled:cursor-not-allowed"
+                    >
+                      Xây nhà
+                    </button>
+                  }
                   <button
                     type="button"
-                    (click)="calloutClosed.emit(); manageOwnedClicked.emit(callout.tile.id)"
-                    class="mono-candy-btn mono-candy-btn-sm w-full bg-violet-300 text-[11px] text-slate-950"
+                    [disabled]="!callout.canMortgageHere"
+                    (click)="calloutClosed.emit(); mortgageTileClicked.emit(callout.tile.id)"
+                    class="mono-candy-btn mono-candy-btn-sm bg-violet-300 px-1.5 text-[10px] text-slate-950 disabled:opacity-45 disabled:cursor-not-allowed"
+                    [class.col-span-2]="callout.tile.type !== 'street'"
                   >
-                    Xây nhà / Thế chấp
+                    Thế chấp (+{{ money(callout.mortgagePayout) }})
                   </button>
                 </div>
               }
@@ -661,6 +674,8 @@ export class MonopolyBoardComponent {
   readonly tileSelected = output<number>();
   readonly calloutClosed = output<void>();
   readonly manageOwnedClicked = output<number>();
+  readonly buildTileClicked = output<number>();
+  readonly mortgageTileClicked = output<number>();
 
   readonly boardLayout = BOARD_LAYOUT;
 
@@ -982,12 +997,24 @@ export class MonopolyBoardComponent {
       tailClass = '-right-[8px] -translate-y-1/2 border-r-2 border-t-2';
     }
 
+    const st = this.state();
+    const myId = this.myPlayerId();
+    const active = getActivePlayer(st);
+    const isMyBuildWindow =
+      st.status === 'playing' &&
+      Boolean(myId) &&
+      active?.id === myId &&
+      (st.phase === 'turn_end' || st.phase === 'build_decision');
+
     return {
       tile,
       ownerName: owner?.name ?? 'Vô chủ',
       statusLabel,
       headerBg,
-      isOwnedByMe: Boolean(prop && prop.ownerId === this.myPlayerId()),
+      isOwnedByMe: Boolean(prop && prop.ownerId === myId),
+      canBuildHere: isMyBuildWindow && canBuildHouse(st, myId, id),
+      canMortgageHere: Boolean(myId) && canMortgageProperty(st, myId, id),
+      mortgagePayout: Math.floor((tile.price ?? 0) * 0.5),
       widthPct,
       leftPct,
       rightPct,
@@ -1094,16 +1121,18 @@ export class MonopolyBoardComponent {
   });
 
   readonly positionedMoneyAnims = computed(() => {
+    const clampX = (x: number) => Math.max(13, Math.min(87, x));
+    const clampY = (y: number) => Math.max(7, Math.min(93, y));
     return this.moneyAnims().map((m) => {
       const fromC = getTileCoords(m.fromTileId);
-      const fromX = ((fromC.col - 0.5) / 11) * 100;
-      const fromY = ((fromC.row - 0.5) / 11) * 100;
+      const fromX = clampX(((fromC.col - 0.5) / 11) * 100);
+      const fromY = clampY(((fromC.row - 0.5) / 11) * 100);
       let toX: number | null = null;
       let toY: number | null = null;
       if (m.toTileId !== null) {
         const toC = getTileCoords(m.toTileId);
-        toX = ((toC.col - 0.5) / 11) * 100;
-        toY = ((toC.row - 0.5) / 11) * 100;
+        toX = clampX(((toC.col - 0.5) / 11) * 100);
+        toY = clampY(((toC.row - 0.5) / 11) * 100);
       }
       return { ...m, fromX, fromY, toX, toY };
     });
