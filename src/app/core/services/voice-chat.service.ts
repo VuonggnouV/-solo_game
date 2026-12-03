@@ -1,5 +1,6 @@
 import { Injectable, inject, signal } from '@angular/core';
 import { RealtimeChannel } from '@supabase/supabase-js';
+import { VOICE_CONFIG } from '../config/voice.config';
 import { SupabaseService } from './supabase.service';
 import { ToastService } from './toast.service';
 
@@ -17,14 +18,8 @@ interface PeerEntry {
   pendingIce: RTCIceCandidateInit[];
   analyser?: AnalyserNode;
   sourceNode?: MediaStreamAudioSourceNode;
+  iceRestarted?: boolean;
 }
-
-const RTC_CONFIG: RTCConfiguration = {
-  iceServers: [
-    { urls: 'stun:stun.l.google.com:19302' },
-    { urls: 'stun:stun1.l.google.com:19302' },
-  ],
-};
 
 @Injectable({
   providedIn: 'root',
@@ -48,9 +43,77 @@ export class VoiceChatService {
   private peers = new Map<string, PeerEntry>();
   private levelPollTimer: ReturnType<typeof setInterval> | null = null;
   private isJoined = false;
+  private resolvedIceServers: RTCIceServer[] = [
+    ...VOICE_CONFIG.defaultStunServers,
+    ...VOICE_CONFIG.customIceServers,
+  ];
+  private iceServersPromise: Promise<RTCIceServer[]> | null = null;
+  private natToastShown = false;
   private readonly onUserGestureUnlock = () => {
     this.unlockRemoteAudio();
   };
+
+  private loadIceServers(): Promise<RTCIceServer[]> {
+    if (this.iceServersPromise) return this.iceServersPromise;
+    this.iceServersPromise = (async () => {
+      const base = [...VOICE_CONFIG.defaultStunServers, ...VOICE_CONFIG.customIceServers];
+
+      if (VOICE_CONFIG.xirsys?.ident && VOICE_CONFIG.xirsys?.secret && VOICE_CONFIG.xirsys?.channel) {
+        try {
+          const { path, ident, secret, channel } = VOICE_CONFIG.xirsys;
+          const res = await fetch(`${path}/_turn/${channel}`, {
+            method: 'PUT',
+            headers: {
+              Authorization: `Basic ${btoa(`${ident}:${secret}`)}`,
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({ format: 'urls' }),
+          });
+          if (res.ok) {
+            const json = (await res.json()) as {
+              s?: string;
+              v?: { iceServers?: RTCIceServer | RTCIceServer[] };
+            };
+            const raw = json?.v?.iceServers;
+            if (raw) {
+              const xirsysServers = Array.isArray(raw) ? raw : [raw];
+              this.resolvedIceServers = [
+                ...VOICE_CONFIG.defaultStunServers,
+                ...xirsysServers,
+                ...VOICE_CONFIG.customIceServers,
+              ];
+              return this.resolvedIceServers;
+            }
+          }
+        } catch {
+          // Fallback below
+        }
+      }
+
+      if (VOICE_CONFIG.meteredTurnUrl) {
+        try {
+          const res = await fetch(VOICE_CONFIG.meteredTurnUrl);
+          if (res.ok) {
+            const dynamicServers = (await res.json()) as RTCIceServer[];
+            if (Array.isArray(dynamicServers) && dynamicServers.length > 0) {
+              this.resolvedIceServers = [
+                ...VOICE_CONFIG.defaultStunServers,
+                ...dynamicServers,
+                ...VOICE_CONFIG.customIceServers,
+              ];
+              return this.resolvedIceServers;
+            }
+          }
+        } catch {
+          // Fallback to configured STUN/custom TURN
+        }
+      }
+
+      this.resolvedIceServers = base;
+      return base;
+    })();
+    return this.iceServersPromise;
+  }
 
   async joinRoom(channelKey: string, myPlayerId: string): Promise<void> {
     if (this.isJoined && this.myId === myPlayerId && this.channel) return;
@@ -58,6 +121,8 @@ export class VoiceChatService {
 
     this.myId = myPlayerId;
     this.isJoined = true;
+    this.natToastShown = false;
+    await this.loadIceServers();
 
     const ch = this.supabase.client.channel(`voice:${channelKey}`, {
       config: { broadcast: { self: false } },
@@ -337,7 +402,7 @@ export class VoiceChatService {
     const existing = this.peers.get(peerId);
     if (existing) return existing;
 
-    const pc = new RTCPeerConnection(RTC_CONFIG);
+    const pc = new RTCPeerConnection({ iceServers: this.resolvedIceServers });
     const audioEl = document.createElement('audio');
     audioEl.autoplay = true;
     audioEl.setAttribute('playsinline', '');
@@ -373,7 +438,28 @@ export class VoiceChatService {
     };
 
     pc.onconnectionstatechange = () => {
-      if (pc.connectionState === 'failed' || pc.connectionState === 'closed') {
+      if (pc.connectionState === 'failed') {
+        if (!entry.iceRestarted) {
+          entry.iceRestarted = true;
+          void this.createAndSendOffer(peerId, entry, true);
+          return;
+        }
+        if (!this.natToastShown) {
+          this.natToastShown = true;
+          const hasTurn = this.resolvedIceServers.some((s) =>
+            Array.isArray(s.urls)
+              ? s.urls.some((u) => u.startsWith('turn'))
+              : typeof s.urls === 'string' && s.urls.startsWith('turn')
+          );
+          this.toast.show(
+            hasTurn
+              ? 'Kết nối thoại với người chơi khác bị gián đoạn.'
+              : 'Mạng chặn thoại P2P (khác Wi-Fi/4G). Cần cấu hình TURN server trong voice.config.ts.',
+            'warning'
+          );
+        }
+        this.closePeer(peerId);
+      } else if (pc.connectionState === 'closed') {
         this.closePeer(peerId);
       }
     };
@@ -381,9 +467,13 @@ export class VoiceChatService {
     return entry;
   }
 
-  private async createAndSendOffer(peerId: string, entry: PeerEntry): Promise<void> {
+  private async createAndSendOffer(
+    peerId: string,
+    entry: PeerEntry,
+    iceRestart = false
+  ): Promise<void> {
     try {
-      const offer = await entry.pc.createOffer({ offerToReceiveAudio: true });
+      const offer = await entry.pc.createOffer({ offerToReceiveAudio: true, iceRestart });
       await entry.pc.setLocalDescription(offer);
       await this.sendSignal({
         type: 'voice_offer',
