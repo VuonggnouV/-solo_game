@@ -903,6 +903,7 @@ export class ChessRoomComponent implements OnInit, OnDestroy {
   private clockInterval: ReturnType<typeof setInterval> | null = null;
   private waitingPollInterval: ReturnType<typeof setInterval> | null = null;
   private disconnectGraceTimer: ReturnType<typeof setTimeout> | null = null;
+  private gameOverModalTimer: ReturnType<typeof setTimeout> | null = null;
   private opponentEverSeenOnline = false;
   private timeoutClaimedForRoomFen: string | null = null;
   private lastAppliedFingerprint = '';
@@ -1164,6 +1165,10 @@ export class ChessRoomComponent implements OnInit, OnDestroy {
       clearTimeout(this.disconnectGraceTimer);
       this.disconnectGraceTimer = null;
     }
+    if (this.gameOverModalTimer) {
+      clearTimeout(this.gameOverModalTimer);
+      this.gameOverModalTimer = null;
+    }
     if (this.channel) {
       this.chessService.removeChannel(this.channel);
       this.channel = null;
@@ -1258,6 +1263,10 @@ export class ChessRoomComponent implements OnInit, OnDestroy {
     this.syncClocksFromRoom(updated);
 
     if (isRematchStart) {
+      if (this.gameOverModalTimer) {
+        clearTimeout(this.gameOverModalTimer);
+        this.gameOverModalTimer = null;
+      }
       this.showGameOverModal.set(false);
       this.showDisconnectModal.set(false);
       this.opponentDisconnected.set(false);
@@ -1271,10 +1280,25 @@ export class ChessRoomComponent implements OnInit, OnDestroy {
       this.showDisconnectModal.set(false);
       this.showResignModal.set(false);
       this.pendingPromotion.set(null);
-      this.showGameOverModal.set(true);
       const myRole = this.role();
       const won = myRole !== 'spectator' && updated.winner === myRole;
+      const lost =
+        myRole !== 'spectator' &&
+        updated.winner !== 'draw' &&
+        updated.winner !== null &&
+        updated.winner !== myRole;
       this.sound.playGameOver(won);
+      if (lost) {
+        if (this.gameOverModalTimer) clearTimeout(this.gameOverModalTimer);
+        this.gameOverModalTimer = setTimeout(() => {
+          this.gameOverModalTimer = null;
+          if (this.room()?.status === 'finished') {
+            this.showGameOverModal.set(true);
+          }
+        }, 5000);
+      } else {
+        this.showGameOverModal.set(true);
+      }
     }
   }
 
