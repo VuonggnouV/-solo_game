@@ -1,0 +1,73 @@
+{
+  "app": {
+    "name": "PlayBox",
+    "exitToHub": "← Thoát về PlayBox",
+    "backToLobby": "← Về sảnh",
+    "close": "Đóng",
+    "confirm": "Xác nhận",
+    "cancel": "Hủy",
+    "skip": "Bỏ qua",
+    "ok": "OK"
+  },
+  "monopoly": {
+    "title": "Cờ Tỉ Phú Quy Nhơn",
+    "guideTitle": "Luật & Bảng giá Cờ Tỉ Phú",
+    "guideSubtitle": "40 ô Quy Nhơn • 2–4 người • 60 phút",
+    "copyLink": "Copy Link",
+    "rollDice": "ĐỔ XÚC XẮC",
+    "tapMore": "BẤM TIẾP!",
+    "rollUtility": "GIEO TÍNH TIỀN",
+    "endTurn": "KẾT THÚC LƯỢT",
+    "rethink": "Suy nghĩ lại?",
+    "manageProperties": "Quản lý tài sản",
+    "declareBankruptBtn": "Phá sản",
+    "buyModal": {
+      "badge": "Đất trống chưa có chủ",
+      "buyPrice": "Giá mua:",
+      "rentEmptyHotel": "Thuê đất trống / Khách sạn:",
+      "buildCost": "Giá xây nhà:",
+      "currentCash": "Tiền mặt hiện có:",
+      "buyAction": "Mua"
+    },
+    "buildModal": {
+      "badge": "Tài sản của bạn",
+      "currentLevel": "Hiện trạng:",
+      "buildCost": "Chi phí xây thêm 1 nhà:",
+      "nextRent": "Tiền thuê sau khi xây:",
+      "currentCash": "Tiền mặt hiện có:",
+      "buildAction": "Xây nhà",
+      "buildHotel": "Xây khách sạn"
+    },
+    "debtModal": {
+      "badge": "Cảnh báo thiếu tiền",
+      "readyTitle": "Đã đủ tiền thanh toán",
+      "missing": "Bạn đang âm",
+      "surplusPrefix": "Bạn hiện còn dư",
+      "currentCash": "Tiền mặt hiện có",
+      "hint": "Bán nhà hoặc thế chấp đất trong 15 giây để đủ tiền thanh toán.",
+      "suggested": "Gợi ý đủ trả",
+      "payNow": "Thanh toán",
+      "declareBankrupt": "Tuyên bố Phá sản"
+    },
+    "auctionModal": {
+      "badge": "Đấu giá tài sản phá sản",
+      "highestBid": "Giá cao nhất hiện tại",
+      "originalPrice": "Giá gốc địa điểm:",
+      "yourCash": "Tiền mặt của bạn:",
+      "manageAssets": "Quản lý / Thế chấp tài sản",
+      "noBid": "Chưa có ai trả giá (Hết giờ sẽ thành Vô chủ)"
+    },
+    "bankruptModal": {
+      "title": "Bạn đã Phá sản!",
+      "desc": "Tài sản của bạn đã được đưa ra đấu giá. Trận đấu giữa những người chơi còn lại vẫn tiếp tục bình thường.",
+      "watchMatch": "Xem tiếp trận đấu",
+      "returnLobby": "Về sảnh Cờ Tỉ Phú"
+    },
+    "selfBankruptConfirm": {
+      "title": "Xác nhận Phá sản?",
+      "desc": "Nếu bạn tự tuyên bố phá sản ngay bây giờ, toàn bộ tài sản của bạn sẽ được mang ra đấu giá và bạn sẽ rời cuộc chơi.",
+      "cancel": "Hủy bỏ",
+      "confirm": "Xác nhận Phá sản"
+    }
+  }
+}

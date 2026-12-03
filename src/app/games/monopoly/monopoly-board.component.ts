@@ -133,7 +133,8 @@ function getTileCoords(tileId: number): { row: number; col: number } {
                           [class.animate-mono-hop]="hoppingPlayerId() === p.id"
                         >
                           <span
-                            class="animate-mono-pawn-halo pointer-events-none absolute -inset-0.5 rounded-full blur-[1.5px]"
+                            class="pointer-events-none absolute -inset-0.5 rounded-full blur-[1.5px]"
+                            [class]="isCurrentTurnPawn(p.id) ? 'animate-mono-pawn-halo-active' : 'animate-mono-pawn-halo'"
                             [style.background-color]="tokenHex(p)"
                           ></span>
                           <svg viewBox="0 0 24 24" class="relative z-10 h-full w-full drop-shadow-[0_1px_0_rgba(15,23,42,0.7)]">
@@ -156,7 +157,8 @@ function getTileCoords(tileId: number): { row: number; col: number } {
                           [class.animate-mono-hop]="hoppingPlayerId() === p.id"
                         >
                           <span
-                            class="animate-mono-pawn-halo pointer-events-none absolute -inset-0.5 rounded-full blur-[1.5px]"
+                            class="pointer-events-none absolute -inset-0.5 rounded-full blur-[1.5px]"
+                            [class]="isCurrentTurnPawn(p.id) ? 'animate-mono-pawn-halo-active' : 'animate-mono-pawn-halo'"
                             [style.background-color]="tokenHex(p)"
                           ></span>
                           <svg viewBox="0 0 24 24" class="relative z-10 h-full w-full drop-shadow-[0_1px_0_rgba(15,23,42,0.7)]">
@@ -216,7 +218,8 @@ function getTileCoords(tileId: number): { row: number; col: number } {
                         [class.animate-mono-hop]="hoppingPlayerId() === p.id"
                       >
                         <span
-                          class="animate-mono-pawn-halo pointer-events-none absolute -inset-1.5 rounded-full blur-[3px]"
+                          class="pointer-events-none absolute -inset-1.5 rounded-full blur-[3px]"
+                          [class]="isCurrentTurnPawn(p.id) ? 'animate-mono-pawn-halo-active' : 'animate-mono-pawn-halo'"
                           [style.background-color]="tokenHex(p)"
                         ></span>
                         <svg viewBox="0 0 24 24" class="relative z-10 h-full w-full drop-shadow-[0_2px_0_rgba(15,23,42,0.85)]">
@@ -1178,6 +1181,12 @@ export class MonopolyBoardComponent {
 
   tokenHex(p: MonopolyPlayer): string {
     return getTokenColorDef(p.tokenColor).hex;
+  }
+
+  isCurrentTurnPawn(playerId: string): boolean {
+    const s = this.state();
+    if (s.status !== 'playing') return false;
+    return s.players[s.currentTurnIndex]?.id === playerId;
   }
 
   houseArray(count: number): number[] {

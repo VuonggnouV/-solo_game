@@ -126,6 +126,7 @@ export type MonopolyPhase =
   | 'waiting'
   | 'await_roll'
   | 'buy_decision'
+  | 'build_decision'
   | 'card_reveal'
   | 'utility_card_roll'
   | 'debt_resolution'

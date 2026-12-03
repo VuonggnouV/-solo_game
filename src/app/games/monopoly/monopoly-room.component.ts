@@ -3,6 +3,7 @@ import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { RealtimeChannel } from '@supabase/supabase-js';
 import { IdentityService } from '../../core/services/identity.service';
+import { I18nService } from '../../core/services/i18n.service';
 import { SoundService } from '../../core/services/sound.service';
 import { ToastService } from '../../core/services/toast.service';
 import { VoiceChatService } from '../../core/services/voice-chat.service';
@@ -21,6 +22,7 @@ import {
 import {
   addBotPlayer,
   buildHouseOnTile,
+  buildPendingHouse,
   buyPendingProperty,
   canBuildHouse,
   canMortgageProperty,
@@ -28,6 +30,7 @@ import {
   canUnmortgageProperty,
   computeNetWorth,
   confirmActiveCard,
+  confirmDebtPayment,
   declareBankruptcy,
   endPlayerTurn,
   escapeJailWithCard,
@@ -42,6 +45,7 @@ import {
   reopenSkippedProperty,
   resolveDiceRoll,
   sellHouseOnTile,
+  skipPendingBuild,
   skipPendingProperty,
   unmortgageTile,
 } from './monopoly.engine';
@@ -392,8 +396,8 @@ const QUICK_REACTIONS = [
                           </svg>
                         </span>
                       }
-                      <!-- Red AFK Countdown Warning (hidden at 0 AFK; shows 2 after 1st AFK, 1 after 2nd AFK) -->
-                      @if (!p.bankrupt && p.afkCount > 0 && p.afkCount < 3) {
+                      <!-- Red AFK Countdown Warning (hidden for bots & at 0 AFK) -->
+                      @if (!p.isBot && !p.bankrupt && p.afkCount > 0 && p.afkCount < 3) {
                         <span
                           class="inline-flex shrink-0 items-center gap-0.5 rounded-md border border-red-700 bg-red-100 px-1.5 py-0.5 font-mono text-[10px] font-black text-red-600"
                           [class.animate-pulse]="p.afkCount === 2"
@@ -563,8 +567,18 @@ const QUICK_REACTIONS = [
                       (click)="openPropertyManager()"
                       class="mono-candy-btn mono-candy-btn-sm flex-1 bg-violet-300 text-xs sm:flex-none sm:text-sm text-slate-950"
                     >
-                      Quản lý tài sản ({{ myOwnedTileIds().length }} ô)
+                      {{ i18n.dict.monopoly.manageProperties }} ({{ myOwnedTileIds().length }} ô)
                     </button>
+                    @if (r.status === 'playing') {
+                      <button
+                        type="button"
+                        (click)="showSelfBankruptConfirm.set(true)"
+                        [disabled]="busyAction()"
+                        class="mono-candy-btn mono-candy-btn-sm bg-rose-400 text-xs sm:text-sm text-slate-950"
+                      >
+                        {{ i18n.dict.monopoly.declareBankruptBtn }}
+                      </button>
+                    }
                   }
                   @if (r.status === 'finished') {
                     <button
@@ -671,7 +685,7 @@ const QUICK_REACTIONS = [
                     [disabled]="busyAction()"
                     class="mono-candy-btn bg-slate-200 text-sm text-slate-900"
                   >
-                    Bỏ qua
+                    {{ i18n.dict.app.skip }}
                   </button>
                   <button
                     type="button"
@@ -679,8 +693,91 @@ const QUICK_REACTIONS = [
                     [disabled]="busyAction() || (myPlayer()?.cash ?? 0) < (tile.price ?? 0)"
                     class="mono-candy-btn bg-emerald-400 text-sm text-slate-950"
                   >
-                    Mua {{ money(tile.price ?? 0) }}
+                    {{ i18n.dict.monopoly.buyModal.buyAction }} {{ money(tile.price ?? 0) }}
                   </button>
+                </div>
+                <div class="pt-2 text-center text-xs font-extrabold text-slate-600">
+                  {{ i18n.dict.monopoly.buyModal.currentCash }}
+                  <span
+                    class="font-mono font-black"
+                    [class.text-rose-600]="(myPlayer()?.cash ?? 0) < (tile.price ?? 0)"
+                    [class.text-emerald-700]="(myPlayer()?.cash ?? 0) >= (tile.price ?? 0)"
+                  >
+                    {{ money(myPlayer()?.cash ?? 0) }}
+                  </span>
+                </div>
+              </div>
+            </div>
+          </div>
+        }
+
+        <!-- MODAL 1B: BUILD HOUSE DECISION -->
+        @if (showBuildModal() && pendingBuildTile(); as bTile) {
+          <div class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 p-3 backdrop-blur-xs">
+            <div class="mono-card animate-pop-in w-[92vw] max-w-md overflow-hidden bg-white">
+              <div
+                class="flex items-center justify-between border-b-2 border-slate-900 px-4 py-3 text-slate-900"
+                [style.background-color]="tileHeaderColor(bTile.id)"
+              >
+                <div>
+                  <span class="rounded bg-white/90 px-1.5 py-0.5 text-[10px] font-black text-slate-900 uppercase">
+                    {{ i18n.dict.monopoly.buildModal.badge }}
+                  </span>
+                  <h3 class="mt-1 rounded-lg bg-white/85 px-2 py-0.5 text-lg font-black text-slate-900">{{ bTile.name }}</h3>
+                </div>
+                <span class="rounded-xl border-2 border-slate-900 bg-white px-2.5 py-1 font-mono text-sm font-black text-slate-950">
+                  {{ phaseCountdownSec() ?? 0 }}s
+                </span>
+              </div>
+
+              <div class="p-4 space-y-2.5 text-sm font-bold text-slate-700">
+                @let curProp = r.game_state.properties[bTile.id];
+                <div class="flex justify-between">
+                  <span>{{ i18n.dict.monopoly.buildModal.currentLevel }}</span>
+                  <span class="font-black text-slate-950">{{ propertyStatusText(bTile.id) }}</span>
+                </div>
+                <div class="flex justify-between">
+                  <span>{{ i18n.dict.monopoly.buildModal.buildCost }}</span>
+                  <span class="font-mono text-base font-black text-emerald-700">
+                    {{ money(bTile.buildCost ?? 0) }}
+                  </span>
+                </div>
+                @if (bTile.rents && curProp) {
+                  <div class="flex justify-between">
+                    <span>{{ i18n.dict.monopoly.buildModal.nextRent }}</span>
+                    <span class="font-mono text-slate-950">
+                      {{ money(bTile.rents[Math.min(curProp.houses + 1, bTile.rents.length - 1)]) }}
+                    </span>
+                  </div>
+                }
+
+                <div class="grid grid-cols-2 gap-2.5 pt-3">
+                  <button
+                    type="button"
+                    (click)="skipPendingBuildAction()"
+                    [disabled]="busyAction()"
+                    class="mono-candy-btn bg-slate-200 text-sm text-slate-900"
+                  >
+                    {{ i18n.dict.app.skip }}
+                  </button>
+                  <button
+                    type="button"
+                    (click)="buildOnPendingTile()"
+                    [disabled]="busyAction() || (myPlayer()?.cash ?? 0) < (bTile.buildCost ?? 0)"
+                    class="mono-candy-btn bg-amber-300 text-sm text-slate-950"
+                  >
+                    {{ (curProp?.houses ?? 0) >= 4 ? i18n.dict.monopoly.buildModal.buildHotel : i18n.dict.monopoly.buildModal.buildAction }} {{ money(bTile.buildCost ?? 0) }}
+                  </button>
+                </div>
+                <div class="pt-2 text-center text-xs font-extrabold text-slate-600">
+                  {{ i18n.dict.monopoly.buildModal.currentCash }}
+                  <span
+                    class="font-mono font-black"
+                    [class.text-rose-600]="(myPlayer()?.cash ?? 0) < (bTile.buildCost ?? 0)"
+                    [class.text-emerald-700]="(myPlayer()?.cash ?? 0) >= (bTile.buildCost ?? 0)"
+                  >
+                    {{ money(myPlayer()?.cash ?? 0) }}
+                  </span>
                 </div>
               </div>
             </div>
@@ -759,47 +856,79 @@ const QUICK_REACTIONS = [
           </div>
         }
 
-        <!-- MODAL 3: 5-SECOND DEBT RESCUE -->
+        <!-- MODAL 3: DEBT RESCUE -->
         @if (r.game_state.phase === 'debt_resolution' && r.game_state.debt; as debt) {
           @if (debt.debtorId === myId()) {
+            @let myCashNow = myPlayer()?.cash ?? 0;
             <div class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/65 p-3 backdrop-blur-xs">
               <div class="mono-card animate-pop-in flex max-h-[85dvh] w-[94vw] max-w-md flex-col overflow-hidden bg-white">
-                <div class="border-b-2 border-slate-900 bg-rose-400 px-4 py-3 text-slate-950">
+                <div
+                  class="border-b-2 border-slate-900 px-4 py-3 text-slate-950 transition-colors"
+                  [class.bg-rose-400]="myCashNow < 0"
+                  [class.bg-emerald-300]="myCashNow >= 0"
+                >
                   <div class="flex items-center justify-between">
-                    <span class="text-xs font-black uppercase">Cảnh báo thiếu tiền</span>
+                    <span class="text-xs font-black uppercase">
+                      {{ myCashNow >= 0 ? i18n.dict.monopoly.debtModal.readyTitle : i18n.dict.monopoly.debtModal.badge }}
+                    </span>
                     <span class="rounded-lg border-2 border-slate-900 bg-white px-2 py-0.5 font-mono text-sm font-black">
                       {{ phaseCountdownSec() ?? 0 }}s
                     </span>
                   </div>
-                  <h3 class="text-lg font-black mt-1">
-                    Bạn đang âm {{ money(Math.abs(myPlayer()?.cash ?? 0)) }}!
-                  </h3>
-                  <p class="text-xs font-bold">
-                    Bán nhà hoặc thế chấp đất trong 15 giây để không bị tuyên bố Phá sản.
-                  </p>
+                  @if (myCashNow < 0) {
+                    <h3 class="text-lg font-black mt-1">
+                      {{ i18n.dict.monopoly.debtModal.missing }} {{ money(Math.abs(myCashNow)) }}!
+                    </h3>
+                  } @else {
+                    <h3 class="text-lg font-black mt-1">
+                      {{ i18n.dict.monopoly.debtModal.surplusPrefix }} {{ money(myCashNow) }}!
+                    </h3>
+                  }
+                  <div class="mt-1 flex flex-wrap items-center justify-between gap-2 text-xs font-extrabold">
+                    <span>
+                      {{ i18n.dict.monopoly.debtModal.currentCash }}:
+                      <span class="font-mono font-black">{{ myCashNow < 0 ? '-' : '' }}{{ money(Math.abs(myCashNow)) }}</span>
+                    </span>
+                    <span class="opacity-90">{{ i18n.dict.monopoly.debtModal.hint }}</span>
+                  </div>
                 </div>
 
                 <div class="flex-1 overflow-y-auto p-3 space-y-2">
-                  @for (tid of myOwnedTileIds(); track tid) {
-                    <div class="flex items-center justify-between gap-2 rounded-xl border-2 border-slate-900 bg-[#FFFDF7] p-2.5 text-xs font-bold">
+                  @for (row of debtAssetRows(); track row.tileId) {
+                    <div
+                      class="flex items-center justify-between gap-2 rounded-xl border-2 bg-[#FFFDF7] p-2.5 text-xs font-bold transition-all"
+                      [class.border-slate-900]="!row.isSuggested"
+                      [class.border-emerald-500]="row.isSuggested"
+                      [class.animate-mono-suggest-pulse]="row.isSuggested"
+                    >
                       <div class="min-w-0">
-                        <div class="truncate font-black text-slate-900">{{ tileName(tid) }}</div>
-                        <div class="text-slate-600">{{ propertyStatusText(tid) }}</div>
+                        <div class="flex items-center gap-1.5 min-w-0">
+                          <span class="shrink-0 rounded-md border border-slate-900 bg-emerald-200 px-1.5 py-0.5 font-mono text-[11px] font-black text-emerald-950">
+                            +{{ money(row.payout) }}
+                          </span>
+                          <span class="truncate font-black text-slate-900">{{ row.name }}</span>
+                          @if (row.isSuggested) {
+                            <span class="shrink-0 rounded bg-emerald-500 px-1.5 py-0.5 text-[9px] font-black uppercase text-white">
+                              Gợi ý
+                            </span>
+                          }
+                        </div>
+                        <div class="mt-0.5 text-slate-600">{{ row.statusText }}</div>
                       </div>
                       <div class="flex gap-1.5 shrink-0">
-                        @if (canSell(tid)) {
+                        @if (row.canSellHouse) {
                           <button
                             type="button"
-                            (click)="sellHouse(tid)"
+                            (click)="sellHouse(row.tileId)"
                             class="mono-candy-btn mono-candy-btn-sm bg-amber-300 text-[11px] text-slate-950"
                           >
                             Bán nhà
                           </button>
                         }
-                        @if (canMortgage(tid)) {
+                        @if (row.canMortgage) {
                           <button
                             type="button"
-                            (click)="mortgage(tid)"
+                            (click)="mortgage(row.tileId)"
                             class="mono-candy-btn mono-candy-btn-sm bg-sky-300 text-[11px] text-slate-950"
                           >
                             Thế chấp
@@ -811,14 +940,25 @@ const QUICK_REACTIONS = [
                 </div>
 
                 <div class="border-t-2 border-slate-900 p-3">
-                  <button
-                    type="button"
-                    (click)="confirmBankrupt()"
-                    [disabled]="busyAction()"
-                    class="mono-candy-btn w-full bg-rose-500 text-white text-sm"
-                  >
-                    Tuyên bố Phá sản
-                  </button>
+                  @if (myCashNow >= 0) {
+                    <button
+                      type="button"
+                      (click)="payDebt()"
+                      [disabled]="busyAction()"
+                      class="mono-candy-btn w-full bg-emerald-400 text-slate-950 text-sm"
+                    >
+                      {{ i18n.dict.monopoly.debtModal.payNow }}
+                    </button>
+                  } @else {
+                    <button
+                      type="button"
+                      (click)="confirmBankrupt()"
+                      [disabled]="busyAction()"
+                      class="mono-candy-btn w-full bg-rose-500 text-white text-sm"
+                    >
+                      {{ i18n.dict.monopoly.debtModal.declareBankrupt }}
+                    </button>
+                  }
                 </div>
               </div>
             </div>
@@ -841,7 +981,11 @@ const QUICK_REACTIONS = [
 
               <div class="p-4 text-center space-y-3">
                 <div class="rounded-xl border-2 border-slate-900 bg-[#FFFDF7] p-3">
-                  <div class="text-xs font-bold text-slate-500 uppercase">Giá cao nhất hiện tại</div>
+                  <div class="flex items-center justify-between text-xs font-bold text-slate-600 mb-1">
+                    <span>{{ i18n.dict.monopoly.auctionModal.originalPrice }}:</span>
+                    <span class="font-mono font-black text-slate-950">{{ money(tilePrice(auc.currentTileId)) }}</span>
+                  </div>
+                  <div class="text-xs font-bold text-slate-500 uppercase">{{ i18n.dict.monopoly.auctionModal.highestBid }}</div>
                   <div class="font-mono text-2xl font-black text-emerald-700 my-0.5">
                     {{ auc.highestBid > 0 ? money(auc.highestBid) : 'Khởi điểm 10k' }}
                   </div>
@@ -868,6 +1012,10 @@ const QUICK_REACTIONS = [
                 </div>
 
                 @if (myPlayer() && !myPlayer()!.bankrupt) {
+                  <div class="flex items-center justify-between rounded-xl border border-slate-300 bg-slate-50 px-3 py-1.5 text-xs font-bold">
+                    <span class="text-slate-600">{{ i18n.dict.monopoly.auctionModal.yourCash }}:</span>
+                    <span class="font-mono font-black text-emerald-700">{{ money(myPlayer()?.cash ?? 0) }}</span>
+                  </div>
                   <div class="grid grid-cols-3 gap-2">
                     <button
                       type="button"
@@ -894,6 +1042,13 @@ const QUICK_REACTIONS = [
                       +100k
                     </button>
                   </div>
+                  <button
+                    type="button"
+                    (click)="openPropertyManager()"
+                    class="mono-candy-btn mono-candy-btn-sm w-full bg-violet-300 text-xs text-slate-950"
+                  >
+                    {{ i18n.dict.monopoly.auctionModal.manageAssets }} ({{ myOwnedTileIds().length }} ô)
+                  </button>
                 } @else {
                   <p class="text-xs font-bold text-slate-500">Bạn đang xem trực tiếp phiên đấu giá.</p>
                 }
@@ -987,7 +1142,7 @@ const QUICK_REACTIONS = [
         <!-- MODAL 5: PROPERTY MANAGER (Build / Sell / Mortgage / Unmortgage) -->
         @if (showPropertyModal()) {
           <div
-            class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 p-3 backdrop-blur-xs"
+            class="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/55 p-3 backdrop-blur-xs"
             (click)="showPropertyModal.set(false)"
           >
             <div
@@ -1164,6 +1319,44 @@ const QUICK_REACTIONS = [
             </div>
           </div>
         }
+        <!-- MODAL 7: SELF BANKRUPTCY CONFIRMATION -->
+        @if (showSelfBankruptConfirm()) {
+          <div
+            class="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/65 p-3 backdrop-blur-xs"
+            (click)="showSelfBankruptConfirm.set(false)"
+          >
+            <div
+              class="mono-card animate-pop-in w-[92vw] max-w-sm overflow-hidden bg-white"
+              (click)="$event.stopPropagation()"
+            >
+              <div class="border-b-2 border-slate-900 bg-rose-400 px-4 py-3 text-slate-950">
+                <h3 class="text-lg font-black">{{ i18n.dict.monopoly.selfBankruptConfirm.title }}</h3>
+              </div>
+              <div class="p-4 space-y-4">
+                <p class="text-sm font-bold text-slate-700">
+                  {{ i18n.dict.monopoly.selfBankruptConfirm.desc }}
+                </p>
+                <div class="grid grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    (click)="showSelfBankruptConfirm.set(false)"
+                    class="mono-candy-btn bg-slate-200 text-sm text-slate-900"
+                  >
+                    {{ i18n.dict.monopoly.selfBankruptConfirm.cancel }}
+                  </button>
+                  <button
+                    type="button"
+                    (click)="declareSelfBankruptcy()"
+                    [disabled]="busyAction()"
+                    class="mono-candy-btn bg-rose-500 text-sm text-white"
+                  >
+                    {{ i18n.dict.monopoly.selfBankruptConfirm.confirm }}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        }
       }
 
       <app-monopoly-guide-modal [open]="showGuide()" (closed)="showGuide.set(false)" />
@@ -1178,6 +1371,7 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
   private readonly toast = inject(ToastService);
   readonly sound = inject(SoundService);
   readonly voice = inject(VoiceChatService);
+  readonly i18n = inject(I18nService);
 
   readonly Math = Math;
   readonly jailFine = JAIL_FINE;
@@ -1196,6 +1390,7 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
   readonly showPropertyModal = signal<boolean>(false);
   readonly showVictoryModal = signal<boolean>(false);
   readonly showBankruptModal = signal<boolean>(false);
+  readonly showSelfBankruptConfirm = signal<boolean>(false);
   private bankruptPromptShown = false;
   readonly activeRentPopup = signal<{ tileId: number; ownerId: string; amount: number; expiresAt: number } | null>(null);
   private pendingRentNotice: { seq: number; payerId: string; ownerId: string; tileId: number; amount: number } | null = null;
@@ -1351,6 +1546,58 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
         this.isMyTurn() &&
         !this.isMovingAnim()
     );
+  });
+
+  readonly showBuildModal = computed(() => {
+    const st = this.room()?.game_state;
+    return Boolean(
+      st &&
+        st.status === 'playing' &&
+        st.phase === 'build_decision' &&
+        st.pendingBuyTileId !== null &&
+        this.isMyTurn() &&
+        !this.isMovingAnim()
+    );
+  });
+
+  readonly pendingBuildTile = computed(() => {
+    const st = this.room()?.game_state;
+    const id = st?.phase === 'build_decision' ? st.pendingBuyTileId : null;
+    return id !== null && id !== undefined ? getTileById(id) : null;
+  });
+
+  readonly debtAssetRows = computed(() => {
+    const st = this.room()?.game_state;
+    const me = this.myPlayer();
+    if (!st || !me) return [];
+    const missing = me.cash < 0 ? Math.abs(me.cash) : 0;
+
+    const rows = this.myOwnedTileIds().map((tileId) => {
+      const tile = getTileById(tileId);
+      const prop = st.properties[tileId];
+      const allowSellHouse = canSellHouse(st, me.id, tileId);
+      const allowMortgage = canMortgageProperty(st, me.id, tileId);
+      const payout =
+        prop && prop.houses > 0
+          ? Math.floor((tile.buildCost ?? 0) * 0.5)
+          : Math.floor((tile.price ?? 0) * 0.5);
+      return {
+        tileId,
+        name: tile.name,
+        statusText: this.propertyStatusText(tileId),
+        payout,
+        canSellHouse: allowSellHouse,
+        canMortgage: allowMortgage,
+        isSuggested: false,
+      };
+    });
+
+    rows.sort((a, b) => a.payout - b.payout);
+    if (missing > 0) {
+      const match = rows.find((r) => r.payout >= missing && (r.canSellHouse || r.canMortgage));
+      if (match) match.isSuggested = true;
+    }
+    return rows;
   });
 
   readonly showCardModal = computed(() => {
@@ -2007,6 +2254,18 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
 
     const st = r.game_state;
 
+    // Bot watchdog: ensure Bots never stall if a prior timer was dropped
+    if (
+      this.isHost() &&
+      !this.botActionTimer &&
+      ((st.phase === 'auction' && st.players.some((p) => p.isBot && !p.bankrupt)) ||
+        (st.phase === 'debt_resolution' &&
+          st.players.find((p) => p.id === st.debt?.debtorId)?.isBot) ||
+        getActivePlayer(st)?.isBot)
+    ) {
+      this.scheduleBotActionIfNeeded();
+    }
+
     // 1. Check 60:00 match limit (host immediately, any alive player after 1.5s fallback)
     if (st.matchEndsAt) {
       if (
@@ -2102,7 +2361,7 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
 
     let delay = 1100;
     if (st.phase === 'card_reveal') delay = 2800;
-    else if (st.phase === 'buy_decision') delay = 1150;
+    else if (st.phase === 'buy_decision' || st.phase === 'build_decision') delay = 1150;
     else if (st.phase === 'turn_end') delay = 1200;
 
     const scheduledVersion = st.version;
@@ -2116,7 +2375,10 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
     const r = this.room();
     if (!r || r.status !== 'playing' || !this.isHost()) return;
     if (r.game_state.version !== expectedVersion) return;
-    if (this.busyAction() || this.isMovingAnim() || this.isDiceRolling()) return;
+    if (this.busyAction() || this.isMovingAnim() || this.isDiceRolling()) {
+      this.scheduleBotActionIfNeeded();
+      return;
+    }
 
     const st = r.game_state;
 
@@ -2242,6 +2504,19 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
       return;
     }
 
+    // D2) Build Decision: Build when landing on own buildable tile if affordable
+    if (st.phase === 'build_decision' && st.pendingBuyTileId !== null) {
+      const tile = getTileById(st.pendingBuyTileId);
+      const cost = tile.buildCost ?? 9999;
+      const wantsToBuild =
+        canBuildHouse(st, active.id, st.pendingBuyTileId) &&
+        active.cash >= cost + 100 &&
+        Math.random() < 0.7;
+      const nextState = wantsToBuild ? buildPendingHouse(st) : skipPendingBuild(st);
+      await this.commitGameState(nextState);
+      return;
+    }
+
     // E) Card Reveal: Auto-confirm after short pause
     if (st.phase === 'card_reveal') {
       await this.commitGameState(confirmActiveCard(st));
@@ -2333,6 +2608,37 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
     if (!st) return;
     this.sound.playClick();
     await this.commitGameState(skipPendingProperty(st));
+  }
+
+  async buildOnPendingTile(): Promise<void> {
+    const st = this.room()?.game_state;
+    if (!st) return;
+    this.sound.playClick();
+    await this.commitGameState(buildPendingHouse(st));
+  }
+
+  async skipPendingBuildAction(): Promise<void> {
+    const st = this.room()?.game_state;
+    if (!st) return;
+    this.sound.playClick();
+    await this.commitGameState(skipPendingBuild(st));
+  }
+
+  async payDebt(): Promise<void> {
+    const st = this.room()?.game_state;
+    if (!st) return;
+    this.sound.playClick();
+    await this.commitGameState(confirmDebtPayment(st, this.myId()));
+  }
+
+  async declareSelfBankruptcy(): Promise<void> {
+    const st = this.room()?.game_state;
+    if (!st) return;
+    this.showSelfBankruptConfirm.set(false);
+    this.sound.playClick();
+    await this.commitGameState(
+      declareBankruptcy(st, this.myId(), st.debt?.creditorId ?? null, 'Tự tuyên bố phá sản')
+    );
   }
 
   async confirmCard(): Promise<void> {
