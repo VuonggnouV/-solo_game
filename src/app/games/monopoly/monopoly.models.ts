@@ -109,6 +109,7 @@ export interface MonopolyPlayer {
   id: string;
   name: string;
   isGuest: boolean;
+  username?: string;
   isBot?: boolean;
   tokenColor: TokenColorId;
   cash: number;
@@ -132,7 +133,8 @@ export type MonopolyPhase =
   | 'debt_resolution'
   | 'auction'
   | 'turn_end'
-  | 'finished';
+  | 'finished'
+  | (string & {});
 
 export interface ActiveCardReveal {
   deck: CardDeckType;
@@ -190,6 +192,13 @@ export interface JailAnimEvent {
   reason: string;
 }
 
+export interface FlyAnimEvent {
+  seq: number;
+  playerId: string;
+  fromPos: number;
+  toPos: number;
+}
+
 export interface MonopolyGameState {
   version: number;
   status: 'waiting' | 'playing' | 'finished';
@@ -215,6 +224,8 @@ export interface MonopolyGameState {
   recentMoneyDeltas: MoneyDeltaEvent[];
   lastRentNotice?: RentNoticeEvent | null;
   lastJailAnim?: JailAnimEvent | null;
+  lastFlyAnim?: FlyAnimEvent | null;
+  extData?: Record<string, unknown>;
   eventLog?: string[];
   lastMessage: string;
   winnerId: string | null;

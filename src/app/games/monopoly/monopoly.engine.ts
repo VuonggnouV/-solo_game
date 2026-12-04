@@ -1,3 +1,4 @@
+import { getMonopolyEngineHooks } from '../../core/extensions/monopoly.extension';
 import {
   CHANCE_CARDS,
   CHEST_CARDS,
@@ -92,7 +93,7 @@ function bumpVersion(state: MonopolyGameState): MonopolyGameState {
 }
 
 export function createWaitingGameState(
-  host: { id: string; name: string; isGuest: boolean }
+  host: { id: string; name: string; isGuest: boolean; username?: string }
 ): MonopolyGameState {
   return {
     version: 1,
@@ -102,6 +103,7 @@ export function createWaitingGameState(
         id: host.id,
         name: host.name,
         isGuest: host.isGuest,
+        username: host.username,
         tokenColor: TOKEN_COLORS[0].id,
         cash: STARTING_CASH,
         position: 0,
@@ -217,6 +219,9 @@ export function startMonopolyMatch(state: MonopolyGameState, now = Date.now()): 
   next.recentMoneyDeltas = [];
   next.lastRentNotice = null;
   next.lastJailAnim = null;
+  next.lastFlyAnim = null;
+  next.extData = undefined;
+  getMonopolyEngineHooks()?.onMatchStart?.(next);
   next.eventLog = [];
   next.winnerId = null;
   next.finishReason = null;
@@ -589,6 +594,38 @@ function resolveTileLanding(
 
       const owner = state.players.find((p) => p.id === prop.ownerId);
       const rent = calculateRent(state, tile.id, diceSum, options);
+      const isMonopolyDoubled =
+        tile.type === 'street' &&
+        tile.colorGroup &&
+        prop.houses === 0 &&
+        ownsFullColorGroup(state, prop.ownerId, tile.colorGroup) &&
+        !hasMortgagedInGroup(state, tile.colorGroup);
+      let baseRentMessage: string;
+      if (isMonopolyDoubled) {
+        const baseRent = tile.rents?.[0] ?? rent;
+        const groupLabel = STREET_GROUP_COLORS[tile.colorGroup!].label;
+        baseRentMessage = `${player.name} trả ${formatMonopolyMoney(baseRent)} x 2 = ${formatMonopolyMoney(rent)} tại ${tile.name} cho ${owner?.name ?? 'chủ đất'} vì đạt cụm màu ${groupLabel}`;
+      } else if (tile.type === 'transport' && options?.doubleTransport) {
+        const baseRent = Math.round(rent / 2);
+        baseRentMessage = `${player.name} trả ${formatMonopolyMoney(baseRent)} x 2 = ${formatMonopolyMoney(rent)} tại ${tile.name} cho ${owner?.name ?? 'chủ đất'} (thẻ Cơ Hội x2)`;
+      } else {
+        baseRentMessage = `${player.name} trả ${formatMonopolyMoney(rent)} tiền thuê tại ${tile.name} cho ${owner?.name ?? 'chủ đất'}`;
+      }
+
+      if (
+        getMonopolyEngineHooks()?.beforeRentCharge?.(state, player, {
+          ownerId: prop.ownerId,
+          tileId: tile.id,
+          amount: rent,
+          baseRentMessage,
+          returnPhase: nextPhaseIfDone,
+          autoEnd,
+          now,
+        })
+      ) {
+        return;
+      }
+
       player.cash -= rent;
       pushMoneyDelta(state, player.id, -rent);
       if (owner && !owner.bankrupt) {
@@ -603,22 +640,7 @@ function resolveTileLanding(
         tileId: tile.id,
         amount: rent,
       };
-      const isMonopolyDoubled =
-        tile.type === 'street' &&
-        tile.colorGroup &&
-        prop.houses === 0 &&
-        ownsFullColorGroup(state, prop.ownerId, tile.colorGroup) &&
-        !hasMortgagedInGroup(state, tile.colorGroup);
-      if (isMonopolyDoubled) {
-        const baseRent = tile.rents?.[0] ?? rent;
-        const groupLabel = STREET_GROUP_COLORS[tile.colorGroup!].label;
-        state.lastMessage = `${player.name} trả ${formatMonopolyMoney(baseRent)} x 2 = ${formatMonopolyMoney(rent)} tại ${tile.name} cho ${owner?.name ?? 'chủ đất'} vì đạt cụm màu ${groupLabel}.`;
-      } else if (tile.type === 'transport' && options?.doubleTransport) {
-        const baseRent = Math.round(rent / 2);
-        state.lastMessage = `${player.name} trả ${formatMonopolyMoney(baseRent)} x 2 = ${formatMonopolyMoney(rent)} tại ${tile.name} cho ${owner?.name ?? 'chủ đất'} (thẻ Cơ Hội x2).`;
-      } else {
-        state.lastMessage = `${player.name} trả ${formatMonopolyMoney(rent)} tiền thuê tại ${tile.name} cho ${owner?.name ?? 'chủ đất'}.`;
-      }
+      state.lastMessage = `${baseRentMessage}.`;
       if (autoEnd && player.cash >= 0) {
         advanceTurnInternal(state, now);
       } else {
@@ -651,6 +673,25 @@ export function resolveDiceRoll(
   if (next.phase === 'utility_card_roll' && next.pendingUtilityOwnerId) {
     const owner = next.players.find((p) => p.id === next.pendingUtilityOwnerId);
     const rent = 10 * diceSum;
+    const baseRentMessage = `${player.name} gieo được ${d1} + ${d2} = ${diceSum}, trả ${formatMonopolyMoney(rent)} cho ${owner?.name ?? 'chủ đất'}`;
+    const retPhase: 'await_roll' | 'turn_end' = next.extraRollEarned ? 'await_roll' : 'turn_end';
+    const ownerId = next.pendingUtilityOwnerId;
+    next.pendingUtilityOwnerId = null;
+
+    if (
+      getMonopolyEngineHooks()?.beforeRentCharge?.(next, player, {
+        ownerId,
+        tileId: player.position,
+        amount: rent,
+        baseRentMessage,
+        returnPhase: retPhase,
+        autoEnd: isAfkAuto,
+        now,
+      })
+    ) {
+      return bumpVersion(next);
+    }
+
     player.cash -= rent;
     pushMoneyDelta(next, player.id, -rent);
     if (owner && !owner.bankrupt) {
@@ -661,13 +702,11 @@ export function resolveDiceRoll(
     next.lastRentNotice = {
       seq: rentNoticeSeq,
       payerId: player.id,
-      ownerId: next.pendingUtilityOwnerId,
+      ownerId,
       tileId: player.position,
       amount: rent,
     };
-    next.pendingUtilityOwnerId = null;
-    next.lastMessage = `${player.name} gieo được ${d1} + ${d2} = ${diceSum}, trả ${formatMonopolyMoney(rent)} cho ${owner?.name ?? 'chủ đất'}.`;
-    const retPhase: 'await_roll' | 'turn_end' = next.extraRollEarned ? 'await_roll' : 'turn_end';
+    next.lastMessage = `${baseRentMessage}.`;
     setDebtOrContinue(next, player, owner?.id ?? null, 'Tiền thuê Siêu thị', now, retPhase);
     return bumpVersion(next);
   }
@@ -1453,6 +1492,7 @@ function advanceTurnInternal(state: MonopolyGameState, now: number): void {
     state.extraRollEarned = false;
     state.skippedBuyTileId = null;
     state.reopenedBuyActive = false;
+    getMonopolyEngineHooks()?.onTurnAdvance?.(state);
     candidate.consecutiveDoubles = 0;
     state.phaseDeadlineAt = now + PHASE_TIMEOUT_MS;
     return;
@@ -1546,11 +1586,25 @@ export function handlePhaseTimeout(state: MonopolyGameState, now = Date.now()): 
     return skipPendingBuild(next, now, !active.isBot);
   }
 
+  const extTimeoutResult = getMonopolyEngineHooks()?.onPhaseTimeout?.(state, now);
+  if (extTimeoutResult) {
+    return extTimeoutResult;
+  }
+
   if (next.phase === 'turn_end') {
     return endPlayerTurn(next, now);
   }
 
   return next;
+}
+
+export function resolveLandingForPlayer(
+  state: MonopolyGameState,
+  player: MonopolyPlayer,
+  diceSum: number,
+  now = Date.now()
+): void {
+  resolveTileLanding(state, player, diceSum, now);
 }
 
 export function getAvailableTokenColor(players: MonopolyPlayer[]): TokenColorId {

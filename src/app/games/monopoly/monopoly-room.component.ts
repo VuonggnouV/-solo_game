@@ -1,7 +1,12 @@
+import { NgComponentOutlet } from '@angular/common';
 import { Component, OnDestroy, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { RealtimeChannel } from '@supabase/supabase-js';
+import {
+  MONOPOLY_ROOM_EXTENSION,
+  MonopolyRoomBridge,
+} from '../../core/extensions/monopoly.extension';
 import { IdentityService } from '../../core/services/identity.service';
 import { I18nService } from '../../core/services/i18n.service';
 import { SoundService } from '../../core/services/sound.service';
@@ -9,6 +14,7 @@ import { ToastService } from '../../core/services/toast.service';
 import { VoiceChatService } from '../../core/services/voice-chat.service';
 import {
   BoardChatBubble,
+  BoardFlyAnim,
   BoardJailAnim,
   BoardMoneyAnim,
   MonopolyBoardComponent,
@@ -88,7 +94,13 @@ const QUICK_REACTIONS = [
 @Component({
   selector: 'app-monopoly-room',
   standalone: true,
-  imports: [FormsModule, RouterLink, MonopolyBoardComponent, MonopolyGuideModalComponent],
+  imports: [
+    NgComponentOutlet,
+    FormsModule,
+    RouterLink,
+    MonopolyBoardComponent,
+    MonopolyGuideModalComponent,
+  ],
   template: `
     <div class="mono-theme relative overflow-x-hidden pb-6">
       <!-- Top Cartoon HUD Bar -->
@@ -536,7 +548,7 @@ const QUICK_REACTIONS = [
               [displayPositions]="displayPositions()"
               [hoppingPlayerId]="hoppingPlayerId()"
               [displayedDice]="displayedDice()"
-              [isDiceRolling]="isDiceRolling()"
+              [isDiceRolling]="isBoardDiceRolling()"
               [diceJustLanded]="diceJustLanded()"
               [canTapRoll]="canTapRollNow()"
               [canEndTurn]="canEndTurnNow()"
@@ -550,6 +562,8 @@ const QUICK_REACTIONS = [
               [chatBubbles]="floatingReactions()"
               [moneyAnims]="boardMoneyAnims()"
               [jailAnim]="boardJailAnim()"
+              [flyAnim]="boardFlyAnim()"
+              [tilePickMode]="isTilePickMode()"
               (rollTap)="onRollTap()"
               (endTurnTap)="onEndTurn()"
               (tileSelected)="onTileClick($event)"
@@ -1471,6 +1485,13 @@ const QUICK_REACTIONS = [
         }
       }
 
+      @if (roomExt?.overlayComponent; as extOverlay) {
+        <ng-container
+          [ngComponentOutlet]="extOverlay"
+          [ngComponentOutletInputs]="extOverlayInputs()"
+        />
+      }
+
       <app-monopoly-guide-modal [open]="showGuide()" (closed)="showGuide.set(false)" />
     </div>
   `,
@@ -1481,6 +1502,7 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
   private readonly monopolyService = inject(MonopolyService);
   private readonly identity = inject(IdentityService);
   private readonly toast = inject(ToastService);
+  readonly roomExt = inject(MONOPOLY_ROOM_EXTENSION, { optional: true });
   readonly sound = inject(SoundService);
   readonly voice = inject(VoiceChatService);
   readonly i18n = inject(I18nService);
@@ -1513,7 +1535,9 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
   readonly uiGameState = signal<MonopolyGameState | null>(null);
   readonly boardMoneyAnims = signal<BoardMoneyAnim[]>([]);
   readonly boardJailAnim = signal<BoardJailAnim | null>(null);
+  readonly boardFlyAnim = signal<BoardFlyAnim | null>(null);
   readonly jailRollPromptDismissed = signal<boolean>(false);
+  private lastFlyAnimSeq = 0;
   private boardAnimNextId = 1;
   private pendingEffectsState: MonopolyGameState | null = null;
   readonly showConfetti = signal<boolean>(false);
@@ -1576,6 +1600,55 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
   };
 
   readonly myId = computed(() => this.identity.player()?.id ?? '');
+
+  readonly isTilePickMode = computed(() => Boolean(this.roomExt?.isPickTileMode?.()));
+
+  readonly isBoardDiceRolling = computed(
+    () =>
+      this.isDiceRolling() ||
+      Boolean(this.roomExt?.isForceDiceSpinning?.(this.room()?.game_state ?? null))
+  );
+
+  private readonly extBridge: MonopolyRoomBridge = {
+    getIdentity: () => this.identity.player(),
+    getMyPlayerId: () => this.myId(),
+    isMyTurn: () => this.isMyTurn(),
+    isBusy: () => this.busyAction(),
+    isMovingAnim: () => this.isMovingAnim(),
+    getPhaseCountdownSec: () => this.phaseCountdownSec(),
+    getGameState: () => this.room()?.game_state ?? null,
+    commitState: (nextState, opts) => this.commitGameState(nextState, opts),
+    playClick: () => this.sound.playClick(),
+    setDisplayedDice: (dice) => this.displayedDice.set(dice),
+    triggerDiceLanded: () => {
+      this.diceJustLanded.set(true);
+      setTimeout(() => this.diceJustLanded.set(false), 320);
+    },
+    setRollLocked: (locked) => this.isRollLocked.set(locked),
+    clearLocalDiceTumble: () => {
+      if (this.diceTumbleInterval) {
+        clearInterval(this.diceTumbleInterval);
+        this.diceTumbleInterval = null;
+      }
+      this.isDiceRolling.set(false);
+    },
+    broadcastDiceRolling: (state) => {
+      void this.monopolyService.broadcastDiceRolling(this.channel, this.myId(), state);
+    },
+    clearInspectedTile: () => this.inspectedTileId.set(null),
+    markTimeoutHandled: (version) => {
+      this.timeoutHandledVersion = version;
+    },
+    isTimeoutHandled: (version) => this.timeoutHandledVersion === version,
+  };
+
+  readonly extOverlayInputs = computed<Record<string, unknown>>(() => {
+    this.room();
+    this.isMovingAnim();
+    this.busyAction();
+    this.phaseCountdownSec();
+    return this.roomExt?.getOverlayInputs?.(this.extBridge) ?? {};
+  });
 
   readonly myPlayer = computed<MonopolyPlayer | null>(() => {
     const id = this.myId();
@@ -1944,6 +2017,7 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
   private cleanup(): void {
     this.voice.leaveRoom();
     this.stopRemoteDiceTumble();
+    this.roomExt?.onRoomDestroy?.();
     document.removeEventListener('visibilitychange', this.onVisibilityChange);
     this.clearSpamTimers();
     if (this.tickInterval) {
@@ -1987,22 +2061,36 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
 
     const st = updated.game_state;
     const isNewMove = Boolean(st.lastMoveAnim && st.lastMoveAnim.seq > this.lastAnimSeq);
-    if (isNewMove || st.phase !== 'await_roll') {
+    const isNewFly = Boolean(st.lastFlyAnim && st.lastFlyAnim.seq > this.lastFlyAnimSeq);
+    this.roomExt?.onStateUpdated?.(st, this.extBridge);
+    const forceSpinning = Boolean(this.roomExt?.isForceDiceSpinning?.(st));
+
+    if ((isNewMove || st.phase !== 'await_roll') && !forceSpinning) {
       this.stopRemoteDiceTumble();
       if (!isInitial && isNewMove) {
         this.diceJustLanded.set(true);
         setTimeout(() => this.diceJustLanded.set(false), 300);
       }
     }
-    if (!this.isDiceRolling()) {
+    if (!this.isBoardDiceRolling()) {
       this.displayedDice.set(st.lastDice);
     }
     if (st.phase === 'await_roll') {
       this.jailRollPromptDismissed.set(false);
     }
 
-    // Sync positions (animate hop-by-hop if a new move occurred)
-    if (st.lastMoveAnim && st.lastMoveAnim.seq > this.lastAnimSeq) {
+    // Sync positions (animate fly or hop-by-hop if a new move occurred)
+    if (isNewFly && st.lastFlyAnim) {
+      this.lastFlyAnimSeq = st.lastFlyAnim.seq;
+      if (!isInitial) {
+        this.pendingEffectsState = st;
+        this.runPawnFlyAnimation(st.lastFlyAnim, st);
+      } else {
+        this.syncAllPositionsImmediate(st);
+        this.uiGameState.set(st);
+        this.flushPostMoveEffects(st, isInitial);
+      }
+    } else if (st.lastMoveAnim && st.lastMoveAnim.seq > this.lastAnimSeq) {
       this.lastAnimSeq = st.lastMoveAnim.seq;
       if (!isInitial && st.lastMoveAnim.path.length > 0) {
         // Defer money/history/jail effects until pawn finishes hopping onto destination tile!
@@ -2188,6 +2276,40 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
     this.displayPositions.set(map);
   }
 
+  private runPawnFlyAnimation(
+    ev: { playerId: string; fromPos: number; toPos: number },
+    st: MonopolyGameState
+  ): void {
+    this.isMovingAnim.set(true);
+    const map: Record<string, number> = { ...this.displayPositions() };
+    for (const p of st.players) {
+      map[p.id] = p.id === ev.playerId ? ev.fromPos : p.position;
+    }
+    this.displayPositions.set(map);
+
+    const id = this.boardAnimNextId++;
+    this.boardFlyAnim.set({
+      id,
+      playerId: ev.playerId,
+      fromTileId: ev.fromPos,
+      toTileId: ev.toPos,
+    });
+    this.sound.playMove();
+
+    setTimeout(() => {
+      if (this.boardFlyAnim()?.id === id) {
+        this.boardFlyAnim.set(null);
+      }
+      this.isMovingAnim.set(false);
+      const latest = this.room()?.game_state ?? this.pendingEffectsState ?? st;
+      this.pendingEffectsState = null;
+      this.syncAllPositionsImmediate(latest);
+      this.uiGameState.set(latest);
+      this.flushPostMoveEffects(latest, false);
+      this.scheduleBotActionIfNeeded();
+    }, 1380);
+  }
+
   private runPawnHopAnimation(playerId: string, path: number[], st: MonopolyGameState): void {
     this.isMovingAnim.set(true);
     const map: Record<string, number> = { ...this.displayPositions() };
@@ -2332,8 +2454,15 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
       this.spamProgressInterval = null;
     }
 
+    const tapCount = this.spamTapCount();
+    const current = this.room()?.game_state;
     this.spamTapActive.set(false);
     this.spamTapCount.set(0);
+
+    if (current && this.roomExt?.onDiceLock?.(tapCount, current, this.extBridge)) {
+      return;
+    }
+
     this.isRollLocked.set(true);
     this.isDiceRolling.set(true);
 
@@ -2366,6 +2495,11 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
     const r = this.room();
     const me = this.myPlayer();
     const canDriveTimers = this.isHost() || Boolean(me && !me.bankrupt);
+
+    if (r && this.roomExt?.onTick?.(now, r.game_state, this.extBridge)) {
+      return;
+    }
+
     if (
       !r ||
       r.status !== 'playing' ||
@@ -2881,6 +3015,11 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
     this.sound.playClick();
     const st = this.room()?.game_state;
     const me = this.myPlayer();
+
+    if (st && this.roomExt?.onTileClick?.(tileId, st, this.extBridge)) {
+      return;
+    }
+
     if (
       st &&
       st.status === 'playing' &&

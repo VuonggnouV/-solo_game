@@ -32,6 +32,13 @@ export interface BoardJailAnim {
   reason: string;
 }
 
+export interface BoardFlyAnim {
+  id: number;
+  playerId: string;
+  fromTileId: number;
+  toTileId: number;
+}
+
 interface PositionedTile {
   tile: MonopolyTile;
   gridRow: number;
@@ -88,6 +95,9 @@ function getTileCoords(tileId: number): { row: number; col: number } {
               [class.ring-2]="inspectedTileId() === item.tile.id"
               [class.ring-amber-500]="inspectedTileId() === item.tile.id"
               [class.z-20]="inspectedTileId() === item.tile.id"
+              [class.hover:ring-2]="tilePickMode()"
+              [class.hover:ring-emerald-500]="tilePickMode()"
+              [class.hover:z-20]="tilePickMode()"
             >
               <!-- Street Color Header Band -->
               @if (item.tile.type === 'street' && item.tile.colorGroup) {
@@ -616,6 +626,22 @@ function getTileCoords(tileId: number): { row: number; col: number } {
               </svg>
             </div>
           }
+
+          <!-- Generic Fly Overlay (same zoom -> fly arc as jail capture) -->
+          @if (positionedFlyAnim(); as fa) {
+            <div
+              class="animate-mono-jail-fly absolute flex flex-col items-center gap-1"
+              [style.--from-x]="fa.fromX + '%'"
+              [style.--from-y]="fa.fromY + '%'"
+              [style.--to-x]="fa.toX + '%'"
+              [style.--to-y]="fa.toY + '%'"
+            >
+              <svg viewBox="0 0 24 24" class="h-8 w-8 sm:h-10 sm:w-10 drop-shadow-[0_3px_0_rgba(15,23,42,0.85)]">
+                <circle cx="12" cy="7" r="4.5" [attr.fill]="fa.colorHex" stroke="#0F172A" stroke-width="2" />
+                <path d="M5 20c0-4.2 3.1-7.5 7-7.5s7 3.3 7 7.5H5z" [attr.fill]="fa.colorHex" stroke="#0F172A" stroke-width="2" />
+              </svg>
+            </div>
+          }
         </div>
 
         <!-- BLINKING "SUY NGHĨ LẠI?" SPEECH BUBBLE ON SKIPPED TILE DURING TURN_END -->
@@ -664,6 +690,8 @@ export class MonopolyBoardComponent {
   readonly chatBubbles = input<BoardChatBubble[]>([]);
   readonly moneyAnims = input<BoardMoneyAnim[]>([]);
   readonly jailAnim = input<BoardJailAnim | null>(null);
+  readonly flyAnim = input<BoardFlyAnim | null>(null);
+  readonly tilePickMode = input<boolean>(false);
 
   private lastTouchEndAt = 0;
   private touchMoved = false;
@@ -1147,6 +1175,23 @@ export class MonopolyBoardComponent {
     const toC = getTileCoords(10);
     return {
       ...ja,
+      colorHex,
+      fromX: ((fromC.col - 0.5) / 11) * 100,
+      fromY: ((fromC.row - 0.5) / 11) * 100,
+      toX: ((toC.col - 0.5) / 11) * 100,
+      toY: ((toC.row - 0.5) / 11) * 100,
+    };
+  });
+
+  readonly positionedFlyAnim = computed(() => {
+    const fa = this.flyAnim();
+    if (!fa) return null;
+    const player = this.state().players.find((p) => p.id === fa.playerId);
+    const colorHex = player ? getTokenColorDef(player.tokenColor).hex : '#10B981';
+    const fromC = getTileCoords(fa.fromTileId);
+    const toC = getTileCoords(fa.toTileId);
+    return {
+      ...fa,
       colorHex,
       fromX: ((fromC.col - 0.5) / 11) * 100,
       fromY: ((fromC.row - 0.5) / 11) * 100,

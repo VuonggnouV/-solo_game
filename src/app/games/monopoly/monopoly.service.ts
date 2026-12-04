@@ -70,6 +70,7 @@ export class MonopolyService {
       id: player.id,
       name: player.name,
       isGuest: player.isGuest,
+      username: player.username,
     });
 
     for (let attempt = 0; attempt < 4; attempt++) {
@@ -132,6 +133,7 @@ export class MonopolyService {
             id: player.id,
             name: player.name,
             isGuest: player.isGuest,
+            username: player.username,
             tokenColor: getAvailableTokenColor(state.players),
             cash: STARTING_CASH,
             position: 0,
