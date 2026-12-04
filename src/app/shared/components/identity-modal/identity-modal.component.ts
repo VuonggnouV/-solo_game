@@ -53,35 +53,46 @@ import { ToastService } from '../../../core/services/toast.service';
             }
           </div>
 
-          <!-- Current identity banner -->
+          <!-- Current identity banner (must logout before logging in / registering / switching guest) -->
           @if (identity.player(); as current) {
-            <div
-              class="arena-subpanel mb-4 flex items-center justify-between gap-2 px-3 py-2.5 text-xs sm:text-sm"
-            >
-              <div class="min-w-0">
-                <span class="text-muted font-medium">Đang dùng: </span>
-                <span class="font-extrabold text-main break-all">{{ current.name }}</span>
-                <span
-                  class="ml-1.5 inline-block rounded border px-1.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider"
-                  [class]="
-                    current.isGuest
-                      ? 'border-violet-500/50 bg-violet-500/15 text-violet-500'
-                      : 'border-emerald-500/50 bg-emerald-500/15 text-emerald-500'
-                  "
-                >
-                  {{ current.isGuest ? 'GUEST' : 'PRO MEMBER' }}
-                </span>
+            <div class="arena-subpanel space-y-3 p-4 text-xs sm:text-sm">
+              <div class="flex items-center justify-between gap-2">
+                <div class="min-w-0">
+                  <div class="text-[11px] font-bold uppercase tracking-wider text-muted mb-0.5">
+                    Phiên hiện tại
+                  </div>
+                  <div class="flex flex-wrap items-center gap-1.5">
+                    <span class="font-extrabold text-base text-main break-all">{{ current.name }}</span>
+                    <span
+                      class="inline-block rounded border px-1.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider"
+                      [class]="
+                        current.isGuest
+                          ? 'border-violet-500/50 bg-violet-500/15 text-violet-500'
+                          : 'border-emerald-500/50 bg-emerald-500/15 text-emerald-500'
+                      "
+                    >
+                      {{ current.isGuest ? 'GUEST' : 'PRO MEMBER' }}
+                    </span>
+                  </div>
+                  @if (current.username) {
+                    <div class="mt-0.5 font-mono text-[11px] text-muted">{{ current.username }}</div>
+                  }
+                </div>
               </div>
+
+              <p class="text-xs text-muted leading-relaxed">
+                Bạn đang trong phiên {{ current.isGuest ? 'Khách' : 'Tài khoản' }}. Hãy bấm <strong>Đăng xuất</strong> trước nếu muốn đăng nhập tài khoản khác, đăng ký mới hoặc đổi tên Khách.
+              </p>
+
               <button
                 type="button"
                 (click)="logout()"
-                class="shrink-0 rounded-lg border border-red-500/60 bg-red-500/15 px-2.5 py-1 text-xs font-bold text-red-500 transition-colors hover:bg-red-500 hover:text-white cursor-pointer"
+                class="arena-btn arena-btn-danger w-full text-sm"
               >
                 Đăng xuất
               </button>
             </div>
-          }
-
+          } @else {
           <!-- Main Tabs -->
           <div class="grid grid-cols-2 gap-2.5 mb-4">
             <button
@@ -250,6 +261,7 @@ import { ToastService } from '../../../core/services/toast.service';
                 </button>
               </form>
             </div>
+          }
           }
 
           @if (identity.modalRequired() && !identity.isIdentified()) {

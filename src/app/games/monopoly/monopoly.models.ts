@@ -188,10 +188,11 @@ export interface JailAnimEvent {
   seq: number;
   playerId: string;
   fromPos: number;
-  mode: 'fly' | 'drop';
+  mode: 'fly' | 'drop' | 'pinball';
   reason: string;
   kickerId?: string;
   kickerFromPos?: number;
+  extraVictims?: { playerId: string; fromPos: number }[];
 }
 
 export interface FlyAnimEvent {

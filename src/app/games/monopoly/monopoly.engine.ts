@@ -668,6 +668,7 @@ export function resolveDiceRoll(
   const diceSum = d1 + d2;
   const isDouble = d1 === d2 || (d1 === 1 && d2 === 6) || (d1 === 6 && d2 === 1);
   next.lastDice = [d1, d2];
+  getMonopolyEngineHooks()?.onDiceRolled?.(next);
 
   // Utility card special re-roll (Chance card #4)
   if (next.phase === 'utility_card_roll' && next.pendingUtilityOwnerId) {
@@ -715,6 +716,7 @@ export function resolveDiceRoll(
 
   // Case 1: Player is currently JAILED
   if (player.isJailed) {
+    pushEventLogLine(next, `${player.name} 🎲 ${d1}-${d2}`);
     if (isDouble) {
       player.isJailed = false;
       player.jailTurns = 0;
@@ -736,18 +738,31 @@ export function resolveDiceRoll(
       return bumpVersion(next);
     }
 
+    // Extension hook before normal failed-jail-roll logic
+    if (
+      getMonopolyEngineHooks()?.beforeJailRollFail?.(next, player, {
+        d1,
+        d2,
+        isAfkAuto,
+        now,
+      })
+    ) {
+      return bumpVersion(next);
+    }
+
     // Failed doubles while in Jail
     player.jailTurns += 1;
     if (player.jailTurns >= 3) {
-      player.cash -= JAIL_FINE;
-      pushMoneyDelta(next, player.id, -JAIL_FINE);
+      const forcedFine = JAIL_FINE * 2;
+      player.cash -= forcedFine;
+      pushMoneyDelta(next, player.id, -forcedFine);
       player.isJailed = false;
       player.jailTurns = 0;
       player.position = 10;
       next.extraRollEarned = false;
-      next.lastMessage = `${player.name} trượt đôi lần 3, bắt buộc đóng ${formatMonopolyMoney(JAIL_FINE)} và chuyển ra vùng Thăm tù.`;
+      next.lastMessage = `${player.name} trượt đôi lần 3, bắt buộc đóng ${formatMonopolyMoney(forcedFine)} (x2 phí ra tù) và chuyển ra vùng Thăm tù.`;
       if (player.cash < 0) {
-        setDebtOrContinue(next, player, null, 'Phí ra tù bắt buộc', now, 'turn_end');
+        setDebtOrContinue(next, player, null, 'Phí ra tù bắt buộc (x2)', now, 'turn_end');
       } else {
         advanceTurnInternal(next, now);
       }
@@ -760,6 +775,7 @@ export function resolveDiceRoll(
   }
 
   // Case 2: Normal roll
+  pushEventLogLine(next, `${player.name} 🎲 ${d1}-${d2}`);
   if (isDouble) {
     player.consecutiveDoubles += 1;
     if (player.consecutiveDoubles >= 3) {
@@ -1605,6 +1621,10 @@ export function resolveLandingForPlayer(
   now = Date.now()
 ): void {
   resolveTileLanding(state, player, diceSum, now);
+}
+
+export function advanceTurnForExtension(state: MonopolyGameState, now = Date.now()): void {
+  advanceTurnInternal(state, now);
 }
 
 export function getAvailableTokenColor(players: MonopolyPlayer[]): TokenColorId {

@@ -12,13 +12,26 @@ export interface MonopolyRentHookContext {
   now: number;
 }
 
+export interface MonopolyJailFailHookContext {
+  d1: number;
+  d2: number;
+  isAfkAuto: boolean;
+  now: number;
+}
+
 export interface MonopolyEngineHooks {
   onMatchStart?(state: MonopolyGameState): void;
   onTurnAdvance?(state: MonopolyGameState): void;
+  onDiceRolled?(state: MonopolyGameState): void;
   beforeRentCharge?(
     state: MonopolyGameState,
     player: MonopolyPlayer,
     ctx: MonopolyRentHookContext
+  ): boolean;
+  beforeJailRollFail?(
+    state: MonopolyGameState,
+    player: MonopolyPlayer,
+    ctx: MonopolyJailFailHookContext
   ): boolean;
   onPhaseTimeout?(state: MonopolyGameState, now: number): MonopolyGameState | null;
 }
@@ -57,6 +70,9 @@ export interface MonopolyRoomExtension {
   readonly overlayComponent?: Type<unknown>;
   isPickTileMode?(): boolean;
   isForceDiceSpinning?(state: MonopolyGameState | null): boolean;
+  getDiceOverrideIcon?(state: MonopolyGameState | null): string | null;
+  canRequestPropertyBuyout?(bridge: MonopolyRoomBridge): boolean;
+  openPropertyBuyout?(tileId: number, state: MonopolyGameState, bridge: MonopolyRoomBridge): void;
   onStateUpdated?(state: MonopolyGameState, bridge: MonopolyRoomBridge): void;
   onDiceLock?(tapCount: number, state: MonopolyGameState, bridge: MonopolyRoomBridge): boolean;
   onTileClick?(tileId: number, state: MonopolyGameState, bridge: MonopolyRoomBridge): boolean;

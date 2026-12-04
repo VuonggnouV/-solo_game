@@ -30,6 +30,7 @@ export interface BoardJailAnim {
   fromTileId: number;
   mode: 'fly' | 'drop';
   reason: string;
+  extraVictims?: { playerId: string; fromPos: number }[];
 }
 
 export interface BoardFlyAnim {
@@ -41,15 +42,46 @@ export interface BoardFlyAnim {
   phase: 'charge' | 'fly';
 }
 
+export interface BoardKickImpact {
+  key: number;
+  xPct: number;
+  yPct: number;
+  final: boolean;
+}
+
 export interface BoardKickAnim {
   id: number;
   kickerId: string;
   xPct: number;
   yPct: number;
   angleDeg: number;
-  impactX?: number;
-  impactY?: number;
-  showImpact: boolean;
+  enlarged: boolean;
+  spinning: boolean;
+  zoomedVictims: { playerId: string; xPct: number; yPct: number }[];
+  impacts: BoardKickImpact[];
+}
+
+export interface BoardPinballVictim {
+  playerId: string;
+  xPct: number;
+  yPct: number;
+  angleDeg: number;
+  scale: number;
+}
+
+export interface BoardPinballSpark {
+  key: number;
+  xPct: number;
+  yPct: number;
+}
+
+export interface BoardPinballAnim {
+  id: number;
+  bombX: number;
+  bombY: number;
+  showBomb: boolean;
+  victims: BoardPinballVictim[];
+  sparks: BoardPinballSpark[];
 }
 
 interface PositionedTile {
@@ -150,21 +182,24 @@ function getTileCoords(tileId: number): { row: number; col: number } {
                     <span class="shrink-0 whitespace-nowrap rounded-xs bg-orange-100/95 px-1 text-[5px] sm:text-[6.5px] font-black leading-tight text-slate-900">
                       TÙ
                     </span>
-                    <div class="flex flex-1 flex-wrap items-center justify-center content-center gap-[1px] w-full">
-                      @for (p of jailedPlayers(); track p.id) {
+                    <div class="relative flex-1 w-full min-h-0">
+                      @for (jp of positionedJailedPlayers(); track jp.player.id) {
                         <span
-                          class="relative inline-flex h-2.5 w-2.5 sm:h-3.5 sm:w-3.5 items-center justify-center"
-                          [class.animate-mono-hop]="hoppingPlayerId() === p.id"
+                          class="absolute -translate-x-1/2 -translate-y-1/2 inline-flex h-2.5 w-2.5 sm:h-3 sm:w-3 items-center justify-center"
+                          [style.left.%]="jp.leftPct"
+                          [style.top.%]="jp.topPct"
+                          [class.animate-mono-hop]="hoppingPlayerId() === jp.player.id"
+                          [title]="jp.player.name"
                         >
                           <span
                             class="pointer-events-none absolute -inset-0.5 rounded-full blur-[1.5px]"
-                            [class]="isCurrentTurnPawn(p.id) ? 'animate-mono-pawn-halo-active' : 'animate-mono-pawn-halo'"
-                            [style.background-color]="tokenHex(p)"
+                            [class]="isCurrentTurnPawn(jp.player.id) ? 'animate-mono-pawn-halo-active' : 'animate-mono-pawn-halo'"
+                            [style.background-color]="tokenHex(jp.player)"
                           ></span>
-                          <svg viewBox="0 0 24 24" class="relative z-10 h-full w-full drop-shadow-[0_1px_0_rgba(15,23,42,0.7)]">
-                            <circle cx="12" cy="7" r="4.5" [attr.fill]="tokenHex(p)" stroke="#0F172A" stroke-width="2" />
-                            <path d="M5 20c0-4.2 3.1-7.5 7-7.5s7 3.3 7 7.5H5z" [attr.fill]="tokenHex(p)" stroke="#0F172A" stroke-width="2" />
-                          </svg>
+                          <span
+                            class="relative z-10 h-full w-full rounded-full border-[1.5px] border-slate-900 shadow-[0_1px_0_rgba(15,23,42,0.7)]"
+                            [style.background-color]="tokenHex(jp.player)"
+                          ></span>
                         </span>
                       }
                     </div>
@@ -321,25 +356,57 @@ function getTileCoords(tileId: number): { row: number; col: number } {
                   [class.animate-mono-dice-land]="diceJustLanded()"
                   [attr.aria-label]="'Xúc xắc ' + displayedDice()[0]"
                 >
-                  <svg viewBox="0 0 48 48" class="h-full w-full p-1" aria-hidden="true">
-                    <rect x="3" y="3" width="42" height="42" rx="9" fill="none" stroke="rgba(15,23,42,0.08)" stroke-width="1.5" />
-                    @for (pip of dicePips(displayedDice()[0]); track $index) {
-                      <circle
-                        [attr.cx]="pip.cx"
-                        [attr.cy]="pip.cy"
-                        [attr.r]="pip.r"
-                        [attr.fill]="pip.red ? '#EF4444' : '#0F172A'"
-                        [attr.stroke]="pip.red ? '#991B1B' : '#020617'"
-                        stroke-width="1.2"
-                      />
-                      <circle
-                        [attr.cx]="pip.cx - pip.r * 0.28"
-                        [attr.cy]="pip.cy - pip.r * 0.28"
-                        [attr.r]="pip.r * 0.26"
-                        fill="rgba(255,255,255,0.55)"
-                      />
-                    }
-                  </svg>
+                  @if (diceOverrideIcon(); as maskIcon) {
+                    <div class="mono-dice-glitch-wrap flex h-full w-full items-center justify-center">
+                      @if (maskIcon === 'svg:anonymous') {
+                        <svg viewBox="0 0 48 48" class="mono-dice-glitch-icon h-full w-full p-1.5" aria-hidden="true">
+                          <path d="M10 14 C10 7, 38 7, 38 14 L36 30 C35 38, 28 42, 24 42 C20 42, 13 38, 12 30 Z" fill="#F8FAFC" stroke="#0F172A" stroke-width="2.4" />
+                          <path d="M15 20 Q19 17 22 20" fill="none" stroke="#0F172A" stroke-width="2.2" stroke-linecap="round" />
+                          <path d="M26 20 Q29 17 33 20" fill="none" stroke="#0F172A" stroke-width="2.2" stroke-linecap="round" />
+                          <ellipse cx="18.5" cy="23" rx="2.6" ry="1.6" fill="#0F172A" />
+                          <ellipse cx="29.5" cy="23" rx="2.6" ry="1.6" fill="#0F172A" />
+                          <path d="M15 30 Q20 27 24 30 Q28 27 33 30 Q29 33 24 31 Q19 33 15 30 Z" fill="#0F172A" />
+                          <path d="M22 35 L24 39 L26 35 Z" fill="#0F172A" />
+                        </svg>
+                      } @else if (maskIcon === 'svg:cyber') {
+                        <svg viewBox="0 0 48 48" class="mono-dice-glitch-icon h-full w-full p-1.5" aria-hidden="true">
+                          <polygon points="24,6 39,14 37,33 24,42 11,33 9,14" fill="#0F172A" stroke="#06B6D4" stroke-width="2.2" />
+                          <polygon points="14,20 22,22 20,25 14,24" fill="#22D3EE" />
+                          <polygon points="34,20 26,22 28,25 34,24" fill="#22D3EE" />
+                          <path d="M18 32 L24 35 L30 32" fill="none" stroke="#22D3EE" stroke-width="2.2" stroke-linecap="round" />
+                        </svg>
+                      } @else if (maskIcon === 'svg:hooded') {
+                        <svg viewBox="0 0 48 48" class="mono-dice-glitch-icon h-full w-full p-1.5" aria-hidden="true">
+                          <path d="M24 6 C13 6, 8 16, 8 28 L12 40 L36 40 L40 28 C40 16, 35 6, 24 6 Z" fill="#1E293B" stroke="#0F172A" stroke-width="2" />
+                          <ellipse cx="24" cy="25" rx="9" ry="10" fill="#020617" />
+                          <circle cx="20.5" cy="24" r="2" fill="#EF4444" />
+                          <circle cx="27.5" cy="24" r="2" fill="#EF4444" />
+                        </svg>
+                      } @else {
+                        <span class="mono-dice-glitch-icon text-xl sm:text-2xl leading-none select-none">{{ maskIcon }}</span>
+                      }
+                    </div>
+                  } @else {
+                    <svg viewBox="0 0 48 48" class="h-full w-full p-1" aria-hidden="true">
+                      <rect x="3" y="3" width="42" height="42" rx="9" fill="none" stroke="rgba(15,23,42,0.08)" stroke-width="1.5" />
+                      @for (pip of dicePips(displayedDice()[0]); track $index) {
+                        <circle
+                          [attr.cx]="pip.cx"
+                          [attr.cy]="pip.cy"
+                          [attr.r]="pip.r"
+                          [attr.fill]="pip.red ? '#EF4444' : '#0F172A'"
+                          [attr.stroke]="pip.red ? '#991B1B' : '#020617'"
+                          stroke-width="1.2"
+                        />
+                        <circle
+                          [attr.cx]="pip.cx - pip.r * 0.28"
+                          [attr.cy]="pip.cy - pip.r * 0.28"
+                          [attr.r]="pip.r * 0.26"
+                          fill="rgba(255,255,255,0.55)"
+                        />
+                      }
+                    </svg>
+                  }
                 </div>
 
                 <!-- Inline Roll / End-Turn Button (disappears on final tap so both dice tumble cleanly together!) -->
@@ -374,25 +441,57 @@ function getTileCoords(tileId: number): { row: number; col: number } {
                   [class.animate-mono-dice-land]="diceJustLanded()"
                   [attr.aria-label]="'Xúc xắc ' + displayedDice()[1]"
                 >
-                  <svg viewBox="0 0 48 48" class="h-full w-full p-1" aria-hidden="true">
-                    <rect x="3" y="3" width="42" height="42" rx="9" fill="none" stroke="rgba(15,23,42,0.08)" stroke-width="1.5" />
-                    @for (pip of dicePips(displayedDice()[1]); track $index) {
-                      <circle
-                        [attr.cx]="pip.cx"
-                        [attr.cy]="pip.cy"
-                        [attr.r]="pip.r"
-                        [attr.fill]="pip.red ? '#EF4444' : '#0F172A'"
-                        [attr.stroke]="pip.red ? '#991B1B' : '#020617'"
-                        stroke-width="1.2"
-                      />
-                      <circle
-                        [attr.cx]="pip.cx - pip.r * 0.28"
-                        [attr.cy]="pip.cy - pip.r * 0.28"
-                        [attr.r]="pip.r * 0.26"
-                        fill="rgba(255,255,255,0.55)"
-                      />
-                    }
-                  </svg>
+                  @if (diceOverrideIcon(); as maskIcon) {
+                    <div class="mono-dice-glitch-wrap flex h-full w-full items-center justify-center">
+                      @if (maskIcon === 'svg:anonymous') {
+                        <svg viewBox="0 0 48 48" class="mono-dice-glitch-icon h-full w-full p-1.5" aria-hidden="true">
+                          <path d="M10 14 C10 7, 38 7, 38 14 L36 30 C35 38, 28 42, 24 42 C20 42, 13 38, 12 30 Z" fill="#F8FAFC" stroke="#0F172A" stroke-width="2.4" />
+                          <path d="M15 20 Q19 17 22 20" fill="none" stroke="#0F172A" stroke-width="2.2" stroke-linecap="round" />
+                          <path d="M26 20 Q29 17 33 20" fill="none" stroke="#0F172A" stroke-width="2.2" stroke-linecap="round" />
+                          <ellipse cx="18.5" cy="23" rx="2.6" ry="1.6" fill="#0F172A" />
+                          <ellipse cx="29.5" cy="23" rx="2.6" ry="1.6" fill="#0F172A" />
+                          <path d="M15 30 Q20 27 24 30 Q28 27 33 30 Q29 33 24 31 Q19 33 15 30 Z" fill="#0F172A" />
+                          <path d="M22 35 L24 39 L26 35 Z" fill="#0F172A" />
+                        </svg>
+                      } @else if (maskIcon === 'svg:cyber') {
+                        <svg viewBox="0 0 48 48" class="mono-dice-glitch-icon h-full w-full p-1.5" aria-hidden="true">
+                          <polygon points="24,6 39,14 37,33 24,42 11,33 9,14" fill="#0F172A" stroke="#06B6D4" stroke-width="2.2" />
+                          <polygon points="14,20 22,22 20,25 14,24" fill="#22D3EE" />
+                          <polygon points="34,20 26,22 28,25 34,24" fill="#22D3EE" />
+                          <path d="M18 32 L24 35 L30 32" fill="none" stroke="#22D3EE" stroke-width="2.2" stroke-linecap="round" />
+                        </svg>
+                      } @else if (maskIcon === 'svg:hooded') {
+                        <svg viewBox="0 0 48 48" class="mono-dice-glitch-icon h-full w-full p-1.5" aria-hidden="true">
+                          <path d="M24 6 C13 6, 8 16, 8 28 L12 40 L36 40 L40 28 C40 16, 35 6, 24 6 Z" fill="#1E293B" stroke="#0F172A" stroke-width="2" />
+                          <ellipse cx="24" cy="25" rx="9" ry="10" fill="#020617" />
+                          <circle cx="20.5" cy="24" r="2" fill="#EF4444" />
+                          <circle cx="27.5" cy="24" r="2" fill="#EF4444" />
+                        </svg>
+                      } @else {
+                        <span class="mono-dice-glitch-icon text-xl sm:text-2xl leading-none select-none">{{ maskIcon }}</span>
+                      }
+                    </div>
+                  } @else {
+                    <svg viewBox="0 0 48 48" class="h-full w-full p-1" aria-hidden="true">
+                      <rect x="3" y="3" width="42" height="42" rx="9" fill="none" stroke="rgba(15,23,42,0.08)" stroke-width="1.5" />
+                      @for (pip of dicePips(displayedDice()[1]); track $index) {
+                        <circle
+                          [attr.cx]="pip.cx"
+                          [attr.cy]="pip.cy"
+                          [attr.r]="pip.r"
+                          [attr.fill]="pip.red ? '#EF4444' : '#0F172A'"
+                          [attr.stroke]="pip.red ? '#991B1B' : '#020617'"
+                          stroke-width="1.2"
+                        />
+                        <circle
+                          [attr.cx]="pip.cx - pip.r * 0.28"
+                          [attr.cy]="pip.cy - pip.r * 0.28"
+                          [attr.r]="pip.r * 0.26"
+                          fill="rgba(255,255,255,0.55)"
+                        />
+                      }
+                    </svg>
+                  }
                 </div>
               </div>
 
@@ -418,7 +517,7 @@ function getTileCoords(tileId: number): { row: number; col: number } {
                     [class.shadow-[0_2px_0_rgba(15,23,42,0.2)]]="first"
                   >
                     @if (grp.hex && grp.playerName) {
-                      <div class="mb-1 flex items-center">
+                      <div class="mb-1 flex items-center justify-between gap-1.5">
                         <span class="inline-flex items-center overflow-hidden rounded-md border border-slate-900/50 shadow-[0_1px_0_rgba(15,23,42,0.18)]">
                           <span
                             class="inline-flex items-center justify-center px-1 py-0.5"
@@ -433,51 +532,133 @@ function getTileCoords(tileId: number): { row: number; col: number } {
                             {{ grp.playerName }}
                           </span>
                         </span>
+                        @if (grp.rolls[0]?.rollBadge; as topBadge) {
+                          @if (topBadge.kind === 'mask') {
+                            <span class="mono-dice-glitch-wrap inline-flex items-center gap-0.5 rounded-md border border-cyan-400/70 px-1.5 py-0.5 text-[9px] sm:text-[10px] font-black text-cyan-200 leading-none">
+                              @if (topBadge.icon === 'svg:anonymous') {
+                                <svg viewBox="0 0 48 48" class="mono-dice-glitch-icon h-3.5 w-3.5" aria-hidden="true">
+                                  <path d="M10 14 C10 7, 38 7, 38 14 L36 30 C35 38, 28 42, 24 42 C20 42, 13 38, 12 30 Z" fill="#F8FAFC" stroke="#0F172A" stroke-width="3" />
+                                  <ellipse cx="18.5" cy="23" rx="3" ry="2" fill="#0F172A" />
+                                  <ellipse cx="29.5" cy="23" rx="3" ry="2" fill="#0F172A" />
+                                  <path d="M15 30 Q20 27 24 30 Q28 27 33 30" fill="none" stroke="#0F172A" stroke-width="2.5" />
+                                </svg>
+                              } @else if (topBadge.icon === 'svg:cyber') {
+                                <svg viewBox="0 0 48 48" class="mono-dice-glitch-icon h-3.5 w-3.5" aria-hidden="true">
+                                  <polygon points="24,6 39,14 37,33 24,42 11,33 9,14" fill="#0F172A" stroke="#22D3EE" stroke-width="3" />
+                                  <polygon points="14,20 22,22 20,25 14,24" fill="#22D3EE" />
+                                  <polygon points="34,20 26,22 28,25 34,24" fill="#22D3EE" />
+                                </svg>
+                              } @else if (topBadge.icon === 'svg:hooded') {
+                                <svg viewBox="0 0 48 48" class="mono-dice-glitch-icon h-3.5 w-3.5" aria-hidden="true">
+                                  <path d="M24 6 C13 6, 8 16, 8 28 L12 40 L36 40 L40 28 C40 16, 35 6, 24 6 Z" fill="#1E293B" />
+                                  <circle cx="20" cy="24" r="2.5" fill="#EF4444" />
+                                  <circle cx="28" cy="24" r="2.5" fill="#EF4444" />
+                                </svg>
+                              } @else {
+                                <span class="mono-dice-glitch-icon">{{ topBadge.icon }}</span>
+                              }
+                            </span>
+                          } @else {
+                            <span class="inline-flex items-center gap-0.5 rounded-md border border-slate-900/50 bg-white/95 px-1.5 py-0.5 font-mono text-[9px] sm:text-[10px] font-black text-slate-900 leading-none">
+                              <span>🎲</span>
+                              <span>{{ topBadge.d1 }}</span>
+                              <span class="text-slate-400">-</span>
+                              <span>{{ topBadge.d2 }}</span>
+                            </span>
+                          }
+                        }
                       </div>
                     }
 
-                    <div class="min-w-0 space-y-0.5 text-slate-900">
-                      @for (line of grp.lines; track $index; let lineFirst = $first) {
-                        <div
-                          class="rounded px-1 -mx-1"
-                          [class.mono-boss-fire-box]="line.isBossReason"
-                          [class.rounded-lg]="line.isBossReason"
-                          [class.px-2]="line.isBossReason"
-                          [class.py-1]="line.isBossReason"
-                          [class.my-0.5]="line.isBossReason"
-                          [class.font-bold]="first && lineFirst || line.isBossReason"
-                          [class.animate-mono-card-flash]="first && lineFirst && line.isCard && grp.playerId !== myPlayerId()"
-                        >
-                          @if (line.isBossReason) {
-                            <span class="mr-0.5" aria-hidden="true">🔥</span>
-                          }
-                          @for (seg of line.segments; track $index) {
-                            @if (seg.playerColorHex) {
-                              <span
-                                class="inline-flex items-center overflow-hidden rounded-md border border-slate-900/50 mx-0.5 align-middle"
-                                [title]="seg.playerName"
-                              >
-                                <span
-                                  class="inline-flex items-center justify-center px-1 py-0.5"
-                                  [style.background-color]="seg.playerLightBg"
-                                >
-                                  <svg viewBox="0 0 24 24" class="h-3 w-3 shrink-0" aria-hidden="true">
-                                    <circle cx="12" cy="7" r="4.5" [attr.fill]="seg.playerColorHex" stroke="#0F172A" stroke-width="2" />
-                                    <path d="M5 20c0-4.2 3.1-7.5 7-7.5s7 3.3 7 7.5H5z" [attr.fill]="seg.playerColorHex" stroke="#0F172A" stroke-width="2" />
+                    <div class="min-w-0 space-y-1.5 text-slate-900">
+                      @for (roll of grp.rolls; track $index; let rollIdx = $index) {
+                        @if (rollIdx > 0 && roll.rollBadge; as subBadge) {
+                          <div class="my-1 flex items-center gap-1.5">
+                            <span class="h-px flex-1 border-t border-dashed border-slate-900/25"></span>
+                            @if (subBadge.kind === 'mask') {
+                              <span class="mono-dice-glitch-wrap inline-flex items-center rounded-md border border-cyan-400/70 px-1.5 py-0.5 text-[9px] font-black text-cyan-200 leading-none">
+                                @if (subBadge.icon === 'svg:anonymous') {
+                                  <svg viewBox="0 0 48 48" class="mono-dice-glitch-icon h-3 w-3" aria-hidden="true">
+                                    <path d="M10 14 C10 7, 38 7, 38 14 L36 30 C35 38, 28 42, 24 42 C20 42, 13 38, 12 30 Z" fill="#F8FAFC" stroke="#0F172A" stroke-width="3" />
+                                    <ellipse cx="18.5" cy="23" rx="3" ry="2" fill="#0F172A" />
+                                    <ellipse cx="29.5" cy="23" rx="3" ry="2" fill="#0F172A" />
                                   </svg>
-                                </span>
-                                <span class="border-l border-slate-900/25 bg-white px-1.5 py-0.5 text-[9.5px] sm:text-[10.5px] font-black text-slate-950 leading-none">
-                                  {{ seg.playerName }}
-                                </span>
+                                } @else if (subBadge.icon === 'svg:cyber') {
+                                  <svg viewBox="0 0 48 48" class="mono-dice-glitch-icon h-3 w-3" aria-hidden="true">
+                                    <polygon points="24,6 39,14 37,33 24,42 11,33 9,14" fill="#0F172A" stroke="#22D3EE" stroke-width="3" />
+                                  </svg>
+                                } @else if (subBadge.icon === 'svg:hooded') {
+                                  <svg viewBox="0 0 48 48" class="mono-dice-glitch-icon h-3 w-3" aria-hidden="true">
+                                    <path d="M24 6 C13 6, 8 16, 8 28 L12 40 L36 40 L40 28 C40 16, 35 6, 24 6 Z" fill="#1E293B" />
+                                    <circle cx="20" cy="24" r="2.5" fill="#EF4444" />
+                                    <circle cx="28" cy="24" r="2.5" fill="#EF4444" />
+                                  </svg>
+                                } @else {
+                                  <span class="mono-dice-glitch-icon">{{ subBadge.icon }}</span>
+                                }
                               </span>
-                            } @else if (seg.boldCard) {
-                              <strong class="font-black text-slate-950">{{ seg.text }}</strong>
                             } @else {
-                              <span>{{ seg.text }}</span>
+                              <span class="inline-flex items-center gap-0.5 rounded-md border border-slate-900/40 bg-white/90 px-1.5 py-0.5 font-mono text-[9px] font-black text-slate-800 leading-none">
+                                <span>🎲</span>
+                                <span>{{ subBadge.d1 }}</span>
+                                <span class="text-slate-400">-</span>
+                                <span>{{ subBadge.d2 }}</span>
+                              </span>
                             }
-                          }
-                          @if (line.isBossReason) {
-                            <span class="ml-0.5" aria-hidden="true">🔥</span>
+                          </div>
+                        }
+
+                        <div class="space-y-1.5">
+                          @for (line of roll.lines; track $index; let lineFirst = $first) {
+                            <div
+                              class="rounded px-1 -mx-1"
+                              [class.mono-boss-fire-box]="line.isBossReason"
+                              [class.mono-love-heart-box]="line.isLoveBuyout"
+                              [class.rounded-lg]="line.isBossReason || line.isLoveBuyout"
+                              [class.px-2]="line.isBossReason || line.isLoveBuyout"
+                              [class.py-1]="line.isBossReason"
+                              [class.py-1.5]="line.isLoveBuyout"
+                              [class.mx-0]="line.isBossReason || line.isLoveBuyout"
+                              [class.font-bold]="(first && rollIdx === 0 && lineFirst) || line.isBossReason || line.isLoveBuyout"
+                              [class.animate-mono-card-flash]="first && rollIdx === 0 && lineFirst && line.isCard && grp.playerId !== myPlayerId()"
+                            >
+                              @if (line.isLoveBuyout) {
+                                <span class="mr-1 select-none" aria-hidden="true">💖</span>
+                              }
+                              @for (seg of line.segments; track $index) {
+                                @if (seg.playerColorHex) {
+                                  <span
+                                    class="inline-flex items-center overflow-hidden rounded-md border border-slate-900/50 mx-0.5 align-middle"
+                                    [title]="seg.playerName"
+                                  >
+                                    <span
+                                      class="inline-flex items-center justify-center px-1 py-0.5"
+                                      [style.background-color]="seg.playerLightBg"
+                                    >
+                                      <svg viewBox="0 0 24 24" class="h-3 w-3 shrink-0" aria-hidden="true">
+                                        <circle cx="12" cy="7" r="4.5" [attr.fill]="seg.playerColorHex" stroke="#0F172A" stroke-width="2" />
+                                        <path d="M5 20c0-4.2 3.1-7.5 7-7.5s7 3.3 7 7.5H5z" [attr.fill]="seg.playerColorHex" stroke="#0F172A" stroke-width="2" />
+                                      </svg>
+                                    </span>
+                                    <span class="border-l border-slate-900/25 bg-white px-1.5 py-0.5 text-[9.5px] sm:text-[10.5px] font-black text-slate-950 leading-none">
+                                      {{ seg.playerName }}
+                                    </span>
+                                  </span>
+                                } @else if (seg.boldCard) {
+                                  <strong
+                                    class="font-black"
+                                    [class]="line.isBossReason ? 'text-white' : 'text-slate-950'"
+                                  >
+                                    {{ seg.text }}
+                                  </strong>
+                                } @else {
+                                  <span>{{ seg.text }}</span>
+                                }
+                              }
+                              @if (line.isLoveBuyout) {
+                                <span class="ml-1 select-none" aria-hidden="true">💗</span>
+                              }
+                            </div>
                           }
                         </div>
                       }
@@ -582,6 +763,16 @@ function getTileCoords(tileId: number): { row: number; col: number } {
                     Thế chấp (+{{ money(callout.mortgagePayout) }})
                   </button>
                 </div>
+              } @else if (callout.canRequestBuyout) {
+                <div class="pt-1" (click)="$event.stopPropagation()">
+                  <button
+                    type="button"
+                    (click)="calloutClosed.emit(); buyoutTileClicked.emit(callout.tile.id)"
+                    class="mono-candy-btn mono-candy-btn-sm w-full bg-pink-300 px-2 text-[10px] text-slate-950 hover:bg-pink-200"
+                  >
+                    💖 Xin mua đất
+                  </button>
+                </div>
               }
             </div>
           </div>
@@ -632,8 +823,8 @@ function getTileCoords(tileId: number): { row: number; col: number } {
             }
           }
 
-          <!-- Jail Capture Zoom -> Fly / Drop Overlay + Red Alert -->
-          @if (positionedJailAnim(); as ja) {
+          <!-- Jail Capture Zoom -> Fly / Drop Overlay + Red Alert (supports 1 or multiple victims!) -->
+          @for (ja of positionedJailAnims(); track ja.trackKey) {
             <div
               class="animate-mono-jail-fly absolute flex flex-col items-center gap-1"
               [style.--from-x]="ja.fromX + '%'"
@@ -641,7 +832,7 @@ function getTileCoords(tileId: number): { row: number; col: number } {
               [style.--to-x]="ja.toX + '%'"
               [style.--to-y]="ja.toY + '%'"
             >
-              <span class="rounded-lg border-2 border-slate-900 bg-rose-500 px-2 py-0.5 text-[10px] sm:text-xs font-black uppercase text-white shadow-[0_2px_0_#0F172A] whitespace-nowrap">
+              <span class="animate-mono-jail-badge rounded-lg border-2 border-slate-900 bg-rose-500 px-2 py-0.5 text-[10px] sm:text-xs font-black uppercase text-white shadow-[0_2px_0_#0F172A] whitespace-nowrap">
                 VÀO TÙ!
               </span>
               <svg viewBox="0 0 24 24" class="h-8 w-8 sm:h-10 sm:w-10 drop-shadow-[0_3px_0_rgba(15,23,42,0.8)]">
@@ -723,19 +914,44 @@ function getTileCoords(tileId: number): { row: number; col: number } {
             </div>
           }
 
-          <!-- Dash-Kick Attack Overlay (flies behind victim on straight line to jail, strikes, returns fast) -->
+          <!-- Dash-Kick Attack Overlay (dashes behind victim, both enlarge, rapid spin + 3 huge hits -> jail!) -->
           @if (positionedKickAnim(); as ka) {
+            <!-- Enlarged Victim(s) during the 3-hit showdown -->
+            @for (zv of ka.zoomedVictims; track zv.playerId) {
+              <div
+                class="absolute -translate-x-1/2 -translate-y-1/2 pointer-events-none transition-transform duration-150"
+                [style.left.%]="zv.xPct"
+                [style.top.%]="zv.yPct"
+              >
+                <div class="relative flex items-center justify-center">
+                  <span class="pointer-events-none absolute -inset-2 rounded-full bg-amber-400/45 blur-[5px]"></span>
+                  <svg
+                    viewBox="0 0 24 24"
+                    class="relative z-10 h-9 w-9 sm:h-11 sm:w-11 drop-shadow-[0_4px_6px_rgba(15,23,42,0.85)]"
+                  >
+                    <circle cx="12" cy="7" r="4.5" [attr.fill]="zv.colorHex" stroke="#0F172A" stroke-width="2" />
+                    <path d="M5 20c0-4.2 3.1-7.5 7-7.5s7 3.3 7 7.5H5z" [attr.fill]="zv.colorHex" stroke="#0F172A" stroke-width="2" />
+                  </svg>
+                </div>
+              </div>
+            }
+
+            <!-- Admin Kicker Pawn -->
             <div
               class="absolute -translate-x-1/2 -translate-y-1/2 pointer-events-none"
               [style.left.%]="ka.xPct"
               [style.top.%]="ka.yPct"
             >
-              <div class="relative flex items-center justify-center">
-                <span class="pointer-events-none absolute -inset-2 rounded-full bg-rose-500/55 blur-[5px]"></span>
+              <div
+                class="relative flex items-center justify-center transition-transform duration-150"
+                [style.transform]="ka.enlarged ? 'scale(1.38)' : 'scale(1)'"
+              >
+                <span class="pointer-events-none absolute -inset-2 rounded-full bg-rose-500/60 blur-[6px]"></span>
                 <svg
                   viewBox="0 0 24 24"
-                  class="relative z-10 h-8 w-8 sm:h-10 sm:w-10 drop-shadow-[0_3px_5px_rgba(15,23,42,0.85)]"
-                  [style.transform]="'rotate(' + (ka.angleDeg + 90) + 'deg)'"
+                  class="relative z-10 h-8 w-8 sm:h-10 sm:w-10 drop-shadow-[0_4px_6px_rgba(15,23,42,0.9)]"
+                  [class.animate-mono-kick-spin]="ka.spinning"
+                  [style.transform]="ka.spinning ? null : 'rotate(' + (ka.angleDeg + 90) + 'deg)'"
                 >
                   <circle cx="12" cy="7" r="4.5" [attr.fill]="ka.colorHex" stroke="#0F172A" stroke-width="2" />
                   <path d="M5 20c0-4.2 3.1-7.5 7-7.5s7 3.3 7 7.5H5z" [attr.fill]="ka.colorHex" stroke="#0F172A" stroke-width="2" />
@@ -743,13 +959,67 @@ function getTileCoords(tileId: number): { row: number; col: number } {
               </div>
             </div>
 
-            @if (ka.showImpact && ka.impactX !== undefined && ka.impactY !== undefined) {
+            <!-- 3 Bigger Staggered Attack Impacts -->
+            @for (imp of ka.impacts; track imp.key) {
               <div
-                class="animate-mono-kick-impact pointer-events-none absolute text-2xl sm:text-3xl select-none"
-                [style.left.%]="ka.impactX"
-                [style.top.%]="ka.impactY"
+                class="pointer-events-none absolute select-none"
+                [class]="imp.final ? 'animate-mono-kick-impact-final text-4xl sm:text-5xl' : 'animate-mono-kick-impact text-3xl sm:text-4xl'"
+                [style.left.%]="imp.xPct"
+                [style.top.%]="imp.yPct"
               >
                 💥
+              </div>
+            }
+          }
+
+          <!-- Rocket Crash Bomb + Pinball Wall-Ricochet into Jail Overlay -->
+          @if (positionedPinballAnim(); as pa) {
+            @if (pa.showBomb) {
+              <div
+                class="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2"
+                [style.left.%]="pa.bombX"
+                [style.top.%]="pa.bombY"
+              >
+                <div class="animate-mono-bomb-ring h-10 w-10 sm:h-12 sm:w-12 rounded-full border-[3px] border-orange-500 bg-amber-300/50 shadow-[0_0_14px_rgba(249,115,22,0.9)]"></div>
+              </div>
+              <div
+                class="pointer-events-none absolute select-none animate-mono-bomb-blast text-2xl sm:text-3xl drop-shadow-[0_0_8px_rgba(249,115,22,0.95)]"
+                [style.left.%]="pa.bombX"
+                [style.top.%]="pa.bombY"
+              >
+                💥
+              </div>
+            }
+
+            @for (sp of pa.sparks; track sp.key) {
+              <div
+                class="pointer-events-none absolute select-none animate-mono-kick-impact text-xl sm:text-2xl"
+                [style.left.%]="sp.xPct"
+                [style.top.%]="sp.yPct"
+              >
+                ✨
+              </div>
+            }
+
+            @for (v of pa.victims; track v.playerId) {
+              <div
+                class="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2"
+                [style.left.%]="v.xPct"
+                [style.top.%]="v.yPct"
+              >
+                <div
+                  class="relative flex items-center justify-center"
+                  [style.transform]="'scale(' + v.scale + ') rotate(' + v.angleDeg + 'deg)'"
+                >
+                  <span class="pointer-events-none absolute -inset-1.5 rounded-full bg-orange-400/55 blur-[4px]"></span>
+                  <svg
+                    viewBox="0 0 24 24"
+                    class="relative z-10 h-8 w-8 sm:h-10 sm:w-10 drop-shadow-[0_4px_6px_rgba(15,23,42,0.9)]"
+                  >
+                    <circle cx="12" cy="7" r="4.5" [attr.fill]="v.colorHex" stroke="#0F172A" stroke-width="2" />
+                    <path d="M5 20c0-4.2 3.1-7.5 7-7.5s7 3.3 7 7.5H5z" [attr.fill]="v.colorHex" stroke="#0F172A" stroke-width="2" />
+                  </svg>
+                </div>
               </div>
             }
           }
@@ -786,6 +1056,7 @@ export class MonopolyBoardComponent {
   readonly displayPositions = input.required<Record<string, number>>();
   readonly hoppingPlayerId = input<string | null>(null);
   readonly displayedDice = input<[number, number]>([1, 1]);
+  readonly diceOverrideIcon = input<string | null>(null);
   readonly isDiceRolling = input<boolean>(false);
   readonly diceJustLanded = input<boolean>(false);
   readonly canTapRoll = input<boolean>(false);
@@ -803,7 +1074,9 @@ export class MonopolyBoardComponent {
   readonly jailAnim = input<BoardJailAnim | null>(null);
   readonly flyAnim = input<BoardFlyAnim | null>(null);
   readonly kickAnim = input<BoardKickAnim | null>(null);
+  readonly pinballAnim = input<BoardPinballAnim | null>(null);
   readonly tilePickMode = input<boolean>(false);
+  readonly canRequestBuyout = input<boolean>(false);
 
   private lastTouchEndAt = 0;
   private touchMoved = false;
@@ -816,6 +1089,7 @@ export class MonopolyBoardComponent {
   readonly manageOwnedClicked = output<number>();
   readonly buildTileClicked = output<number>();
   readonly mortgageTileClicked = output<number>();
+  readonly buyoutTileClicked = output<number>();
 
   readonly boardLayout = BOARD_LAYOUT;
 
@@ -967,7 +1241,17 @@ export class MonopolyBoardComponent {
     type HistoryLine = {
       isCard: boolean;
       isBossReason: boolean;
+      isLoveBuyout: boolean;
       segments: LogSegment[];
+    };
+
+    type RollBadge =
+      | { kind: 'dice'; d1: number; d2: number }
+      | { kind: 'mask'; icon: string };
+
+    type HistoryRollSection = {
+      rollBadge: RollBadge | null;
+      lines: HistoryLine[];
     };
 
     type HistoryGroup = {
@@ -975,15 +1259,44 @@ export class MonopolyBoardComponent {
       playerName: string;
       hex: string | null;
       lightBg: string;
-      lines: HistoryLine[];
+      rolls: HistoryRollSection[];
     };
 
     const groups: HistoryGroup[] = [];
 
     for (const rawMsg of rawLog) {
+      // Standalone love-buyout event: always splits surrounding player cards & stays in its own pink heart card!
+      if (rawMsg.startsWith('💖 ')) {
+        const cleanLoveMsg = rawMsg.slice(3).replace(/\.$/, '').trim();
+        groups.push({
+          playerId: `__love_buyout_${groups.length}`,
+          playerName: '',
+          hex: '#F472B6',
+          lightBg: '#FFF5F8',
+          rolls: [
+            {
+              rollBadge: null,
+              lines: [
+                {
+                  isCard: false,
+                  isBossReason: false,
+                  isLoveBuyout: true,
+                  segments: tokenize(cleanLoveMsg),
+                },
+              ],
+            },
+          ],
+        });
+        continue;
+      }
+
       let msg = compactText(rawMsg);
       const isCard = msg.includes('rút thẻ ');
-      const isBossReason = msg.includes('nhưng không trả ') || msg.includes(' vào tù vì ');
+      const isBossReason =
+        msg.includes('nhưng không trả ') ||
+        msg.includes(' vào tù vì ') ||
+        msg.includes('bước ra khỏi tù vì ') ||
+        msg.includes('vượt ngục ');
       // Detect leading player owner of this log line
       let owner: MonopolyPlayer | null = null;
       for (const p of players) {
@@ -998,23 +1311,57 @@ export class MonopolyBoardComponent {
 
       const ownerId = owner?.id ?? null;
       const def = owner ? getTokenColorDef(owner.tokenColor) : null;
-      const lineObj: HistoryLine = { isCard, isBossReason, segments: tokenize(msg) };
 
-      const prev = groups[groups.length - 1];
-      if (prev && prev.playerId === ownerId) {
-        prev.lines.push(lineObj);
-      } else {
-        groups.push({
+      // Ensure unified group for consecutive lines of the same player (NO splitting into separate cards!)
+      let grp = groups[groups.length - 1];
+      if (!grp || grp.playerId !== ownerId) {
+        grp = {
           playerId: ownerId,
           playerName: owner?.name ?? '',
           hex: def?.hex ?? '#CBD5E1',
           lightBg: def?.lightBg ?? '#F8FAFC',
-          lines: [lineObj],
-        });
+          rolls: [{ rollBadge: null, lines: [] }],
+        };
+        groups.push(grp);
+      }
+
+      let curRoll = grp.rolls[grp.rolls.length - 1];
+
+      // Check for turn dice marker ("🎲 4-2") or hacker mask marker ("🎲 MASK:svg:anonymous")
+      const maskMarker = msg.match(/^🎲\s*MASK:(.+)$/);
+      const diceMarker = msg.match(/^🎲\s*(\d+)-(\d+)$/);
+      if (maskMarker || diceMarker) {
+        const badge: RollBadge = maskMarker
+          ? { kind: 'mask', icon: maskMarker[1].trim() }
+          : { kind: 'dice', d1: Number(diceMarker![1]), d2: Number(diceMarker![2]) };
+        if (!curRoll.rollBadge) {
+          curRoll.rollBadge = badge;
+        } else {
+          grp.rolls.push({ rollBadge: badge, lines: [] });
+        }
+        continue;
+      }
+
+      const lineObj: HistoryLine = {
+        isCard,
+        isBossReason,
+        isLoveBuyout: false,
+        segments: tokenize(msg),
+      };
+      // If current roll section already received its start-of-turn badge, start the next inner roll section!
+      if (curRoll.rollBadge) {
+        grp.rolls.push({ rollBadge: null, lines: [lineObj] });
+      } else {
+        curRoll.lines.push(lineObj);
       }
     }
 
-    return groups;
+    return groups
+      .map((g) => ({
+        ...g,
+        rolls: g.rolls.filter((r) => r.lines.length > 0 || r.rollBadge !== null),
+      }))
+      .filter((g) => g.rolls.length > 0);
   });
 
   dicePips(val: number): { cx: number; cy: number; r: number; red?: boolean }[] {
@@ -1063,16 +1410,75 @@ export class MonopolyBoardComponent {
   readonly jailedPlayers = computed(() => {
     const hiddenFly = this.flyAnim()?.playerId ?? null;
     const hiddenKick = this.kickAnim()?.kickerId ?? null;
+    const ja = this.jailAnim();
+    const pa = this.pinballAnim();
+    const hiddenJail = new Set<string>();
+    if (ja) {
+      hiddenJail.add(ja.playerId);
+      for (const ev of ja.extraVictims ?? []) hiddenJail.add(ev.playerId);
+    }
+    if (pa) {
+      for (const v of pa.victims) hiddenJail.add(v.playerId);
+    }
     return this.alivePlayers().filter(
-      (p) => p.id !== hiddenFly && p.id !== hiddenKick && this.effectivePosition(p) === 10 && p.isJailed
+      (p) =>
+        p.id !== hiddenFly &&
+        p.id !== hiddenKick &&
+        !hiddenJail.has(p.id) &&
+        this.effectivePosition(p) === 10 &&
+        p.isJailed
     );
+  });
+
+  readonly positionedJailedPlayers = computed(() => {
+    const list = this.jailedPlayers();
+    const count = list.length;
+    const slots: [number, number][] =
+      count <= 1
+        ? [[50, 52]]
+        : count === 2
+          ? [
+              [28, 52],
+              [72, 52],
+            ]
+          : count === 3
+            ? [
+                [50, 27],
+                [28, 74],
+                [72, 74],
+              ]
+            : [
+                [28, 27],
+                [72, 27],
+                [28, 74],
+                [72, 74],
+              ];
+    return list.map((player, idx) => {
+      const [leftPct, topPct] = slots[idx] ?? [50, 52];
+      return { player, leftPct, topPct };
+    });
   });
 
   readonly visitingPlayers = computed(() => {
     const hiddenFly = this.flyAnim()?.playerId ?? null;
     const hiddenKick = this.kickAnim()?.kickerId ?? null;
+    const ja = this.jailAnim();
+    const pa = this.pinballAnim();
+    const hiddenJail = new Set<string>();
+    if (ja) {
+      hiddenJail.add(ja.playerId);
+      for (const ev of ja.extraVictims ?? []) hiddenJail.add(ev.playerId);
+    }
+    if (pa) {
+      for (const v of pa.victims) hiddenJail.add(v.playerId);
+    }
     return this.alivePlayers().filter(
-      (p) => p.id !== hiddenFly && p.id !== hiddenKick && this.effectivePosition(p) === 10 && !p.isJailed
+      (p) =>
+        p.id !== hiddenFly &&
+        p.id !== hiddenKick &&
+        !hiddenJail.has(p.id) &&
+        this.effectivePosition(p) === 10 &&
+        !p.isJailed
     );
   });
 
@@ -1163,6 +1569,13 @@ export class MonopolyBoardComponent {
       statusLabel,
       headerBg,
       isOwnedByMe: Boolean(prop && prop.ownerId === myId),
+      canRequestBuyout: Boolean(
+        this.canRequestBuyout() &&
+          st.status === 'playing' &&
+          prop &&
+          prop.ownerId !== myId &&
+          !owner?.bankrupt
+      ),
       canBuildHere: isMyBuildWindow && canBuildHouse(st, myId, id),
       canMortgageHere: Boolean(myId) && canMortgageProperty(st, myId, id),
       mortgagePayout: Math.floor((tile.price ?? 0) * 0.5),
@@ -1289,21 +1702,30 @@ export class MonopolyBoardComponent {
     });
   });
 
-  readonly positionedJailAnim = computed(() => {
+  readonly positionedJailAnims = computed(() => {
     const ja = this.jailAnim();
-    if (!ja) return null;
-    const player = this.state().players.find((p) => p.id === ja.playerId);
-    const colorHex = player ? getTokenColorDef(player.tokenColor).hex : '#EF4444';
-    const fromC = getTileCoords(ja.fromTileId);
+    if (!ja) return [];
     const toC = getTileCoords(10);
-    return {
-      ...ja,
-      colorHex,
-      fromX: ((fromC.col - 0.5) / 11) * 100,
-      fromY: ((fromC.row - 0.5) / 11) * 100,
-      toX: ((toC.col - 0.5) / 11) * 100,
-      toY: ((toC.row - 0.5) / 11) * 100,
-    };
+    // Target exact center of the inner barred "TÙ" cell (top-right 72%x62% of Tile 10)
+    const toX = ((toC.col - 0.5) / 11) * 100 + 1.3;
+    const toY = ((toC.row - 0.5) / 11) * 100 - 1.4;
+    const list = [
+      { playerId: ja.playerId, fromPos: ja.fromTileId },
+      ...(ja.extraVictims ?? []),
+    ];
+    return list.map((item, idx) => {
+      const player = this.state().players.find((p) => p.id === item.playerId);
+      const colorHex = player ? getTokenColorDef(player.tokenColor).hex : '#EF4444';
+      const fromC = getTileCoords(item.fromPos);
+      return {
+        trackKey: `${ja.id}_${item.playerId}_${idx}`,
+        colorHex,
+        fromX: ((fromC.col - 0.5) / 11) * 100 + (idx % 2 === 0 ? 0 : 1.5),
+        fromY: ((fromC.row - 0.5) / 11) * 100 + (idx % 2 === 0 ? 0 : -1.5),
+        toX,
+        toY,
+      };
+    });
   });
 
   readonly positionedFlyAnim = computed(() => {
@@ -1320,11 +1742,37 @@ export class MonopolyBoardComponent {
   readonly positionedKickAnim = computed(() => {
     const ka = this.kickAnim();
     if (!ka) return null;
-    const player = this.state().players.find((p) => p.id === ka.kickerId);
-    const colorHex = player ? getTokenColorDef(player.tokenColor).hex : '#F97316';
+    const players = this.state().players;
+    const kicker = players.find((p) => p.id === ka.kickerId);
+    const colorHex = kicker ? getTokenColorDef(kicker.tokenColor).hex : '#F97316';
+    const zoomedVictims = ka.zoomedVictims.map((v) => {
+      const p = players.find((x) => x.id === v.playerId);
+      return {
+        ...v,
+        colorHex: p ? getTokenColorDef(p.tokenColor).hex : '#2563EB',
+      };
+    });
     return {
       ...ka,
       colorHex,
+      zoomedVictims,
+    };
+  });
+
+  readonly positionedPinballAnim = computed(() => {
+    const pa = this.pinballAnim();
+    if (!pa) return null;
+    const players = this.state().players;
+    const victims = pa.victims.map((v) => {
+      const p = players.find((x) => x.id === v.playerId);
+      return {
+        ...v,
+        colorHex: p ? getTokenColorDef(p.tokenColor).hex : '#2563EB',
+      };
+    });
+    return {
+      ...pa,
+      victims,
     };
   });
 
@@ -1366,9 +1814,17 @@ export class MonopolyBoardComponent {
   playersAtTile(tileId: number): MonopolyPlayer[] {
     if (tileId === 10) return [];
     const hiddenFly = this.flyAnim()?.playerId ?? null;
-    const hiddenKick = this.kickAnim()?.kickerId ?? null;
+    const ka = this.kickAnim();
+    const pa = this.pinballAnim();
+    const hiddenKick = ka?.kickerId ?? null;
+    const hiddenVictims = new Set((ka?.zoomedVictims ?? []).map((v) => v.playerId));
+    for (const v of pa?.victims ?? []) hiddenVictims.add(v.playerId);
     return this.alivePlayers().filter(
-      (p) => p.id !== hiddenFly && p.id !== hiddenKick && this.effectivePosition(p) === tileId
+      (p) =>
+        p.id !== hiddenFly &&
+        p.id !== hiddenKick &&
+        !hiddenVictims.has(p.id) &&
+        this.effectivePosition(p) === tileId
     );
   }
 

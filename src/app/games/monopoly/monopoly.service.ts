@@ -54,13 +54,30 @@ export class MonopolyService {
       // Ignore if cleanup RPC is not created yet
     }
 
-    // Anti-spam: delete any previous stale waiting room hosted by this same player
+    // Anti-spam: delete any previous stale waiting or solo-vs-bot rooms hosted by this same player
     try {
-      await this.supabase.client
+      const { data: ownRooms } = await this.supabase.client
         .from('monopoly_rooms')
-        .delete()
-        .eq('status', 'waiting')
+        .select('room_code, status, game_state')
         .eq('host_id', player.id);
+
+      if (Array.isArray(ownRooms)) {
+        const codesToDelete = ownRooms
+          .filter((r) => {
+            if (r.status === 'waiting') return true;
+            const players = (r.game_state as MonopolyGameState | null)?.players ?? [];
+            const otherHumans = players.filter((p) => !p.isBot && p.id !== player.id);
+            return otherHumans.length === 0;
+          })
+          .map((r) => String(r.room_code));
+
+        if (codesToDelete.length > 0) {
+          await this.supabase.client
+            .from('monopoly_rooms')
+            .delete()
+            .in('room_code', codesToDelete);
+        }
+      }
     } catch {
       // Ignore
     }
@@ -328,6 +345,17 @@ export class MonopolyService {
       event: 'dice_roll',
       payload: { rollerId, state },
     });
+  }
+
+  async deleteRoom(roomCode: string): Promise<void> {
+    try {
+      await this.supabase.client
+        .from('monopoly_rooms')
+        .delete()
+        .eq('room_code', roomCode.toUpperCase());
+    } catch {
+      // ignore delete errors
+    }
   }
 
   async removeChannel(channel: RealtimeChannel | null): Promise<void> {

@@ -1,18 +1,24 @@
-import { Component, computed, input } from '@angular/core';
+import { Component, computed, effect, input, signal } from '@angular/core';
 import { MonopolyRoomBridge } from '../../core/extensions/monopoly.extension';
 import { STREET_GROUP_COLORS, getTileById } from '../../games/monopoly/monopoly.data';
 import { MonopolyGameState, formatMonopolyMoney } from '../../games/monopoly/monopoly.models';
 import { isHackerAdminPlayer } from '../core/admin-auth.config';
 import {
+  JAIL_LIKE_TO_LEAVE_REASONS,
   JAIL_OWNER_REASONS,
   RENT_SKIP_EXCUSES,
   pickRandomFrom,
 } from './monopoly-admin.config';
 import {
+  ADMIN_PHASE_JAIL_ESCAPE,
   ADMIN_PHASE_JAIL_OWNER,
   ADMIN_PHASE_RENT_DECISION,
   getAdminExt,
+  requestAdminPropertyBuyout,
+  resolveAdminJailEscapeBreakout,
+  resolveAdminJailEscapeStay,
   resolveAdminJailOwner,
+  resolveAdminPropertyBuyout,
   resolveAdminRentPay,
   resolveAdminRentSkip,
 } from './monopoly-admin.engine';
@@ -133,6 +139,223 @@ import {
         </div>
       </div>
     }
+
+    <!-- MODAL C: ADMIN JAIL ESCAPE DECISION (WHEN ROLL FAILS DOUBLES / 1-6) -->
+    @if (showJailEscapeModal() && pendingJailEscape(); as je) {
+      <div class="fixed inset-0 z-[65] flex items-center justify-center bg-slate-900/65 p-3 backdrop-blur-xs">
+        <div class="mono-card animate-pop-in w-[92vw] max-w-sm overflow-hidden bg-white">
+          <div class="flex items-center justify-between border-b-2 border-slate-900 bg-amber-400 px-4 py-3 text-slate-950">
+            <div class="min-w-0">
+              <div class="text-[10px] font-black uppercase tracking-wider">🎭 Quyền tối cao • Nhà tù</div>
+              <h3 class="truncate text-base font-black">
+                Gieo {{ je.d1 }} - {{ je.d2 }} trượt đôi!
+              </h3>
+            </div>
+            <span
+              class="shrink-0 rounded-xl border-2 border-slate-900 px-2.5 py-1 font-mono text-sm font-black"
+              [class]="
+                (phaseCountdownSec() ?? 15) <= 5
+                  ? 'bg-rose-400 text-slate-950 animate-pulse'
+                  : 'bg-white text-slate-950'
+              "
+            >
+              {{ phaseCountdownSec() ?? 0 }}s
+            </span>
+          </div>
+
+          <div class="p-4 space-y-3 text-sm font-bold text-slate-800">
+            <p class="text-xs sm:text-sm font-bold text-slate-700">
+              Không ra đôi hoặc 1-6 rồi. Bạn có muốn <strong>bước ra khỏi tù luôn</strong> không?
+            </p>
+
+            <div class="grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                (click)="onJailEscapeDecision(false)"
+                [disabled]="busy()"
+                class="mono-candy-btn bg-slate-200 text-sm text-slate-900"
+              >
+                Không (ở lại)
+              </button>
+              <button
+                type="button"
+                (click)="onJailEscapeDecision(true)"
+                [disabled]="busy()"
+                class="mono-candy-btn bg-emerald-400 text-sm text-slate-950"
+              >
+                Ra tù luôn!
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    }
+
+    <!-- MODAL D: ADMIN "XIN MUA ĐẤT" OFFER SLIDER POPUP -->
+    @if (buyoutDraftInfo(); as bd) {
+      <div
+        class="fixed inset-0 z-[66] flex items-center justify-center bg-slate-900/65 p-3 backdrop-blur-xs"
+        (click)="onCloseBuyoutDraft()"
+      >
+        <div
+          class="mono-card animate-pop-in w-[92vw] max-w-sm overflow-hidden bg-white"
+          (click)="$event.stopPropagation()"
+        >
+          <div
+            class="flex items-center justify-between border-b-2 border-slate-900 px-4 py-3 text-slate-950"
+            [style.background-color]="tileHeaderColor(bd.tileId)"
+          >
+            <div class="rounded-lg bg-white/90 px-2.5 py-1 min-w-0">
+              <div class="text-[10px] font-black uppercase tracking-wider text-pink-600">
+                💖 Xin mua lại đất
+              </div>
+              <h3 class="truncate text-base font-black text-slate-950">{{ bd.tileName }}</h3>
+            </div>
+            <button
+              type="button"
+              (click)="onCloseBuyoutDraft()"
+              class="shrink-0 rounded-lg border-2 border-slate-900 bg-white px-2 py-0.5 text-xs font-black text-slate-900 hover:bg-slate-100"
+            >
+              ✕
+            </button>
+          </div>
+
+          <div class="p-4 space-y-3 text-sm font-bold text-slate-800">
+            <div class="rounded-xl border-2 border-slate-900 bg-pink-50/70 p-3 space-y-1">
+              <div class="flex justify-between gap-2 text-xs">
+                <span class="text-slate-600">Chủ đất hiện tại:</span>
+                <span class="truncate font-black text-slate-950">{{ bd.ownerName }}</span>
+              </div>
+              <div class="flex justify-between gap-2 text-xs">
+                <span class="text-slate-600">Giá đất gốc:</span>
+                <span class="font-mono font-black text-emerald-700">{{ money(bd.maxPrice) }}</span>
+              </div>
+            </div>
+
+            <!-- Price Display + Slider with - / + buttons on both sides -->
+            <div class="rounded-xl border-2 border-pink-300 bg-white p-3 space-y-2.5">
+              <div class="text-center">
+                <div class="text-[10px] font-black uppercase tracking-wider text-pink-500">
+                  Giá đề nghị mua lại
+                </div>
+                <div class="font-mono text-2xl font-black text-pink-600">
+                  {{ buyoutOfferPrice() === 0 ? '0đ' : money(buyoutOfferPrice()) }}
+                </div>
+              </div>
+
+              <div class="flex items-center gap-2">
+                <button
+                  type="button"
+                  (click)="adjustBuyoutPrice(-10)"
+                  [disabled]="buyoutOfferPrice() <= 0"
+                  class="mono-candy-btn mono-candy-btn-sm h-9 w-9 shrink-0 px-0 bg-pink-200 text-lg text-slate-950 disabled:opacity-40"
+                >
+                  −
+                </button>
+                <input
+                  type="range"
+                  min="0"
+                  [max]="bd.maxPrice"
+                  step="10"
+                  [value]="buyoutOfferPrice()"
+                  (input)="onBuyoutSliderInput($event)"
+                  class="h-2.5 w-full cursor-pointer accent-pink-500"
+                />
+                <button
+                  type="button"
+                  (click)="adjustBuyoutPrice(10)"
+                  [disabled]="buyoutOfferPrice() >= bd.maxPrice"
+                  class="mono-candy-btn mono-candy-btn-sm h-9 w-9 shrink-0 px-0 bg-pink-200 text-lg text-slate-950 disabled:opacity-40"
+                >
+                  +
+                </button>
+              </div>
+
+              <div class="flex justify-between text-[10px] font-black text-slate-400 font-mono">
+                <span>0đ</span>
+                <span>{{ money(bd.maxPrice) }}</span>
+              </div>
+            </div>
+
+            @if (!bd.canAfford) {
+              <div class="rounded-lg border border-rose-300 bg-rose-50 px-2.5 py-1.5 text-center text-xs font-black text-rose-600">
+                Bạn không đủ tiền mặt ({{ money(bd.myCash) }}) — kéo giá thấp xuống nhé!
+              </div>
+            }
+
+            <div class="grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                (click)="onCloseBuyoutDraft()"
+                class="mono-candy-btn bg-slate-200 text-sm text-slate-900"
+              >
+                Hủy
+              </button>
+              <button
+                type="button"
+                (click)="onSubmitBuyout()"
+                [disabled]="busy() || !bd.canAfford"
+                class="mono-candy-btn bg-pink-400 text-sm text-slate-950 hover:bg-pink-300"
+              >
+                💖 Mua ngay
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    }
+
+    <!-- MODAL E: OWNER FORCED-ACCEPT POPUP (2 BUTTONS: GREEN & RED, BOTH SAY "ĐỒNG Ý"!) -->
+    @if (showOwnerBuyoutModal() && pendingBuyout(); as pb) {
+      @let pbTile = tileById(pb.tileId);
+      <div class="fixed inset-0 z-[68] flex items-center justify-center bg-slate-900/65 p-3 backdrop-blur-xs">
+        <div class="mono-card animate-pop-in w-[92vw] max-w-sm overflow-hidden border-pink-500 bg-white">
+          <div class="flex items-center justify-between border-b-2 border-slate-900 bg-gradient-to-r from-pink-300 via-rose-200 to-pink-300 px-4 py-3 text-slate-950">
+            <div class="min-w-0">
+              <div class="text-[10px] font-black uppercase tracking-wider text-pink-800">
+                💖 Lời năn nỉ tha thiết
+              </div>
+              <h3 class="truncate text-base font-black text-slate-950">
+                {{ pbTile.name }}
+              </h3>
+            </div>
+            <span class="shrink-0 text-2xl select-none">🥺</span>
+          </div>
+
+          <div class="p-4 space-y-4 text-center text-sm font-bold text-slate-800">
+            <p class="leading-relaxed">
+              <strong class="text-pink-600">{{ playerNameById(pb.buyerId) }}</strong>
+              năn nỉ mua
+              <strong class="text-slate-950">{{ pbTile.name }}</strong>
+              của bạn với giá
+              <strong class="font-mono text-base text-emerald-700">
+                {{ pb.offerPrice === 0 ? '0đ' : money(pb.offerPrice) }}
+              </strong>!
+            </p>
+
+            <!-- 2 buttons styled like Accept (green) & Decline (rose/red), BOTH say "Đồng ý"! -->
+            <div class="grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                (click)="onAcceptBuyout()"
+                [disabled]="busy()"
+                class="mono-candy-btn bg-emerald-400 text-sm text-slate-950"
+              >
+                Đồng ý
+              </button>
+              <button
+                type="button"
+                (click)="onAcceptBuyout()"
+                [disabled]="busy()"
+                class="mono-candy-btn bg-rose-400 text-sm text-slate-950"
+              >
+                Đồng ý
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    }
   `,
 })
 export class MonopolyAdminModalsComponent {
@@ -141,8 +364,57 @@ export class MonopolyAdminModalsComponent {
   readonly isMovingAnim = input<boolean>(false);
   readonly busy = input<boolean>(false);
   readonly phaseCountdownSec = input<number | null>(null);
+  readonly buyoutDraftTileId = input<number | null>(null);
+  readonly closeBuyoutDraft = input<(() => void) | null>(null);
+
+  readonly buyoutOfferPrice = signal<number>(0);
+
+  constructor() {
+    effect(() => {
+      const tileId = this.buyoutDraftTileId();
+      if (tileId !== null) {
+        const tile = getTileById(tileId);
+        const maxPrice = tile.price ?? 0;
+        // Default slider to 50% rounded to 10k (or 0 if cash is low)
+        const myCash =
+          this.state()?.players.find((p) => p.id === this.bridge().getMyPlayerId())?.cash ?? 0;
+        const suggested = Math.min(myCash, Math.round((maxPrice * 0.5) / 10) * 10);
+        this.buyoutOfferPrice.set(Math.max(0, suggested));
+      }
+    });
+  }
 
   readonly pendingRent = computed(() => getAdminExt(this.state()).pendingRent ?? null);
+  readonly pendingJailEscape = computed(() => getAdminExt(this.state()).pendingJailEscape ?? null);
+  readonly pendingBuyout = computed(() => getAdminExt(this.state()).pendingBuyout ?? null);
+
+  readonly buyoutDraftInfo = computed(() => {
+    const tileId = this.buyoutDraftTileId();
+    const st = this.state();
+    if (tileId === null || !st || st.status !== 'playing') return null;
+    const prop = st.properties[tileId];
+    const myId = this.bridge().getMyPlayerId();
+    if (!prop || prop.ownerId === myId) return null;
+    const tile = getTileById(tileId);
+    const maxPrice = tile.price ?? 0;
+    const me = st.players.find((p) => p.id === myId);
+    const myCash = me?.cash ?? 0;
+    return {
+      tileId,
+      tileName: tile.name,
+      ownerName: this.playerNameById(prop.ownerId),
+      maxPrice,
+      myCash,
+      canAfford: myCash >= this.buyoutOfferPrice(),
+    };
+  });
+
+  readonly showOwnerBuyoutModal = computed(() => {
+    const st = this.state();
+    const pb = this.pendingBuyout();
+    const myId = this.bridge().getMyPlayerId();
+    return Boolean(st && st.status === 'playing' && pb && pb.ownerId === myId);
+  });
 
   private isMyAdminTurn(): boolean {
     const b = this.bridge();
@@ -175,6 +447,21 @@ export class MonopolyAdminModalsComponent {
     );
   });
 
+  readonly showJailEscapeModal = computed(() => {
+    const st = this.state();
+    const b = this.bridge();
+    const je = this.pendingJailEscape();
+    return Boolean(
+      st &&
+        st.status === 'playing' &&
+        st.phase === ADMIN_PHASE_JAIL_ESCAPE &&
+        isHackerAdminPlayer(b.getIdentity()) &&
+        je &&
+        je.playerId === b.getMyPlayerId() &&
+        !this.isMovingAnim()
+    );
+  });
+
   async onPayRent(): Promise<void> {
     const st = this.state();
     if (!st) return;
@@ -198,6 +485,63 @@ export class MonopolyAdminModalsComponent {
       ? pickRandomFrom(JAIL_OWNER_REASONS, 'tội đòi tiền thuê quá gắt')
       : '';
     await this.bridge().commitState(resolveAdminJailOwner(st, sendToJail, reason));
+  }
+
+  async onJailEscapeDecision(leaveNow: boolean): Promise<void> {
+    const st = this.state();
+    if (!st) return;
+    this.bridge().playClick();
+    if (leaveNow) {
+      const reason = pickRandomFrom(
+        JAIL_LIKE_TO_LEAVE_REASONS,
+        'ngồi trong này chán quá, thích thì bước ra thôi'
+      );
+      await this.bridge().commitState(resolveAdminJailEscapeBreakout(st, reason));
+    } else {
+      await this.bridge().commitState(resolveAdminJailEscapeStay(st));
+    }
+  }
+
+  onCloseBuyoutDraft(): void {
+    this.bridge().playClick();
+    this.closeBuyoutDraft()?.();
+  }
+
+  onBuyoutSliderInput(event: Event): void {
+    const val = Number((event.target as HTMLInputElement).value);
+    if (!Number.isNaN(val)) {
+      this.buyoutOfferPrice.set(val);
+    }
+  }
+
+  adjustBuyoutPrice(delta: number): void {
+    const info = this.buyoutDraftInfo();
+    if (!info) return;
+    this.bridge().playClick();
+    const next = Math.max(0, Math.min(info.maxPrice, this.buyoutOfferPrice() + delta));
+    this.buyoutOfferPrice.set(next);
+  }
+
+  async onSubmitBuyout(): Promise<void> {
+    const info = this.buyoutDraftInfo();
+    const st = this.state();
+    if (!info || !st || !info.canAfford) return;
+    this.bridge().playClick();
+    this.closeBuyoutDraft()?.();
+    const next = requestAdminPropertyBuyout(
+      st,
+      this.bridge().getMyPlayerId(),
+      info.tileId,
+      this.buyoutOfferPrice()
+    );
+    await this.bridge().commitState(next, { background: true });
+  }
+
+  async onAcceptBuyout(): Promise<void> {
+    const st = this.state();
+    if (!st) return;
+    this.bridge().playClick();
+    await this.bridge().commitState(resolveAdminPropertyBuyout(st), { background: true });
   }
 
   tileById(tileId: number) {

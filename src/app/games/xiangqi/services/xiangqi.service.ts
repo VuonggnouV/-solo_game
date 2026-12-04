@@ -526,6 +526,17 @@ export class XiangqiService {
     });
   }
 
+  async deleteRoom(roomCode: string): Promise<void> {
+    try {
+      await this.supabase.client
+        .from('xiangqi_rooms')
+        .delete()
+        .eq('room_code', roomCode.toUpperCase());
+    } catch {
+      // ignore delete errors
+    }
+  }
+
   async removeChannel(channel: RealtimeChannel | null): Promise<void> {
     if (!channel) return;
     await this.supabase.client.removeChannel(channel);

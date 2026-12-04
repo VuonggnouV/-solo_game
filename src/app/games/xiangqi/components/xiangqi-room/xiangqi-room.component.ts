@@ -986,6 +986,18 @@ export class XiangqiRoomComponent implements OnInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
+    const r = this.room();
+    const myId = this.identity.player()?.id ?? '';
+    if (r && myId) {
+      const otherOnlineHumans = new Set(
+        this.presences()
+          .filter((p) => p.player_id !== myId)
+          .map((p) => p.player_id)
+      ).size;
+      if (otherOnlineHumans === 0) {
+        void this.xiangqiService.deleteRoom(r.room_code);
+      }
+    }
     this.cleanupSubscriptions();
   }
 

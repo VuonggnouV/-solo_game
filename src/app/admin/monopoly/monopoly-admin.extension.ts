@@ -7,11 +7,16 @@ import {
 import { resolveDiceRoll } from '../../games/monopoly/monopoly.engine';
 import { MonopolyGameState } from '../../games/monopoly/monopoly.models';
 import { isHackerAdminPlayer } from '../core/admin-auth.config';
+import { ACTIVE_HACKER_MASK_ICON } from './monopoly-admin.config';
 import {
-  clearAdminTransientState,
   getAdminExt,
   handleAdminPhaseTimeout,
+  interceptAdminJailRollFail,
   interceptAdminRentIfNeeded,
+  onAdminDiceRolled,
+  onAdminMatchStart,
+  onAdminTurnAdvance,
+  resolveAdminPropertyBuyout,
   resolveAdminTeleport,
 } from './monopoly-admin.engine';
 import { MonopolyAdminModalsComponent } from './monopoly-admin-modals.component';
@@ -20,13 +25,19 @@ export class MonopolyAdminExtension implements MonopolyRoomExtension {
   readonly overlayComponent = MonopolyAdminModalsComponent;
 
   private readonly pickTileMode = signal<boolean>(false);
+  private readonly pendingTeleportSpin = signal<boolean>(false);
+  private readonly buyoutDraftTileId = signal<number | null>(null);
   private spinInterval: ReturnType<typeof setInterval> | null = null;
+  private botBuyoutTimer: ReturnType<typeof setTimeout> | null = null;
+  private handledBuyoutId = -1;
 
   constructor() {
     registerMonopolyEngineHooks({
-      onMatchStart: (state) => clearAdminTransientState(state),
-      onTurnAdvance: (state) => clearAdminTransientState(state),
+      onMatchStart: (state) => onAdminMatchStart(state),
+      onTurnAdvance: (state) => onAdminTurnAdvance(state),
+      onDiceRolled: (state) => onAdminDiceRolled(state),
       beforeRentCharge: (state, player, ctx) => interceptAdminRentIfNeeded(state, player, ctx),
+      beforeJailRollFail: (state, player, ctx) => interceptAdminJailRollFail(state, player, ctx),
       onPhaseTimeout: (state, now) => handleAdminPhaseTimeout(state, now),
     });
   }
@@ -36,14 +47,41 @@ export class MonopolyAdminExtension implements MonopolyRoomExtension {
   }
 
   isForceDiceSpinning(state: MonopolyGameState | null): boolean {
-    return this.pickTileMode() || Boolean(getAdminExt(state).diceSpinning);
+    return (
+      this.pickTileMode() ||
+      this.pendingTeleportSpin() ||
+      Boolean(getAdminExt(state).diceSpinning)
+    );
+  }
+
+  getDiceOverrideIcon(state: MonopolyGameState | null): string | null {
+    const ext = getAdminExt(state);
+    if (this.pickTileMode() || this.pendingTeleportSpin() || ext.diceSpinning) {
+      return ext.diceFaceIcon ?? ACTIVE_HACKER_MASK_ICON;
+    }
+    return ext.diceFaceIcon ?? null;
+  }
+
+  canRequestPropertyBuyout(bridge: MonopolyRoomBridge): boolean {
+    return isHackerAdminPlayer(bridge.getIdentity());
+  }
+
+  openPropertyBuyout(tileId: number, state: MonopolyGameState, bridge: MonopolyRoomBridge): void {
+    if (!isHackerAdminPlayer(bridge.getIdentity()) || state.status !== 'playing') return;
+    const prop = state.properties[tileId];
+    if (!prop || prop.ownerId === bridge.getMyPlayerId()) return;
+    bridge.playClick();
+    this.buyoutDraftTileId.set(tileId);
   }
 
   onStateUpdated(state: MonopolyGameState, bridge: MonopolyRoomBridge): void {
     const ext = getAdminExt(state);
+    if (ext.diceSpinning || state.phase !== 'await_roll') {
+      this.pendingTeleportSpin.set(false);
+    }
     if (state.status === 'playing' && ext.diceSpinning) {
       this.ensureSpinInterval(bridge);
-    } else if (!this.pickTileMode()) {
+    } else if (!this.pickTileMode() && !this.pendingTeleportSpin()) {
       this.stopSpinInterval();
     }
 
@@ -53,6 +91,29 @@ export class MonopolyAdminExtension implements MonopolyRoomExtension {
     ) {
       this.pickTileMode.set(false);
       bridge.setRollLocked(false);
+    }
+
+    // If Admin requested buyout on a Bot's property, Bot automatically "hoan hỉ đồng ý" after 750ms!
+    const pendingBuyout = ext.pendingBuyout;
+    if (
+      state.status === 'playing' &&
+      pendingBuyout &&
+      pendingBuyout.id !== this.handledBuyoutId &&
+      pendingBuyout.buyerId === bridge.getMyPlayerId()
+    ) {
+      const owner = state.players.find((p) => p.id === pendingBuyout.ownerId);
+      if (owner?.isBot) {
+        this.handledBuyoutId = pendingBuyout.id;
+        if (this.botBuyoutTimer) clearTimeout(this.botBuyoutTimer);
+        const targetId = pendingBuyout.id;
+        this.botBuyoutTimer = setTimeout(() => {
+          this.botBuyoutTimer = null;
+          const latest = bridge.getGameState();
+          if (latest && getAdminExt(latest).pendingBuyout?.id === targetId) {
+            void bridge.commitState(resolveAdminPropertyBuyout(latest), { background: true });
+          }
+        }, 750);
+      }
     }
   }
 
@@ -87,14 +148,31 @@ export class MonopolyAdminExtension implements MonopolyRoomExtension {
     }
 
     this.pickTileMode.set(false);
+    this.pendingTeleportSpin.set(true);
     bridge.setRollLocked(false);
     bridge.clearInspectedTile();
     const nextState = resolveAdminTeleport(state, tileId);
-    void bridge.commitState(nextState);
+    void bridge.commitState(nextState).finally(() => {
+      this.pendingTeleportSpin.set(false);
+    });
     return true;
   }
 
   onTick(now: number, state: MonopolyGameState, bridge: MonopolyRoomBridge): boolean {
+    // Auto-accept pending property buyout if human owner hasn't clicked within 15s
+    const pendingBuyout = getAdminExt(state).pendingBuyout;
+    if (
+      state.status === 'playing' &&
+      pendingBuyout &&
+      now >= pendingBuyout.deadlineAt &&
+      pendingBuyout.id !== this.handledBuyoutId &&
+      (pendingBuyout.buyerId === bridge.getMyPlayerId() ||
+        pendingBuyout.ownerId === bridge.getMyPlayerId())
+    ) {
+      this.handledBuyoutId = pendingBuyout.id;
+      void bridge.commitState(resolveAdminPropertyBuyout(state, now), { background: true });
+    }
+
     if (!this.pickTileMode()) return false;
 
     if (
@@ -119,6 +197,13 @@ export class MonopolyAdminExtension implements MonopolyRoomExtension {
 
   onRoomDestroy(): void {
     this.pickTileMode.set(false);
+    this.pendingTeleportSpin.set(false);
+    this.buyoutDraftTileId.set(null);
+    this.handledBuyoutId = -1;
+    if (this.botBuyoutTimer) {
+      clearTimeout(this.botBuyoutTimer);
+      this.botBuyoutTimer = null;
+    }
     this.stopSpinInterval();
   }
 
@@ -129,6 +214,8 @@ export class MonopolyAdminExtension implements MonopolyRoomExtension {
       isMovingAnim: bridge.isMovingAnim(),
       busy: bridge.isBusy(),
       phaseCountdownSec: bridge.getPhaseCountdownSec(),
+      buyoutDraftTileId: this.buyoutDraftTileId(),
+      closeBuyoutDraft: () => this.buyoutDraftTileId.set(null),
     };
   }
 
