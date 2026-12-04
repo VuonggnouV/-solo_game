@@ -35,8 +35,21 @@ export interface BoardJailAnim {
 export interface BoardFlyAnim {
   id: number;
   playerId: string;
-  fromTileId: number;
-  toTileId: number;
+  xPct: number;
+  yPct: number;
+  angleDeg: number;
+  phase: 'charge' | 'fly';
+}
+
+export interface BoardKickAnim {
+  id: number;
+  kickerId: string;
+  xPct: number;
+  yPct: number;
+  angleDeg: number;
+  impactX?: number;
+  impactY?: number;
+  showImpact: boolean;
 }
 
 interface PositionedTile {
@@ -427,9 +440,17 @@ function getTileCoords(tileId: number): { row: number; col: number } {
                       @for (line of grp.lines; track $index; let lineFirst = $first) {
                         <div
                           class="rounded px-1 -mx-1"
-                          [class.font-bold]="first && lineFirst"
+                          [class.mono-boss-fire-box]="line.isBossReason"
+                          [class.rounded-lg]="line.isBossReason"
+                          [class.px-2]="line.isBossReason"
+                          [class.py-1]="line.isBossReason"
+                          [class.my-0.5]="line.isBossReason"
+                          [class.font-bold]="first && lineFirst || line.isBossReason"
                           [class.animate-mono-card-flash]="first && lineFirst && line.isCard && grp.playerId !== myPlayerId()"
                         >
+                          @if (line.isBossReason) {
+                            <span class="mr-0.5" aria-hidden="true">🔥</span>
+                          }
                           @for (seg of line.segments; track $index) {
                             @if (seg.playerColorHex) {
                               <span
@@ -454,6 +475,9 @@ function getTileCoords(tileId: number): { row: number; col: number } {
                             } @else {
                               <span>{{ seg.text }}</span>
                             }
+                          }
+                          @if (line.isBossReason) {
+                            <span class="ml-0.5" aria-hidden="true">🔥</span>
                           }
                         </div>
                       }
@@ -627,20 +651,107 @@ function getTileCoords(tileId: number): { row: number; col: number } {
             </div>
           }
 
-          <!-- Generic Fly Overlay (same zoom -> fly arc as jail capture) -->
+          <!-- Path-Following Rocket Fly Overlay (1s charge flash -> accelerating rocket flight) -->
           @if (positionedFlyAnim(); as fa) {
             <div
-              class="animate-mono-jail-fly absolute flex flex-col items-center gap-1"
-              [style.--from-x]="fa.fromX + '%'"
-              [style.--from-y]="fa.fromY + '%'"
-              [style.--to-x]="fa.toX + '%'"
-              [style.--to-y]="fa.toY + '%'"
+              class="absolute -translate-x-1/2 -translate-y-1/2 pointer-events-none"
+              [style.left.%]="fa.xPct"
+              [style.top.%]="fa.yPct"
             >
-              <svg viewBox="0 0 24 24" class="h-8 w-8 sm:h-10 sm:w-10 drop-shadow-[0_3px_0_rgba(15,23,42,0.85)]">
-                <circle cx="12" cy="7" r="4.5" [attr.fill]="fa.colorHex" stroke="#0F172A" stroke-width="2" />
-                <path d="M5 20c0-4.2 3.1-7.5 7-7.5s7 3.3 7 7.5H5z" [attr.fill]="fa.colorHex" stroke="#0F172A" stroke-width="2" />
-              </svg>
+              @if (fa.phase === 'charge') {
+                <div class="animate-mono-rocket-charge relative flex items-center justify-center">
+                  <span
+                    class="absolute -inset-2.5 rounded-full bg-amber-300/65 blur-md"
+                  ></span>
+                  <svg viewBox="0 0 24 24" class="relative z-10 h-6 w-6 sm:h-8 sm:w-8 drop-shadow-[0_3px_0_rgba(15,23,42,0.9)]">
+                    <circle cx="12" cy="7" r="4.5" [attr.fill]="fa.colorHex" stroke="#0F172A" stroke-width="2" />
+                    <path d="M5 20c0-4.2 3.1-7.5 7-7.5s7 3.3 7 7.5H5z" [attr.fill]="fa.colorHex" stroke="#0F172A" stroke-width="2" />
+                  </svg>
+                </div>
+              } @else {
+                <!-- Unified rotated rocket assembly: +X is forward, flame centered directly beneath feet -->
+                <div
+                  class="relative flex items-center justify-center"
+                  [style.transform]="'rotate(' + fa.angleDeg + 'deg)'"
+                >
+                  <!-- Rocket Exhaust Flame centered behind feet (no duplicate translate-y!) -->
+                  <div
+                    class="pointer-events-none absolute top-1/2 left-[18%]"
+                    style="transform: translate(-100%, -50%); transform-origin: right center;"
+                  >
+                    <svg
+                      viewBox="0 0 56 26"
+                      class="animate-mono-rocket-flame block h-6 w-12 sm:h-7 sm:w-14 drop-shadow-[0_0_8px_rgba(249,115,22,0.95)]"
+                      aria-hidden="true"
+                    >
+                      <!-- Outer fiery orange tail -->
+                      <path
+                        d="M54 13 C44 3, 28 2, 2 13 C28 24, 44 23, 54 13 Z"
+                        fill="#F97316"
+                      />
+                      <!-- Mid golden-yellow flame -->
+                      <path
+                        d="M54 13 C45 6, 33 6, 12 13 C33 20, 45 20, 54 13 Z"
+                        fill="#FACC15"
+                      />
+                      <!-- White-hot inner core -->
+                      <path
+                        d="M54 13 C47 9, 39 9, 26 13 C39 17, 47 17, 54 13 Z"
+                        fill="#FEF9C3"
+                      />
+                      <!-- Sparks -->
+                      <circle cx="8" cy="7" r="1.8" fill="#FDE047" />
+                      <circle cx="15" cy="20" r="1.5" fill="#FB923C" />
+                      <circle cx="4" cy="16" r="1.3" fill="#FEF08A" />
+                    </svg>
+                  </div>
+
+                  <!-- Zoomed Glowing Flying Pawn (head points +X forward, feet centered at flame nozzle) -->
+                  <span
+                    class="pointer-events-none absolute -inset-2 rounded-full bg-amber-400/45 blur-[5px]"
+                  ></span>
+                  <svg
+                    viewBox="0 0 24 24"
+                    class="relative z-10 block h-9 w-9 sm:h-11 sm:w-11 drop-shadow-[0_4px_6px_rgba(15,23,42,0.65)]"
+                    style="transform: rotate(90deg);"
+                  >
+                    <circle cx="12" cy="7" r="4.5" [attr.fill]="fa.colorHex" stroke="#0F172A" stroke-width="2" />
+                    <path d="M5 20c0-4.2 3.1-7.5 7-7.5s7 3.3 7 7.5H5z" [attr.fill]="fa.colorHex" stroke="#0F172A" stroke-width="2" />
+                  </svg>
+                </div>
+              }
             </div>
+          }
+
+          <!-- Dash-Kick Attack Overlay (flies behind victim on straight line to jail, strikes, returns fast) -->
+          @if (positionedKickAnim(); as ka) {
+            <div
+              class="absolute -translate-x-1/2 -translate-y-1/2 pointer-events-none"
+              [style.left.%]="ka.xPct"
+              [style.top.%]="ka.yPct"
+            >
+              <div class="relative flex items-center justify-center">
+                <span class="pointer-events-none absolute -inset-2 rounded-full bg-rose-500/55 blur-[5px]"></span>
+                <svg
+                  viewBox="0 0 24 24"
+                  class="relative z-10 h-8 w-8 sm:h-10 sm:w-10 drop-shadow-[0_3px_5px_rgba(15,23,42,0.85)]"
+                  [style.transform]="'rotate(' + (ka.angleDeg + 90) + 'deg)'"
+                >
+                  <circle cx="12" cy="7" r="4.5" [attr.fill]="ka.colorHex" stroke="#0F172A" stroke-width="2" />
+                  <path d="M5 20c0-4.2 3.1-7.5 7-7.5s7 3.3 7 7.5H5z" [attr.fill]="ka.colorHex" stroke="#0F172A" stroke-width="2" />
+                </svg>
+              </div>
+            </div>
+
+            @if (ka.showImpact && ka.impactX !== undefined && ka.impactY !== undefined) {
+              <div
+                class="animate-mono-kick-impact pointer-events-none absolute text-2xl sm:text-3xl select-none"
+                [style.left.%]="ka.impactX"
+                [style.top.%]="ka.impactY"
+              >
+                💥
+              </div>
+            }
           }
         </div>
 
@@ -691,6 +802,7 @@ export class MonopolyBoardComponent {
   readonly moneyAnims = input<BoardMoneyAnim[]>([]);
   readonly jailAnim = input<BoardJailAnim | null>(null);
   readonly flyAnim = input<BoardFlyAnim | null>(null);
+  readonly kickAnim = input<BoardKickAnim | null>(null);
   readonly tilePickMode = input<boolean>(false);
 
   private lastTouchEndAt = 0;
@@ -854,6 +966,7 @@ export class MonopolyBoardComponent {
 
     type HistoryLine = {
       isCard: boolean;
+      isBossReason: boolean;
       segments: LogSegment[];
     };
 
@@ -870,6 +983,7 @@ export class MonopolyBoardComponent {
     for (const rawMsg of rawLog) {
       let msg = compactText(rawMsg);
       const isCard = msg.includes('rút thẻ ');
+      const isBossReason = msg.includes('nhưng không trả ') || msg.includes(' vào tù vì ');
       // Detect leading player owner of this log line
       let owner: MonopolyPlayer | null = null;
       for (const p of players) {
@@ -884,7 +998,7 @@ export class MonopolyBoardComponent {
 
       const ownerId = owner?.id ?? null;
       const def = owner ? getTokenColorDef(owner.tokenColor) : null;
-      const lineObj: HistoryLine = { isCard, segments: tokenize(msg) };
+      const lineObj: HistoryLine = { isCard, isBossReason, segments: tokenize(msg) };
 
       const prev = groups[groups.length - 1];
       if (prev && prev.playerId === ownerId) {
@@ -946,13 +1060,21 @@ export class MonopolyBoardComponent {
     }
   }
 
-  readonly jailedPlayers = computed(() =>
-    this.alivePlayers().filter((p) => this.effectivePosition(p) === 10 && p.isJailed)
-  );
+  readonly jailedPlayers = computed(() => {
+    const hiddenFly = this.flyAnim()?.playerId ?? null;
+    const hiddenKick = this.kickAnim()?.kickerId ?? null;
+    return this.alivePlayers().filter(
+      (p) => p.id !== hiddenFly && p.id !== hiddenKick && this.effectivePosition(p) === 10 && p.isJailed
+    );
+  });
 
-  readonly visitingPlayers = computed(() =>
-    this.alivePlayers().filter((p) => this.effectivePosition(p) === 10 && !p.isJailed)
-  );
+  readonly visitingPlayers = computed(() => {
+    const hiddenFly = this.flyAnim()?.playerId ?? null;
+    const hiddenKick = this.kickAnim()?.kickerId ?? null;
+    return this.alivePlayers().filter(
+      (p) => p.id !== hiddenFly && p.id !== hiddenKick && this.effectivePosition(p) === 10 && !p.isJailed
+    );
+  });
 
   readonly inspectedCallout = computed(() => {
     const id = this.inspectedTileId();
@@ -1032,7 +1154,8 @@ export class MonopolyBoardComponent {
       st.status === 'playing' &&
       Boolean(myId) &&
       active?.id === myId &&
-      (st.phase === 'turn_end' || st.phase === 'build_decision');
+      st.phase === 'build_decision' &&
+      st.pendingBuyTileId === id;
 
     return {
       tile,
@@ -1188,15 +1311,20 @@ export class MonopolyBoardComponent {
     if (!fa) return null;
     const player = this.state().players.find((p) => p.id === fa.playerId);
     const colorHex = player ? getTokenColorDef(player.tokenColor).hex : '#10B981';
-    const fromC = getTileCoords(fa.fromTileId);
-    const toC = getTileCoords(fa.toTileId);
     return {
       ...fa,
       colorHex,
-      fromX: ((fromC.col - 0.5) / 11) * 100,
-      fromY: ((fromC.row - 0.5) / 11) * 100,
-      toX: ((toC.col - 0.5) / 11) * 100,
-      toY: ((toC.row - 0.5) / 11) * 100,
+    };
+  });
+
+  readonly positionedKickAnim = computed(() => {
+    const ka = this.kickAnim();
+    if (!ka) return null;
+    const player = this.state().players.find((p) => p.id === ka.kickerId);
+    const colorHex = player ? getTokenColorDef(player.tokenColor).hex : '#F97316';
+    return {
+      ...ka,
+      colorHex,
     };
   });
 
@@ -1237,7 +1365,11 @@ export class MonopolyBoardComponent {
 
   playersAtTile(tileId: number): MonopolyPlayer[] {
     if (tileId === 10) return [];
-    return this.alivePlayers().filter((p) => this.effectivePosition(p) === tileId);
+    const hiddenFly = this.flyAnim()?.playerId ?? null;
+    const hiddenKick = this.kickAnim()?.kickerId ?? null;
+    return this.alivePlayers().filter(
+      (p) => p.id !== hiddenFly && p.id !== hiddenKick && this.effectivePosition(p) === tileId
+    );
   }
 
   propertyOf(tileId: number) {

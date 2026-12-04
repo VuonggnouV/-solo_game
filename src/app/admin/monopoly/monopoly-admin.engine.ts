@@ -12,6 +12,10 @@ import {
   formatMonopolyMoney,
 } from '../../games/monopoly/monopoly.models';
 import { isHackerAdminPlayer } from '../core/admin-auth.config';
+import {
+  RENT_SKIP_EXCUSES,
+  pickRandomFrom,
+} from './monopoly-admin.config';
 
 export interface AdminPendingRent {
   payerId: string;
@@ -97,6 +101,20 @@ function setDebtOrContinueLocal(
   }
 }
 
+const ADMIN_DECISION_TIMEOUT_MS = TURN_END_TIMEOUT_MS;
+
+function pushEventLogLine(state: MonopolyGameState, line: string): void {
+  if (!line) return;
+  const log = state.eventLog ? [...state.eventLog] : [];
+  if (log[log.length - 1] !== line) {
+    log.push(line);
+    if (log.length > 120) {
+      log.splice(0, log.length - 120);
+    }
+    state.eventLog = log;
+  }
+}
+
 export function clearAdminTransientState(state: MonopolyGameState): void {
   setAdminExt(state, { pendingRent: null, diceSpinning: false });
 }
@@ -119,7 +137,7 @@ export function interceptAdminRentIfNeeded(
     },
   });
   state.phase = ADMIN_PHASE_RENT_DECISION;
-  state.phaseDeadlineAt = ctx.now + BUY_DECISION_TIMEOUT_MS;
+  state.phaseDeadlineAt = ctx.now + ADMIN_DECISION_TIMEOUT_MS;
   return true;
 }
 
@@ -178,12 +196,13 @@ export function resolveAdminRentSkip(
   if (!player || player.bankrupt) return state;
 
   player.afkCount = 0;
-  const cleanExcuse = excuse.trim() || 'không thích trả';
-  next.lastMessage = `${pending.baseRentMessage}, nhưng không trả tiền vì ${cleanExcuse}.`;
+  const tile = getTileById(pending.tileId);
+  const cleanExcuse = excuse.trim() || 'không thích';
+  next.lastMessage = `${player.name} đến ${tile.name} của ${owner?.name ?? 'chủ đất'} nhưng không trả ${formatMonopolyMoney(pending.amount)} vì ${cleanExcuse}.`;
 
   if (owner && !owner.bankrupt && !owner.isJailed) {
     next.phase = ADMIN_PHASE_JAIL_OWNER;
-    next.phaseDeadlineAt = now + BUY_DECISION_TIMEOUT_MS;
+    next.phaseDeadlineAt = now + ADMIN_DECISION_TIMEOUT_MS;
   } else {
     setAdminExt(next, { pendingRent: null });
     next.phase = pending.returnPhase;
@@ -221,6 +240,8 @@ export function resolveAdminJailOwner(
       fromPos,
       mode: 'fly',
       reason: fullReason,
+      kickerId: player.id,
+      kickerFromPos: player.position,
     };
     owner.position = 10;
     owner.isJailed = true;
@@ -240,7 +261,8 @@ export function handleAdminPhaseTimeout(
   now = Date.now()
 ): MonopolyGameState | null {
   if (state.phase === ADMIN_PHASE_RENT_DECISION) {
-    return resolveAdminRentPay(state, now);
+    const excuse = pickRandomFrom(RENT_SKIP_EXCUSES, 'không thích');
+    return resolveAdminRentSkip(state, excuse, now);
   }
   if (state.phase === ADMIN_PHASE_JAIL_OWNER) {
     return resolveAdminJailOwner(state, false, '', now);
@@ -260,6 +282,12 @@ export function resolveAdminTeleport(
 
   const target = ((targetTileId % 40) + 40) % 40;
   const fromPos = player.position;
+  const steps = (target - fromPos + 40) % 40;
+  const path: number[] = [];
+  for (let i = 1; i <= steps; i++) {
+    path.push((fromPos + i) % 40);
+  }
+  const passedGo = steps > 0 && fromPos + steps >= 40;
 
   player.afkCount = 0;
   player.isJailed = false;
@@ -269,9 +297,15 @@ export function resolveAdminTeleport(
   setAdminExt(next, { diceSpinning: true });
   player.position = target;
 
-  if (target === 0) {
+  if (passedGo) {
     player.cash += PASS_GO_BONUS;
     pushMoneyDelta(next, player.id, PASS_GO_BONUS);
+    if (target !== 0) {
+      pushEventLogLine(
+        next,
+        `${player.name} qua ô Bắt đầu (+${formatMonopolyMoney(PASS_GO_BONUS)}).`
+      );
+    }
   }
 
   const flySeq = (next.lastFlyAnim?.seq ?? 0) + 1;
@@ -280,6 +314,7 @@ export function resolveAdminTeleport(
     playerId: player.id,
     fromPos,
     toPos: target,
+    path,
   };
 
   const virtualDiceSum = Math.floor(Math.random() * 11) + 2;

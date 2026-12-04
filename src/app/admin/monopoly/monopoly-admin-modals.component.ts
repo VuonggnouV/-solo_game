@@ -1,17 +1,12 @@
-import { Component, computed, input, signal } from '@angular/core';
-import { FormsModule } from '@angular/forms';
+import { Component, computed, input } from '@angular/core';
 import { MonopolyRoomBridge } from '../../core/extensions/monopoly.extension';
 import { STREET_GROUP_COLORS, getTileById } from '../../games/monopoly/monopoly.data';
 import { MonopolyGameState, formatMonopolyMoney } from '../../games/monopoly/monopoly.models';
 import { isHackerAdminPlayer } from '../core/admin-auth.config';
 import {
-  loadJailOwnerReasons,
-  loadRentSkipExcuses,
+  JAIL_OWNER_REASONS,
+  RENT_SKIP_EXCUSES,
   pickRandomFrom,
-  resetJailOwnerReasons,
-  resetRentSkipExcuses,
-  saveJailOwnerReasons,
-  saveRentSkipExcuses,
 } from './monopoly-admin.config';
 import {
   ADMIN_PHASE_JAIL_OWNER,
@@ -25,13 +20,12 @@ import {
 @Component({
   selector: 'app-monopoly-admin-modals',
   standalone: true,
-  imports: [FormsModule],
   template: `
-    <!-- MODAL A: RENT DECISION (PAY OR SKIP WITH FUNNY EXCUSE) -->
+    <!-- MODAL A: RENT DECISION (PAY OR SKIP WITH RANDOM EXCUSE) -->
     @if (showRentModal() && pendingRent(); as ar) {
       @let arTile = tileById(ar.tileId);
       <div class="fixed inset-0 z-[65] flex items-center justify-center bg-slate-900/65 p-3 backdrop-blur-xs">
-        <div class="mono-card animate-pop-in flex max-h-[90dvh] w-[94vw] max-w-md flex-col overflow-hidden bg-white">
+        <div class="mono-card animate-pop-in w-[92vw] max-w-sm overflow-hidden bg-white">
           <div
             class="flex items-center justify-between border-b-2 border-slate-900 px-4 py-3 text-slate-950"
             [style.background-color]="tileHeaderColor(ar.tileId)"
@@ -42,12 +36,19 @@ import {
               </div>
               <h3 class="truncate text-base font-black text-slate-950">{{ arTile.name }}</h3>
             </div>
-            <span class="shrink-0 rounded-xl border-2 border-slate-900 bg-white px-2.5 py-1 font-mono text-sm font-black text-slate-950">
+            <span
+              class="shrink-0 rounded-xl border-2 border-slate-900 px-2.5 py-1 font-mono text-sm font-black"
+              [class]="
+                (phaseCountdownSec() ?? 15) <= 5
+                  ? 'bg-rose-400 text-slate-950 animate-pulse'
+                  : 'bg-white text-slate-950'
+              "
+            >
               {{ phaseCountdownSec() ?? 0 }}s
             </span>
           </div>
 
-          <div class="mono-hide-scrollbar flex-1 overflow-y-auto p-4 space-y-3 text-sm font-bold text-slate-800">
+          <div class="p-4 space-y-3 text-sm font-bold text-slate-800">
             <div class="rounded-xl border-2 border-slate-900 bg-[#FFFDF7] p-3 space-y-1.5">
               <div class="flex justify-between gap-2">
                 <span class="text-slate-500">Chủ đất:</span>
@@ -77,73 +78,6 @@ import {
                 Không trả!
               </button>
             </div>
-
-            <!-- Editable Funny Excuses Manager -->
-            <div class="border-t-2 border-slate-200 pt-2.5">
-              <button
-                type="button"
-                (click)="showRentExcuseEditor.update((v) => !v)"
-                class="flex w-full items-center justify-between rounded-lg bg-slate-100 px-2.5 py-1.5 text-xs font-black text-slate-700 hover:bg-slate-200 cursor-pointer"
-              >
-                <span>Danh sách lý do không trả ({{ rentExcuses().length }})</span>
-                <span>{{ showRentExcuseEditor() ? '▲ Ẩn' : '▼ Chỉnh sửa' }}</span>
-              </button>
-
-              @if (showRentExcuseEditor()) {
-                <div class="mt-2 space-y-2 rounded-xl border border-slate-300 bg-slate-50 p-2.5">
-                  <div class="flex gap-1.5">
-                    <input
-                      type="text"
-                      name="newRentExcuse"
-                      [ngModel]="newRentExcuseText()"
-                      (ngModelChange)="newRentExcuseText.set($event)"
-                      (keydown.enter)="$event.preventDefault(); addRentExcuse()"
-                      placeholder="Thêm lý do mới..."
-                      class="flex-1 rounded-lg border border-slate-400 bg-white px-2.5 py-1 text-xs font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-amber-400"
-                    />
-                    <button
-                      type="button"
-                      (click)="addRentExcuse()"
-                      class="mono-candy-btn mono-candy-btn-sm bg-amber-300 px-2.5 text-xs text-slate-950"
-                    >
-                      Thêm
-                    </button>
-                  </div>
-
-                  <div class="max-h-36 overflow-y-auto space-y-1 pr-0.5">
-                    @for (ex of rentExcuses(); track $index; let idx = $index) {
-                      <div class="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs">
-                        <input
-                          type="text"
-                          [ngModel]="ex"
-                          (ngModelChange)="updateRentExcuse(idx, $event)"
-                          [name]="'rentEx_' + idx"
-                          class="flex-1 bg-transparent font-semibold text-slate-800 focus:outline-none"
-                        />
-                        <button
-                          type="button"
-                          (click)="removeRentExcuse(idx)"
-                          class="shrink-0 rounded bg-rose-100 px-1.5 py-0.5 text-[10px] font-black text-rose-700 hover:bg-rose-200 cursor-pointer"
-                          title="Xóa lý do"
-                        >
-                          ✕
-                        </button>
-                      </div>
-                    }
-                  </div>
-
-                  <div class="text-right">
-                    <button
-                      type="button"
-                      (click)="resetRentExcuses()"
-                      class="text-[11px] font-extrabold text-slate-500 underline hover:text-slate-900 cursor-pointer"
-                    >
-                      Khôi phục mặc định
-                    </button>
-                  </div>
-                </div>
-              }
-            </div>
           </div>
         </div>
       </div>
@@ -152,7 +86,7 @@ import {
     <!-- MODAL B: JAIL LANDLORD DECISION -->
     @if (showJailModal() && pendingRent(); as aj) {
       <div class="fixed inset-0 z-[65] flex items-center justify-center bg-slate-900/65 p-3 backdrop-blur-xs">
-        <div class="mono-card animate-pop-in flex max-h-[90dvh] w-[94vw] max-w-md flex-col overflow-hidden bg-white">
+        <div class="mono-card animate-pop-in w-[92vw] max-w-sm overflow-hidden bg-white">
           <div class="flex items-center justify-between border-b-2 border-slate-900 bg-orange-400 px-4 py-3 text-slate-950">
             <div class="min-w-0">
               <div class="text-[10px] font-black uppercase tracking-wider">🎭 Quyền tối cao • Trừng phạt</div>
@@ -160,12 +94,19 @@ import {
                 Đá {{ playerNameById(aj.ownerId) }} vào tù?
               </h3>
             </div>
-            <span class="shrink-0 rounded-xl border-2 border-slate-900 bg-white px-2.5 py-1 font-mono text-sm font-black text-slate-950">
+            <span
+              class="shrink-0 rounded-xl border-2 border-slate-900 px-2.5 py-1 font-mono text-sm font-black"
+              [class]="
+                (phaseCountdownSec() ?? 15) <= 5
+                  ? 'bg-rose-400 text-slate-950 animate-pulse'
+                  : 'bg-white text-slate-950'
+              "
+            >
               {{ phaseCountdownSec() ?? 0 }}s
             </span>
           </div>
 
-          <div class="mono-hide-scrollbar flex-1 overflow-y-auto p-4 space-y-3 text-sm font-bold text-slate-800">
+          <div class="p-4 space-y-3 text-sm font-bold text-slate-800">
             <p class="text-xs sm:text-sm font-bold text-slate-700">
               Bạn vừa từ chối trả tiền thuê tại <strong>{{ tileById(aj.tileId).name }}</strong>. Có muốn tiện tay đá chủ đất <strong>{{ playerNameById(aj.ownerId) }}</strong> vào tù luôn không?
             </p>
@@ -188,73 +129,6 @@ import {
                 Đá vào tù!
               </button>
             </div>
-
-            <!-- Editable Jail Reasons Manager -->
-            <div class="border-t-2 border-slate-200 pt-2.5">
-              <button
-                type="button"
-                (click)="showJailReasonEditor.update((v) => !v)"
-                class="flex w-full items-center justify-between rounded-lg bg-slate-100 px-2.5 py-1.5 text-xs font-black text-slate-700 hover:bg-slate-200 cursor-pointer"
-              >
-                <span>Danh sách lý do đá vào tù ({{ jailReasons().length }})</span>
-                <span>{{ showJailReasonEditor() ? '▲ Ẩn' : '▼ Chỉnh sửa' }}</span>
-              </button>
-
-              @if (showJailReasonEditor()) {
-                <div class="mt-2 space-y-2 rounded-xl border border-slate-300 bg-slate-50 p-2.5">
-                  <div class="flex gap-1.5">
-                    <input
-                      type="text"
-                      name="newJailReason"
-                      [ngModel]="newJailReasonText()"
-                      (ngModelChange)="newJailReasonText.set($event)"
-                      (keydown.enter)="$event.preventDefault(); addJailReason()"
-                      placeholder="Thêm lý do đá vào tù..."
-                      class="flex-1 rounded-lg border border-slate-400 bg-white px-2.5 py-1 text-xs font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-orange-400"
-                    />
-                    <button
-                      type="button"
-                      (click)="addJailReason()"
-                      class="mono-candy-btn mono-candy-btn-sm bg-orange-300 px-2.5 text-xs text-slate-950"
-                    >
-                      Thêm
-                    </button>
-                  </div>
-
-                  <div class="max-h-36 overflow-y-auto space-y-1 pr-0.5">
-                    @for (jr of jailReasons(); track $index; let idx = $index) {
-                      <div class="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs">
-                        <input
-                          type="text"
-                          [ngModel]="jr"
-                          (ngModelChange)="updateJailReason(idx, $event)"
-                          [name]="'jailRs_' + idx"
-                          class="flex-1 bg-transparent font-semibold text-slate-800 focus:outline-none"
-                        />
-                        <button
-                          type="button"
-                          (click)="removeJailReason(idx)"
-                          class="shrink-0 rounded bg-rose-100 px-1.5 py-0.5 text-[10px] font-black text-rose-700 hover:bg-rose-200 cursor-pointer"
-                          title="Xóa lý do"
-                        >
-                          ✕
-                        </button>
-                      </div>
-                    }
-                  </div>
-
-                  <div class="text-right">
-                    <button
-                      type="button"
-                      (click)="resetJailReasons()"
-                      class="text-[11px] font-extrabold text-slate-500 underline hover:text-slate-900 cursor-pointer"
-                    >
-                      Khôi phục mặc định
-                    </button>
-                  </div>
-                </div>
-              }
-            </div>
           </div>
         </div>
       </div>
@@ -267,13 +141,6 @@ export class MonopolyAdminModalsComponent {
   readonly isMovingAnim = input<boolean>(false);
   readonly busy = input<boolean>(false);
   readonly phaseCountdownSec = input<number | null>(null);
-
-  readonly rentExcuses = signal<string[]>(loadRentSkipExcuses());
-  readonly jailReasons = signal<string[]>(loadJailOwnerReasons());
-  readonly showRentExcuseEditor = signal<boolean>(false);
-  readonly showJailReasonEditor = signal<boolean>(false);
-  readonly newRentExcuseText = signal<string>('');
-  readonly newJailReasonText = signal<string>('');
 
   readonly pendingRent = computed(() => getAdminExt(this.state()).pendingRent ?? null);
 
@@ -319,7 +186,7 @@ export class MonopolyAdminModalsComponent {
     const st = this.state();
     if (!st) return;
     this.bridge().playClick();
-    const excuse = pickRandomFrom(this.rentExcuses(), 'quên mang ví ở nhà');
+    const excuse = pickRandomFrom(RENT_SKIP_EXCUSES, 'quên mang ví ở nhà');
     await this.bridge().commitState(resolveAdminRentSkip(st, excuse));
   }
 
@@ -328,57 +195,9 @@ export class MonopolyAdminModalsComponent {
     if (!st) return;
     this.bridge().playClick();
     const reason = sendToJail
-      ? pickRandomFrom(this.jailReasons(), 'tội đòi tiền thuê quá gắt')
+      ? pickRandomFrom(JAIL_OWNER_REASONS, 'tội đòi tiền thuê quá gắt')
       : '';
     await this.bridge().commitState(resolveAdminJailOwner(st, sendToJail, reason));
-  }
-
-  addRentExcuse(): void {
-    const text = this.newRentExcuseText().trim();
-    if (!text) return;
-    this.rentExcuses.set(saveRentSkipExcuses([...this.rentExcuses(), text]));
-    this.newRentExcuseText.set('');
-  }
-
-  updateRentExcuse(index: number, value: string): void {
-    const copy = [...this.rentExcuses()];
-    copy[index] = value;
-    this.rentExcuses.set(copy);
-    saveRentSkipExcuses(copy);
-  }
-
-  removeRentExcuse(index: number): void {
-    const copy = this.rentExcuses().filter((_, i) => i !== index);
-    if (copy.length === 0) return;
-    this.rentExcuses.set(saveRentSkipExcuses(copy));
-  }
-
-  resetRentExcuses(): void {
-    this.rentExcuses.set(resetRentSkipExcuses());
-  }
-
-  addJailReason(): void {
-    const text = this.newJailReasonText().trim();
-    if (!text) return;
-    this.jailReasons.set(saveJailOwnerReasons([...this.jailReasons(), text]));
-    this.newJailReasonText.set('');
-  }
-
-  updateJailReason(index: number, value: string): void {
-    const copy = [...this.jailReasons()];
-    copy[index] = value;
-    this.jailReasons.set(copy);
-    saveJailOwnerReasons(copy);
-  }
-
-  removeJailReason(index: number): void {
-    const copy = this.jailReasons().filter((_, i) => i !== index);
-    if (copy.length === 0) return;
-    this.jailReasons.set(saveJailOwnerReasons(copy));
-  }
-
-  resetJailReasons(): void {
-    this.jailReasons.set(resetJailOwnerReasons());
   }
 
   tileById(tileId: number) {

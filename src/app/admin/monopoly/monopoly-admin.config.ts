@@ -1,7 +1,8 @@
-const RENT_EXCUSES_STORAGE_KEY = 'monopoly_admin_rent_excuses_v1';
-const JAIL_REASONS_STORAGE_KEY = 'monopoly_admin_jail_reasons_v1';
-
-export const DEFAULT_RENT_SKIP_EXCUSES: readonly string[] = [
+/**
+ * Danh sách lý do hài hước cho quyền tối cao (có thể thêm / sửa / xóa trực tiếp tại đây).
+ * Trong game hệ thống sẽ chọn ngẫu nhiên 1 câu từ danh sách này.
+ */
+export const RENT_SKIP_EXCUSES: readonly string[] = [
   'quên mang ví ở nhà',
   'đang bận hack hệ thống ngân hàng',
   'mạng lag nên giao dịch bị hủy',
@@ -16,7 +17,7 @@ export const DEFAULT_RENT_SKIP_EXCUSES: readonly string[] = [
   'có thẻ VIP miễn phí toàn thành phố Quy Nhơn',
 ];
 
-export const DEFAULT_JAIL_OWNER_REASONS: readonly string[] = [
+export const JAIL_OWNER_REASONS: readonly string[] = [
   'tội đòi tiền thuê quá gắt',
   'nghi vấn trốn thuế bất động sản',
   'xây nhà không phép tại Quy Nhơn',
@@ -26,57 +27,6 @@ export const DEFAULT_JAIL_OWNER_REASONS: readonly string[] = [
   'tàng trữ quá nhiều sổ đỏ trái phép',
   'tội dám cản đường đại gia đi dạo',
 ];
-
-function loadStringList(storageKey: string, fallback: readonly string[]): string[] {
-  try {
-    const raw = localStorage.getItem(storageKey);
-    if (!raw) return [...fallback];
-    const parsed = JSON.parse(raw);
-    if (Array.isArray(parsed)) {
-      const cleaned = parsed
-        .map((x) => (typeof x === 'string' ? x.trim() : ''))
-        .filter((x) => x.length > 0);
-      if (cleaned.length > 0) return cleaned;
-    }
-  } catch {
-    // ignore storage errors
-  }
-  return [...fallback];
-}
-
-function saveStringList(storageKey: string, list: string[]): string[] {
-  const cleaned = list.map((x) => x.trim()).filter((x) => x.length > 0);
-  try {
-    localStorage.setItem(storageKey, JSON.stringify(cleaned));
-  } catch {
-    // ignore storage errors
-  }
-  return cleaned;
-}
-
-export function loadRentSkipExcuses(): string[] {
-  return loadStringList(RENT_EXCUSES_STORAGE_KEY, DEFAULT_RENT_SKIP_EXCUSES);
-}
-
-export function saveRentSkipExcuses(list: string[]): string[] {
-  return saveStringList(RENT_EXCUSES_STORAGE_KEY, list);
-}
-
-export function resetRentSkipExcuses(): string[] {
-  return saveStringList(RENT_EXCUSES_STORAGE_KEY, [...DEFAULT_RENT_SKIP_EXCUSES]);
-}
-
-export function loadJailOwnerReasons(): string[] {
-  return loadStringList(JAIL_REASONS_STORAGE_KEY, DEFAULT_JAIL_OWNER_REASONS);
-}
-
-export function saveJailOwnerReasons(list: string[]): string[] {
-  return saveStringList(JAIL_REASONS_STORAGE_KEY, list);
-}
-
-export function resetJailOwnerReasons(): string[] {
-  return saveStringList(JAIL_REASONS_STORAGE_KEY, [...DEFAULT_JAIL_OWNER_REASONS]);
-}
 
 export function pickRandomFrom(list: readonly string[], fallback: string): string {
   if (!list.length) return fallback;

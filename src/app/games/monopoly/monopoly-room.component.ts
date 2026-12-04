@@ -16,6 +16,7 @@ import {
   BoardChatBubble,
   BoardFlyAnim,
   BoardJailAnim,
+  BoardKickAnim,
   BoardMoneyAnim,
   MonopolyBoardComponent,
 } from './monopoly-board.component';
@@ -23,6 +24,7 @@ import {
   STREET_GROUP_COLORS,
   SUPERMARKET_TILE_IDS,
   TRANSPORT_TILE_IDS,
+  getCardById,
   getTileById,
 } from './monopoly.data';
 import {
@@ -563,6 +565,7 @@ const QUICK_REACTIONS = [
               [moneyAnims]="boardMoneyAnims()"
               [jailAnim]="boardJailAnim()"
               [flyAnim]="boardFlyAnim()"
+              [kickAnim]="boardKickAnim()"
               [tilePickMode]="isTilePickMode()"
               (rollTap)="onRollTap()"
               (endTurnTap)="onEndTurn()"
@@ -1536,8 +1539,14 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
   readonly boardMoneyAnims = signal<BoardMoneyAnim[]>([]);
   readonly boardJailAnim = signal<BoardJailAnim | null>(null);
   readonly boardFlyAnim = signal<BoardFlyAnim | null>(null);
+  readonly boardKickAnim = signal<BoardKickAnim | null>(null);
   readonly jailRollPromptDismissed = signal<boolean>(false);
   private lastFlyAnimSeq = 0;
+  private flyAnimRafId: number | null = null;
+  private kickAnimRafId: number | null = null;
+  private flyDodgeNextSide: -1 | 1 = -1;
+  private lastEarlyCardAnimAt = 0;
+  private earlyCardSkipKeys = new Set<string>();
   private boardAnimNextId = 1;
   private pendingEffectsState: MonopolyGameState | null = null;
   readonly showConfetti = signal<boolean>(false);
@@ -1990,7 +1999,12 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
       onReactionBroadcast: (payload) =>
         this.spawnReaction(payload.text, payload.senderName, payload.senderId),
       onDiceRollBroadcast: (payload) => {
-        if (payload.rollerId === this.myId()) return;
+        if (
+          payload.rollerId === this.myId() ||
+          (this.isHost() && payload.rollerId.startsWith('bot_'))
+        ) {
+          return;
+        }
         if (payload.state === 'rolling') {
           this.startRemoteDiceTumble();
         } else {
@@ -2018,6 +2032,14 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
     this.voice.leaveRoom();
     this.stopRemoteDiceTumble();
     this.roomExt?.onRoomDestroy?.();
+    if (this.flyAnimRafId !== null) {
+      cancelAnimationFrame(this.flyAnimRafId);
+      this.flyAnimRafId = null;
+    }
+    if (this.kickAnimRafId !== null) {
+      cancelAnimationFrame(this.kickAnimRafId);
+      this.kickAnimRafId = null;
+    }
     document.removeEventListener('visibilitychange', this.onVisibilityChange);
     this.clearSpamTimers();
     if (this.tickInterval) {
@@ -2072,7 +2094,7 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
         setTimeout(() => this.diceJustLanded.set(false), 300);
       }
     }
-    if (!this.isBoardDiceRolling()) {
+    if (!this.isBoardDiceRolling() && (!this.isRollLocked() || isNewMove)) {
       this.displayedDice.set(st.lastDice);
     }
     if (st.phase === 'await_roll') {
@@ -2147,8 +2169,72 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
       if (ev.seq > this.lastMoneySeq) {
         this.lastMoneySeq = ev.seq;
         if (!isInitial) {
+          const skipKey = `${ev.playerId}:${ev.delta}`;
+          if (this.earlyCardSkipKeys.has(skipKey)) {
+            this.earlyCardSkipKeys.delete(skipKey);
+            continue;
+          }
           this.spawnMoneyPopup(ev.playerId, ev.delta);
           newDeltas.push({ playerId: ev.playerId, delta: ev.delta });
+        }
+      }
+    }
+
+    // 1b. For OTHER players (including Bots) drawing a money card: show money float immediately when history appears!
+    if (
+      !isInitial &&
+      st.phase === 'card_reveal' &&
+      st.activeCard &&
+      st.activeCard.drawnByPlayerId !== this.myId() &&
+      st.activeCard.drawnAt !== this.lastEarlyCardAnimAt
+    ) {
+      this.lastEarlyCardAnimAt = st.activeCard.drawnAt;
+      const drawer = st.players.find((p) => p.id === st.activeCard!.drawnByPlayerId);
+      const card = getCardById(st.activeCard.cardId);
+      if (drawer && !drawer.bankrupt && card) {
+        const previewDeltas: { playerId: string; delta: number }[] = [];
+        if (card.effect === 'money' && card.amount) {
+          previewDeltas.push({ playerId: drawer.id, delta: card.amount });
+        } else if (card.effect === 'repairs') {
+          let houses = 0;
+          let hotels = 0;
+          for (const prop of Object.values(st.properties)) {
+            if (prop.ownerId !== drawer.id) continue;
+            if (prop.houses === 5) hotels += 1;
+            else houses += prop.houses;
+          }
+          const total = houses * (card.houseCost ?? 25) + hotels * (card.hotelCost ?? 100);
+          if (total > 0) previewDeltas.push({ playerId: drawer.id, delta: -total });
+        } else if (card.effect === 'pay_each_player') {
+          const perPlayer = card.amount ?? 50;
+          const others = st.players.filter((p) => !p.bankrupt && p.id !== drawer.id);
+          const total = perPlayer * others.length;
+          if (total > 0) {
+            previewDeltas.push({ playerId: drawer.id, delta: -total });
+            for (const other of others) {
+              previewDeltas.push({ playerId: other.id, delta: perPlayer });
+            }
+          }
+        } else if (card.effect === 'collect_from_each_player') {
+          const perPlayer = card.amount ?? 10;
+          const others = st.players.filter((p) => !p.bankrupt && p.id !== drawer.id);
+          let collected = 0;
+          for (const other of others) {
+            const pay = Math.min(other.cash, perPlayer);
+            if (pay > 0) {
+              previewDeltas.push({ playerId: other.id, delta: -pay });
+              collected += pay;
+            }
+          }
+          if (collected > 0) {
+            previewDeltas.push({ playerId: drawer.id, delta: collected });
+          }
+        }
+
+        for (const d of previewDeltas) {
+          this.earlyCardSkipKeys.add(`${d.playerId}:${d.delta}`);
+          this.spawnMoneyPopup(d.playerId, d.delta);
+          newDeltas.push(d);
         }
       }
     }
@@ -2210,41 +2296,221 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
           nextDelayForTile(rentNoticeHandled.tileId)
         );
       } else {
-        for (const d of newDeltas) {
-          const p = st.players.find((x) => x.id === d.playerId);
-          if (!p) continue;
-          const sign = d.delta > 0 ? '+' : '';
-          this.spawnBoardMoneyAnim(
-            `${sign}${formatMonopolyMoney(d.delta)}`,
-            d.delta > 0,
-            p.position,
-            null,
-            nextDelayForTile(p.position)
-          );
+        const negDeltas = newDeltas.filter((d) => d.delta < 0);
+        const posDeltas = newDeltas.filter((d) => d.delta > 0);
+        const totalNeg = negDeltas.reduce((acc, d) => acc + Math.abs(d.delta), 0);
+        const totalPos = posDeltas.reduce((acc, d) => acc + d.delta, 0);
+
+        if (negDeltas.length >= 1 && posDeltas.length === 1 && totalNeg === totalPos) {
+          // Multi-payer -> 1 receiver (e.g. Birthday card): fly money from each payer to receiver!
+          const receiver = st.players.find((x) => x.id === posDeltas[0].playerId);
+          for (const d of negDeltas) {
+            const payer = st.players.find((x) => x.id === d.playerId);
+            if (!payer) continue;
+            this.spawnBoardMoneyAnim(
+              formatMonopolyMoney(Math.abs(d.delta)),
+              false,
+              payer.position,
+              receiver ? receiver.position : null,
+              nextDelayForTile(payer.position)
+            );
+          }
+        } else if (negDeltas.length === 1 && posDeltas.length >= 1 && totalNeg === totalPos) {
+          // 1 payer -> multi-receiver (e.g. Chairman card): fly money from payer to each receiver!
+          const payer = st.players.find((x) => x.id === negDeltas[0].playerId);
+          for (const d of posDeltas) {
+            const receiver = st.players.find((x) => x.id === d.playerId);
+            if (!payer || !receiver) continue;
+            this.spawnBoardMoneyAnim(
+              formatMonopolyMoney(d.delta),
+              false,
+              payer.position,
+              receiver.position,
+              nextDelayForTile(payer.position)
+            );
+          }
+        } else {
+          for (const d of newDeltas) {
+            const p = st.players.find((x) => x.id === d.playerId);
+            if (!p) continue;
+            const sign = d.delta > 0 ? '+' : '';
+            this.spawnBoardMoneyAnim(
+              `${sign}${formatMonopolyMoney(d.delta)}`,
+              d.delta > 0,
+              p.position,
+              null,
+              nextDelayForTile(p.position)
+            );
+          }
         }
       }
     }
 
-    // 2. Trigger Jail Zoom -> Fly / Drop overlay
+    // 2. Trigger Jail Zoom -> Fly / Drop overlay (with optional fast Dash-Kick attack if kicked by admin!)
     if (st.lastJailAnim && st.lastJailAnim.seq > this.lastJailAnimSeq) {
       this.lastJailAnimSeq = st.lastJailAnim.seq;
       if (!isInitial) {
         const ja = st.lastJailAnim;
-        const id = this.boardAnimNextId++;
-        this.boardJailAnim.set({
-          id,
-          playerId: ja.playerId,
-          fromTileId: ja.fromPos,
-          mode: ja.mode,
-          reason: ja.reason,
-        });
-        setTimeout(() => {
-          if (this.boardJailAnim()?.id === id) {
-            this.boardJailAnim.set(null);
-          }
-        }, 1450);
+        if (ja.kickerId && ja.kickerFromPos !== undefined) {
+          this.runDashKickJailAnimation(ja);
+        } else {
+          this.triggerJailFlyOverlay(ja);
+        }
       }
     }
+  }
+
+  private triggerJailFlyOverlay(ja: {
+    playerId: string;
+    fromPos: number;
+    mode: 'fly' | 'drop';
+    reason: string;
+  }): void {
+    const id = this.boardAnimNextId++;
+    this.boardJailAnim.set({
+      id,
+      playerId: ja.playerId,
+      fromTileId: ja.fromPos,
+      mode: ja.mode,
+      reason: ja.reason,
+    });
+    setTimeout(() => {
+      if (this.boardJailAnim()?.id === id) {
+        this.boardJailAnim.set(null);
+      }
+    }, 1450);
+  }
+
+  private runDashKickJailAnimation(ja: {
+    playerId: string;
+    fromPos: number;
+    mode: 'fly' | 'drop';
+    reason: string;
+    kickerId?: string;
+    kickerFromPos?: number;
+  }): void {
+    if (!ja.kickerId || ja.kickerFromPos === undefined) {
+      this.triggerJailFlyOverlay(ja);
+      return;
+    }
+    if (this.kickAnimRafId !== null) {
+      cancelAnimationFrame(this.kickAnimRafId);
+      this.kickAnimRafId = null;
+    }
+
+    const kickerId = ja.kickerId;
+    const startPt = this.tileCenterPct(ja.kickerFromPos);
+    const victimPt = this.tileCenterPct(ja.fromPos);
+    const jailPt = this.tileCenterPct(10);
+
+    // Keep victim visually at their old tile until impact moment!
+    this.displayPositions.update((prev) => ({ ...prev, [ja.playerId]: ja.fromPos }));
+
+    const dx = jailPt.x - victimPt.x;
+    const dy = jailPt.y - victimPt.y;
+    const dist = Math.hypot(dx, dy);
+    const ux = dist > 0.01 ? dx / dist : -1;
+    const uy = dist > 0.01 ? dy / dist : 0;
+
+    // Position straight behind victim along the exact line toward Jail
+    const behindPt = {
+      x: Math.max(3, Math.min(97, victimPt.x - ux * 8.5)),
+      y: Math.max(3, Math.min(97, victimPt.y - uy * 8.5)),
+    };
+    const impactPt = {
+      x: Math.max(3, Math.min(97, victimPt.x - ux * 2.2)),
+      y: Math.max(3, Math.min(97, victimPt.y - uy * 2.2)),
+    };
+
+    const kickAngleDeg = (Math.atan2(uy, ux) * 180) / Math.PI;
+    const id = this.boardAnimNextId++;
+
+    const DASH_OUT_MS = 220;
+    const STRIKE_MS = 120;
+    const IMPACT_AT = DASH_OUT_MS + STRIKE_MS; // 340ms
+    const RETURN_MS = 220;
+    const TOTAL_MS = IMPACT_AT + RETURN_MS; // 560ms
+
+    let impactFired = false;
+    const startTime = performance.now();
+
+    const tick = (nowTs: number) => {
+      const elapsed = nowTs - startTime;
+
+      if (elapsed >= TOTAL_MS) {
+        this.kickAnimRafId = null;
+        if (this.boardKickAnim()?.id === id) {
+          this.boardKickAnim.set(null);
+        }
+        if (!impactFired) {
+          impactFired = true;
+          this.displayPositions.update((prev) => ({ ...prev, [ja.playerId]: 10 }));
+          this.triggerJailFlyOverlay(ja);
+        }
+        return;
+      }
+
+      if (elapsed < DASH_OUT_MS) {
+        const t = elapsed / DASH_OUT_MS;
+        const ease = 1 - Math.pow(1 - t, 2);
+        const xPct = startPt.x + (behindPt.x - startPt.x) * ease;
+        const yPct = startPt.y + (behindPt.y - startPt.y) * ease;
+        const angleDeg =
+          Math.hypot(behindPt.x - startPt.x, behindPt.y - startPt.y) > 0.1
+            ? (Math.atan2(behindPt.y - startPt.y, behindPt.x - startPt.x) * 180) / Math.PI
+            : kickAngleDeg;
+        this.boardKickAnim.set({
+          id,
+          kickerId,
+          xPct,
+          yPct,
+          angleDeg,
+          showImpact: false,
+        });
+      } else if (elapsed < IMPACT_AT) {
+        const t = (elapsed - DASH_OUT_MS) / STRIKE_MS;
+        const ease = t * t;
+        const xPct = behindPt.x + (impactPt.x - behindPt.x) * ease;
+        const yPct = behindPt.y + (impactPt.y - behindPt.y) * ease;
+        this.boardKickAnim.set({
+          id,
+          kickerId,
+          xPct,
+          yPct,
+          angleDeg: kickAngleDeg,
+          showImpact: false,
+        });
+      } else {
+        if (!impactFired) {
+          impactFired = true;
+          this.sound.playMove();
+          this.displayPositions.update((prev) => ({ ...prev, [ja.playerId]: 10 }));
+          this.triggerJailFlyOverlay(ja);
+        }
+        const t = (elapsed - IMPACT_AT) / RETURN_MS;
+        const ease = 1 - Math.pow(1 - t, 2);
+        const xPct = impactPt.x + (startPt.x - impactPt.x) * ease;
+        const yPct = impactPt.y + (startPt.y - impactPt.y) * ease;
+        const returnAngle =
+          Math.hypot(startPt.x - impactPt.x, startPt.y - impactPt.y) > 0.1
+            ? (Math.atan2(startPt.y - impactPt.y, startPt.x - impactPt.x) * 180) / Math.PI
+            : kickAngleDeg + 180;
+        this.boardKickAnim.set({
+          id,
+          kickerId,
+          xPct,
+          yPct,
+          angleDeg: returnAngle,
+          impactX: victimPt.x,
+          impactY: victimPt.y,
+          showImpact: true,
+        });
+      }
+
+      this.kickAnimRafId = requestAnimationFrame(tick);
+    };
+
+    this.kickAnimRafId = requestAnimationFrame(tick);
   }
 
   private spawnBoardMoneyAnim(
@@ -2276,10 +2542,54 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
     this.displayPositions.set(map);
   }
 
+  private tileCenterPct(tileId: number): { x: number; y: number } {
+    const id = ((tileId % 40) + 40) % 40;
+    let row = 6;
+    let col = 6;
+    if (id === 0) {
+      row = 11;
+      col = 11;
+    } else if (id <= 9) {
+      row = 11;
+      col = 11 - id;
+    } else if (id === 10) {
+      row = 11;
+      col = 1;
+    } else if (id <= 19) {
+      row = 11 - (id - 10);
+      col = 1;
+    } else if (id === 20) {
+      row = 1;
+      col = 1;
+    } else if (id <= 29) {
+      row = 1;
+      col = 1 + (id - 20);
+    } else if (id === 30) {
+      row = 1;
+      col = 11;
+    } else {
+      row = 1 + (id - 30);
+      col = 11;
+    }
+    return {
+      x: ((col - 0.5) / 11) * 100,
+      y: ((row - 0.5) / 11) * 100,
+    };
+  }
+
   private runPawnFlyAnimation(
-    ev: { playerId: string; fromPos: number; toPos: number },
+    ev: { playerId: string; fromPos: number; toPos: number; path?: number[] },
     st: MonopolyGameState
   ): void {
+    if (this.flyAnimRafId !== null) {
+      cancelAnimationFrame(this.flyAnimRafId);
+      this.flyAnimRafId = null;
+    }
+    if (this.kickAnimRafId !== null) {
+      cancelAnimationFrame(this.kickAnimRafId);
+      this.kickAnimRafId = null;
+    }
+
     this.isMovingAnim.set(true);
     const map: Record<string, number> = { ...this.displayPositions() };
     for (const p of st.players) {
@@ -2287,16 +2597,79 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
     }
     this.displayPositions.set(map);
 
-    const id = this.boardAnimNextId++;
-    this.boardFlyAnim.set({
-      id,
-      playerId: ev.playerId,
-      fromTileId: ev.fromPos,
-      toTileId: ev.toPos,
-    });
-    this.sound.playMove();
+    const waypoints: number[] = [ev.fromPos];
+    if (ev.path && ev.path.length > 0) {
+      waypoints.push(...ev.path);
+    } else {
+      const steps = (ev.toPos - ev.fromPos + 40) % 40;
+      for (let i = 1; i <= steps; i++) {
+        waypoints.push((ev.fromPos + i) % 40);
+      }
+    }
 
-    setTimeout(() => {
+    const totalSteps = waypoints.length - 1;
+    const startPt = this.tileCenterPct(ev.fromPos);
+    const id = this.boardAnimNextId++;
+    const CHARGE_MS = 1000; // 1.0s zoom + bright attention flash
+    const V0 = 1.5; // slow start speed (tiles/sec)
+    const V_MAX = 16.0; // max speed = 4x normal hop speed (4 tiles/sec -> 16 tiles/sec)
+    const ACCEL_SEC = 2.0; // accelerates smoothly over 2.0s from flight start
+    const ACCEL = (V_MAX - V0) / ACCEL_SEC;
+    const DIST_AT_ACCEL = V0 * ACCEL_SEC + 0.5 * ACCEL * ACCEL_SEC * ACCEL_SEC;
+
+    // Identify intermediate tiles occupied by other alive players so we weave alternating left / right around them!
+    const otherPlayerTiles = new Set(
+      st.players
+        .filter((p) => !p.bankrupt && p.id !== ev.playerId)
+        .map((p) => this.displayPositions()[p.id] ?? p.position)
+    );
+    const dodgePoints: { stepIndex: number; side: -1 | 1 }[] = [];
+    for (let i = 1; i < totalSteps; i++) {
+      if (otherPlayerTiles.has(waypoints[i])) {
+        dodgePoints.push({ stepIndex: i, side: this.flyDodgeNextSide });
+        this.flyDodgeNextSide = this.flyDodgeNextSide === -1 ? 1 : -1;
+      }
+    }
+
+    const samplePoint = (d: number): { x: number; y: number } => {
+      const clampedD = Math.max(0, Math.min(totalSteps, d));
+      const segIdx = Math.min(totalSteps - 1, Math.floor(clampedD));
+      const segFrac = clampedD - segIdx;
+      const p1 = this.tileCenterPct(waypoints[segIdx]);
+      const p2 = this.tileCenterPct(waypoints[segIdx + 1]);
+      let x = p1.x + (p2.x - p1.x) * segFrac;
+      let y = p1.y + (p2.y - p1.y) * segFrac;
+
+      if (dodgePoints.length > 0) {
+        const dx = p2.x - p1.x;
+        const dy = p2.y - p1.y;
+        const len = Math.hypot(dx, dy) || 1;
+        // Perpendicular unit vector (left of travel direction in screen coords)
+        const nx = dy / len;
+        const ny = -dx / len;
+        const DODGE_RADIUS = 0.85;
+        const DODGE_AMP = 4.4;
+        for (const dp of dodgePoints) {
+          const delta = clampedD - dp.stepIndex;
+          if (Math.abs(delta) < DODGE_RADIUS) {
+            const bump = 0.5 * (1 + Math.cos((Math.PI * delta) / DODGE_RADIUS));
+            x += dp.side * bump * DODGE_AMP * nx;
+            y += dp.side * bump * DODGE_AMP * ny;
+          }
+        }
+      }
+
+      return {
+        x: Math.max(3, Math.min(97, x)),
+        y: Math.max(3, Math.min(97, y)),
+      };
+    };
+
+    const startTime = performance.now();
+    this.sound.playClick();
+
+    const finishFly = () => {
+      this.flyAnimRafId = null;
       if (this.boardFlyAnim()?.id === id) {
         this.boardFlyAnim.set(null);
       }
@@ -2307,7 +2680,60 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
       this.uiGameState.set(latest);
       this.flushPostMoveEffects(latest, false);
       this.scheduleBotActionIfNeeded();
-    }, 1380);
+    };
+
+    const tick = (nowTs: number) => {
+      const elapsed = nowTs - startTime;
+
+      if (elapsed < CHARGE_MS) {
+        this.boardFlyAnim.set({
+          id,
+          playerId: ev.playerId,
+          xPct: startPt.x,
+          yPct: startPt.y,
+          angleDeg: 180,
+          phase: 'charge',
+        });
+        this.flyAnimRafId = requestAnimationFrame(tick);
+        return;
+      }
+
+      if (totalSteps <= 0) {
+        finishFly();
+        return;
+      }
+
+      const flySec = (elapsed - CHARGE_MS) / 1000;
+      const dist =
+        flySec <= ACCEL_SEC
+          ? V0 * flySec + 0.5 * ACCEL * flySec * flySec
+          : DIST_AT_ACCEL + V_MAX * (flySec - ACCEL_SEC);
+
+      if (dist >= totalSteps) {
+        finishFly();
+        return;
+      }
+
+      const cur = samplePoint(dist);
+      const ahead = samplePoint(Math.min(totalSteps, dist + 0.08));
+      const angleDeg =
+        Math.hypot(ahead.x - cur.x, ahead.y - cur.y) > 0.001
+          ? (Math.atan2(ahead.y - cur.y, ahead.x - cur.x) * 180) / Math.PI
+          : 0;
+
+      this.boardFlyAnim.set({
+        id,
+        playerId: ev.playerId,
+        xPct: cur.x,
+        yPct: cur.y,
+        angleDeg,
+        phase: 'fly',
+      });
+
+      this.flyAnimRafId = requestAnimationFrame(tick);
+    };
+
+    this.flyAnimRafId = requestAnimationFrame(tick);
   }
 
   private runPawnHopAnimation(playerId: string, path: number[], st: MonopolyGameState): void {
@@ -2474,16 +2900,20 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
         clearInterval(this.diceTumbleInterval);
         this.diceTumbleInterval = null;
       }
+      this.stopRemoteDiceTumble();
       this.isDiceRolling.set(false);
-      this.isRollLocked.set(false);
       this.displayedDice.set([finalD1, finalD2]);
       this.diceJustLanded.set(true);
       setTimeout(() => this.diceJustLanded.set(false), 320);
 
-      const current = this.room()?.game_state;
-      if (!current) return;
-      const nextState = resolveDiceRoll(current, finalD1, finalD2);
-      await this.commitGameState(nextState);
+      try {
+        const current = this.room()?.game_state;
+        if (!current) return;
+        const nextState = resolveDiceRoll(current, finalD1, finalD2);
+        await this.commitGameState(nextState);
+      } finally {
+        this.isRollLocked.set(false);
+      }
     }, 1500);
   }
 
@@ -2742,6 +3172,7 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
           clearInterval(this.diceTumbleInterval);
           this.diceTumbleInterval = null;
         }
+        this.stopRemoteDiceTumble();
         this.isDiceRolling.set(false);
         this.displayedDice.set([d1, d2]);
         this.diceJustLanded.set(true);
@@ -2784,20 +3215,9 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
       return;
     }
 
-    // F) Turn End: Optionally build 1 house if monopoly + spare cash, then end turn immediately
+    // F) Turn End: End turn immediately (Bots only build when landing on their own monopolized tile in build_decision)
     if (st.phase === 'turn_end') {
-      let cur = st;
-      if (Math.random() < 0.5) {
-        const buildable = getPlayerOwnedTileIds(cur, active.id).filter((tid) => {
-          const t = getTileById(tid);
-          return canBuildHouse(cur, active.id, tid) && active.cash >= (t.buildCost ?? 9999) + 150;
-        });
-        if (buildable.length > 0) {
-          const pick = buildable[Math.floor(Math.random() * buildable.length)];
-          cur = buildHouseOnTile(cur, active.id, pick);
-        }
-      }
-      await this.commitGameState(endPlayerTurn(cur), { background: true });
+      await this.commitGameState(endPlayerTurn(st), { background: true });
     }
   }
 
@@ -3206,7 +3626,12 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
 
   canBuild(tileId: number): boolean {
     const st = this.room()?.game_state;
-    return Boolean(st && canBuildHouse(st, this.myId(), tileId));
+    return Boolean(
+      st &&
+        st.phase === 'build_decision' &&
+        st.pendingBuyTileId === tileId &&
+        canBuildHouse(st, this.myId(), tileId)
+    );
   }
 
   canSell(tileId: number): boolean {

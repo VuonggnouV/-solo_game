@@ -190,6 +190,8 @@ export interface JailAnimEvent {
   fromPos: number;
   mode: 'fly' | 'drop';
   reason: string;
+  kickerId?: string;
+  kickerFromPos?: number;
 }
 
 export interface FlyAnimEvent {
@@ -197,6 +199,7 @@ export interface FlyAnimEvent {
   playerId: string;
   fromPos: number;
   toPos: number;
+  path?: number[];
 }
 
 export interface MonopolyGameState {
