@@ -399,10 +399,10 @@ export function resolveAdminKickSameTile(
       (v): v is MonopolyPlayer =>
         Boolean(
           v &&
-            v.id !== kicker.id &&
-            !v.bankrupt &&
-            !v.isJailed &&
-            v.position === kicker.position
+          v.id !== kicker.id &&
+          !v.bankrupt &&
+          !v.isJailed &&
+          v.position === kicker.position
         )
     );
   if (victims.length === 0) return state;

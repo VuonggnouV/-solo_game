@@ -1,4 +1,4 @@
-import { Component, computed, effect, input, signal } from '@angular/core';
+import { Component, computed, effect, input, signal, untracked } from '@angular/core';
 import { MonopolyRoomBridge } from '../../core/extensions/monopoly.extension';
 import { STREET_GROUP_COLORS, getTileById } from '../../games/monopoly/monopoly.data';
 import { MonopolyGameState, formatMonopolyMoney } from '../../games/monopoly/monopoly.models';
@@ -239,7 +239,7 @@ import {
                   Giá đề nghị mua lại
                 </div>
                 <div class="font-mono text-2xl font-black text-pink-600">
-                  {{ buyoutOfferPrice() === 0 ? '0đ' : money(buyoutOfferPrice()) }}
+                  {{ bd.effectiveOffer === 0 ? '0đ' : money(bd.effectiveOffer) }}
                 </div>
               </div>
 
@@ -247,25 +247,25 @@ import {
                 <button
                   type="button"
                   (click)="adjustBuyoutPrice(-10)"
-                  [disabled]="buyoutOfferPrice() <= 0"
-                  class="mono-candy-btn mono-candy-btn-sm h-9 w-9 shrink-0 px-0 bg-pink-200 text-lg text-slate-950 disabled:opacity-40"
+                  [disabled]="bd.effectiveOffer <= 0"
+                  class="mono-candy-btn mono-candy-btn-sm h-9 w-9 shrink-0 !px-0 bg-pink-200 text-lg text-slate-950 disabled:opacity-40"
                 >
                   −
                 </button>
                 <input
                   type="range"
                   min="0"
-                  [max]="bd.maxPrice"
+                  [max]="bd.sliderMax"
                   step="10"
-                  [value]="buyoutOfferPrice()"
+                  [value]="bd.effectiveOffer"
                   (input)="onBuyoutSliderInput($event)"
                   class="h-2.5 w-full cursor-pointer accent-pink-500"
                 />
                 <button
                   type="button"
                   (click)="adjustBuyoutPrice(10)"
-                  [disabled]="buyoutOfferPrice() >= bd.maxPrice"
-                  class="mono-candy-btn mono-candy-btn-sm h-9 w-9 shrink-0 px-0 bg-pink-200 text-lg text-slate-950 disabled:opacity-40"
+                  [disabled]="bd.effectiveOffer >= bd.sliderMax"
+                  class="mono-candy-btn mono-candy-btn-sm h-9 w-9 shrink-0 !px-0 bg-pink-200 text-lg text-slate-950 disabled:opacity-40"
                 >
                   +
                 </button>
@@ -273,15 +273,14 @@ import {
 
               <div class="flex justify-between text-[10px] font-black text-slate-400 font-mono">
                 <span>0đ</span>
-                <span>{{ money(bd.maxPrice) }}</span>
+                <span>
+                  {{ bd.sliderMax === 0 ? '0đ' : money(bd.sliderMax) }}
+                  @if (bd.sliderMax < bd.maxPrice) {
+                    <span class="font-sans text-rose-500">(tối đa tiền mặt)</span>
+                  }
+                </span>
               </div>
             </div>
-
-            @if (!bd.canAfford) {
-              <div class="rounded-lg border border-rose-300 bg-rose-50 px-2.5 py-1.5 text-center text-xs font-black text-rose-600">
-                Bạn không đủ tiền mặt ({{ money(bd.myCash) }}) — kéo giá thấp xuống nhé!
-              </div>
-            }
 
             <div class="grid grid-cols-2 gap-2.5">
               <button
@@ -294,7 +293,7 @@ import {
               <button
                 type="button"
                 (click)="onSubmitBuyout()"
-                [disabled]="busy() || !bd.canAfford"
+                [disabled]="busy()"
                 class="mono-candy-btn bg-pink-400 text-sm text-slate-950 hover:bg-pink-300"
               >
                 💖 Mua ngay
@@ -368,18 +367,23 @@ export class MonopolyAdminModalsComponent {
   readonly closeBuyoutDraft = input<(() => void) | null>(null);
 
   readonly buyoutOfferPrice = signal<number>(0);
+  private lastDraftTileId: number | null = null;
 
   constructor() {
     effect(() => {
       const tileId = this.buyoutDraftTileId();
+      if (tileId === this.lastDraftTileId) return;
+      this.lastDraftTileId = tileId;
       if (tileId !== null) {
-        const tile = getTileById(tileId);
-        const maxPrice = tile.price ?? 0;
-        // Default slider to 50% rounded to 10k (or 0 if cash is low)
-        const myCash =
-          this.state()?.players.find((p) => p.id === this.bridge().getMyPlayerId())?.cash ?? 0;
-        const suggested = Math.min(myCash, Math.round((maxPrice * 0.5) / 10) * 10);
-        this.buyoutOfferPrice.set(Math.max(0, suggested));
+        untracked(() => {
+          const tile = getTileById(tileId);
+          const maxPrice = tile.price ?? 0;
+          const myCash =
+            this.state()?.players.find((p) => p.id === this.bridge().getMyPlayerId())?.cash ?? 0;
+          const sliderMax = Math.max(0, Math.min(maxPrice, Math.floor(Math.max(0, myCash) / 10) * 10));
+          const suggested = Math.min(sliderMax, Math.round((maxPrice * 0.5) / 10) * 10);
+          this.buyoutOfferPrice.set(Math.max(0, suggested));
+        });
       }
     });
   }
@@ -399,13 +403,16 @@ export class MonopolyAdminModalsComponent {
     const maxPrice = tile.price ?? 0;
     const me = st.players.find((p) => p.id === myId);
     const myCash = me?.cash ?? 0;
+    const sliderMax = Math.max(0, Math.min(maxPrice, Math.floor(Math.max(0, myCash) / 10) * 10));
+    const effectiveOffer = Math.max(0, Math.min(this.buyoutOfferPrice(), sliderMax));
     return {
       tileId,
       tileName: tile.name,
       ownerName: this.playerNameById(prop.ownerId),
       maxPrice,
+      sliderMax,
+      effectiveOffer,
       myCash,
-      canAfford: myCash >= this.buyoutOfferPrice(),
     };
   });
 
@@ -508,9 +515,10 @@ export class MonopolyAdminModalsComponent {
   }
 
   onBuyoutSliderInput(event: Event): void {
+    const info = this.buyoutDraftInfo();
     const val = Number((event.target as HTMLInputElement).value);
-    if (!Number.isNaN(val)) {
-      this.buyoutOfferPrice.set(val);
+    if (!Number.isNaN(val) && info) {
+      this.buyoutOfferPrice.set(Math.max(0, Math.min(info.sliderMax, val)));
     }
   }
 
@@ -518,21 +526,21 @@ export class MonopolyAdminModalsComponent {
     const info = this.buyoutDraftInfo();
     if (!info) return;
     this.bridge().playClick();
-    const next = Math.max(0, Math.min(info.maxPrice, this.buyoutOfferPrice() + delta));
+    const next = Math.max(0, Math.min(info.sliderMax, info.effectiveOffer + delta));
     this.buyoutOfferPrice.set(next);
   }
 
   async onSubmitBuyout(): Promise<void> {
     const info = this.buyoutDraftInfo();
     const st = this.state();
-    if (!info || !st || !info.canAfford) return;
+    if (!info || !st) return;
     this.bridge().playClick();
     this.closeBuyoutDraft()?.();
     const next = requestAdminPropertyBuyout(
       st,
       this.bridge().getMyPlayerId(),
       info.tileId,
-      this.buyoutOfferPrice()
+      info.effectiveOffer
     );
     await this.bridge().commitState(next, { background: true });
   }

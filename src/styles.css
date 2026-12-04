@@ -1033,3 +1033,10 @@
     0 0 10px rgba(244, 114, 182, 0.35),
     inset 0 0 8px rgba(255, 255, 255, 0.75);
 }
+
+@media (max-width: 639px) {
+  .mono-player-card-tinted {
+    background-color: var(--mono-player-bg, #ffffff) !important;
+    border-color: var(--mono-player-border, #0f172a) !important;
+  }
+}

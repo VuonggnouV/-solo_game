@@ -106,36 +106,49 @@ const QUICK_REACTIONS = [
   ],
   template: `
     <div class="mono-theme relative overflow-x-hidden pb-6">
-      <!-- Top Cartoon HUD Bar -->
-      <header class="mx-auto flex max-w-7xl flex-col gap-1.5 px-2.5 py-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-2 sm:px-4">
-        <div class="grid w-full grid-cols-2 items-center gap-1.5 sm:flex sm:w-auto sm:gap-2">
+      <!-- Top Cartoon HUD Bar (Single compact row on phone; full labels on desktop sm+) -->
+      <header class="mx-auto flex max-w-7xl flex-row items-center justify-between gap-1 px-2 py-1.5 sm:flex-wrap sm:gap-2 sm:px-4 sm:py-2">
+        <div class="flex min-w-0 items-center gap-1 sm:gap-2">
           <a
             routerLink="/"
             (click)="sound.playClick()"
-            class="mono-candy-btn mono-candy-btn-sm w-full bg-white text-slate-900 text-xs whitespace-nowrap sm:w-auto"
+            aria-label="Thoát về PlayBox"
+            title="Thoát về PlayBox"
+            class="mono-candy-btn mono-candy-btn-sm w-9 shrink-0 !px-0 bg-white text-slate-900 text-xs whitespace-nowrap sm:w-auto sm:!px-3"
           >
-            ← Thoát về PlayBox
+            <svg viewBox="0 0 24 24" class="h-4 w-4 shrink-0 fill-none stroke-current sm:hidden" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+              <polyline points="16 17 21 12 16 7" />
+              <line x1="21" y1="12" x2="9" y2="12" />
+            </svg>
+            <span class="hidden sm:inline">← Thoát về PlayBox</span>
           </a>
 
           @if (room(); as r) {
             <button
               type="button"
               (click)="copyInviteLink()"
-              class="mono-candy-btn mono-candy-btn-sm w-full bg-sky-300 text-slate-900 text-xs whitespace-nowrap sm:w-auto"
+              title="Copy link mời vào phòng"
+              class="mono-candy-btn mono-candy-btn-sm min-w-0 px-2 bg-sky-300 text-slate-900 text-xs whitespace-nowrap sm:px-3"
             >
               <span class="font-mono font-black">{{ r.room_code }}</span>
-              <span>• Copy Link</span>
+              <svg viewBox="0 0 24 24" class="h-3.5 w-3.5 shrink-0 fill-none stroke-current sm:hidden" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
+                <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+              </svg>
+              <span class="hidden sm:inline">• Copy Link</span>
             </button>
           }
         </div>
 
-        <div class="flex w-full items-center gap-1.5 sm:w-auto sm:gap-2">
+        <div class="flex shrink-0 items-center gap-1 sm:gap-2">
           <button
             type="button"
             (click)="showGuide.set(true)"
-            class="mono-candy-btn mono-candy-btn-sm flex-1 bg-amber-300 text-slate-900 text-xs whitespace-nowrap sm:flex-none"
+            class="mono-candy-btn mono-candy-btn-sm px-2 bg-amber-300 text-slate-900 text-xs whitespace-nowrap sm:px-3"
           >
-            Luật & Bảng giá
+            <span class="sm:hidden">Luật</span>
+            <span class="hidden sm:inline">Luật & Bảng giá</span>
           </button>
 
           <!-- Speaker Sound Icon Only (Red diagonal slash when muted) -->
@@ -144,9 +157,9 @@ const QUICK_REACTIONS = [
             (click)="sound.toggle()"
             [attr.aria-label]="sound.enabled() ? 'Tắt âm thanh' : 'Bật âm thanh'"
             [title]="sound.enabled() ? 'Âm thanh: Bật' : 'Âm thanh: Tắt'"
-            class="mono-candy-btn mono-candy-btn-sm relative w-10 shrink-0 px-0 bg-white text-slate-900"
+            class="mono-candy-btn mono-candy-btn-sm relative w-9 shrink-0 !px-0 bg-white text-slate-900 sm:w-10"
           >
-            <svg viewBox="0 0 24 24" class="h-4 w-4 fill-none stroke-current" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <svg viewBox="0 0 24 24" class="h-4 w-4 shrink-0 fill-none stroke-current" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="currentColor" />
               @if (sound.enabled()) {
                 <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
@@ -165,14 +178,14 @@ const QUICK_REACTIONS = [
               [disabled]="voice.connecting()"
               [attr.aria-label]="voice.micEnabled() ? 'Tắt Mic' : 'Bật Mic'"
               [title]="voice.micEnabled() ? 'Mic: Đang bật' : 'Mic: Đang tắt'"
-              class="mono-candy-btn mono-candy-btn-sm relative w-10 shrink-0 px-0"
+              class="mono-candy-btn mono-candy-btn-sm relative w-9 shrink-0 !px-0 sm:w-10"
               [class]="
                 voice.micEnabled()
                   ? 'bg-emerald-500 text-slate-950'
                   : 'bg-white text-slate-900'
               "
             >
-              <svg viewBox="0 0 24 24" class="h-4 w-4 fill-none stroke-current" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <svg viewBox="0 0 24 24" class="h-4 w-4 shrink-0 fill-none stroke-current" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z" fill="currentColor" />
                 <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
                 <line x1="12" y1="19" x2="12" y2="22" />
@@ -184,11 +197,11 @@ const QUICK_REACTIONS = [
           }
 
           <span
-            class="inline-flex min-h-[36px] shrink-0 items-center justify-center gap-1 rounded-xl border-2 border-slate-900 bg-white px-2.5 text-xs font-black text-slate-900 shadow-[0_3px_0_#0F172A] whitespace-nowrap"
+            class="inline-flex min-h-[36px] shrink-0 items-center justify-center gap-0.5 rounded-xl border-2 border-slate-900 bg-white px-1.5 text-xs font-black text-slate-900 shadow-[0_3px_0_#0F172A] whitespace-nowrap sm:gap-1 sm:px-2.5"
             [title]="spectatorCount() + ' khán giả đang xem'"
             [attr.aria-label]="spectatorCount() + ' khán giả đang xem'"
           >
-            <svg viewBox="0 0 24 24" class="h-4 w-4 shrink-0 fill-none stroke-current" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <svg viewBox="0 0 24 24" class="h-3.5 w-3.5 shrink-0 fill-none stroke-current sm:h-4 sm:w-4" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
               <circle cx="12" cy="12" r="3" />
             </svg>
@@ -376,26 +389,28 @@ const QUICK_REACTIONS = [
               </div>
             }
 
-            <!-- 4 Player Cards (Centered for 2-3 players, full 4-col for 4 players) -->
-            <div class="flex flex-wrap justify-center gap-2 mb-2 lg:gap-3 lg:mb-2">
+            <!-- 4 Player Cards (Compact color-tinted cards on phone; full detailed cards on desktop sm+) -->
+            <div class="flex flex-wrap justify-center gap-1.5 mb-1.5 sm:gap-2 sm:mb-2 lg:gap-3 lg:mb-2">
               @for (p of (uiGameState() ?? r.game_state).players; track p.id; let idx = $index) {
                 <div
-                  class="mono-card relative w-[calc(50%-0.25rem)] p-2.5 sm:p-3 transition-all lg:w-[calc(25%-0.5625rem)]"
+                  class="mono-card mono-player-card-tinted relative w-[calc(50%-0.1875rem)] px-2 py-1.5 sm:w-[calc(50%-0.25rem)] sm:p-3 transition-all lg:w-[calc(25%-0.5625rem)]"
                   [class.animate-mono-turn]="isPlayerTurn(p.id) && r.status === 'playing'"
                   [class.opacity-55]="p.bankrupt"
+                  [style.--mono-player-bg]="tokenColorDef(p.tokenColor).lightBg"
+                  [style.--mono-player-border]="isPlayerTurn(p.id) ? '#F59E0B' : tokenColorDef(p.tokenColor).hex"
                   [style.border-color]="isPlayerTurn(p.id) ? '#F59E0B' : '#0F172A'"
                 >
-                  <div class="flex items-center justify-between gap-1.5 mb-1">
-                    <div class="flex items-center gap-1.5 min-w-0">
+                  <div class="flex items-center justify-between gap-1 mb-0.5 sm:gap-1.5 sm:mb-1">
+                    <div class="flex items-center gap-1 min-w-0 sm:gap-1.5">
                       <span
-                        class="h-3.5 w-3.5 shrink-0 rounded-full border-2 border-slate-900"
+                        class="hidden sm:inline-block h-3.5 w-3.5 shrink-0 rounded-full border-2 border-slate-900"
                         [style.background-color]="tokenColorDef(p.tokenColor).hex"
                       ></span>
                       <span class="truncate text-xs sm:text-sm font-black text-slate-900">
                         {{ p.name }}
                       </span>
                       @if (p.isBot) {
-                        <span class="shrink-0 rounded bg-violet-600 px-1 py-0.5 text-[9px] font-black text-white">
+                        <span class="hidden sm:inline-block shrink-0 rounded bg-violet-600 px-1 py-0.5 text-[9px] font-black text-white">
                           BOT
                         </span>
                       }
@@ -414,11 +429,11 @@ const QUICK_REACTIONS = [
                       <!-- Red AFK Countdown Warning (hidden for bots & at 0 AFK) -->
                       @if (!p.isBot && !p.bankrupt && p.afkCount > 0 && p.afkCount < 3) {
                         <span
-                          class="inline-flex shrink-0 items-center gap-0.5 rounded-md border border-red-700 bg-red-100 px-1.5 py-0.5 font-mono text-[10px] font-black text-red-600"
+                          class="inline-flex shrink-0 items-center gap-0.5 rounded-md border border-red-700 bg-red-100 px-1 py-0.5 font-mono text-[9px] sm:px-1.5 sm:text-[10px] font-black text-red-600"
                           [class.animate-pulse]="p.afkCount === 2"
                           [title]="'Cảnh báo AFK: còn ' + (3 - p.afkCount) + ' lần tự thảy trước khi phá sản'"
                         >
-                          <svg viewBox="0 0 20 20" class="h-3 w-3 shrink-0 fill-red-600" aria-hidden="true">
+                          <svg viewBox="0 0 20 20" class="h-2.5 w-2.5 sm:h-3 sm:w-3 shrink-0 fill-red-600" aria-hidden="true">
                             <path d="M8.485 2.495c.673-1.167 2.357-1.167 3.03 0l6.28 10.875c.673 1.167-.17 2.625-1.516 2.625H3.72c-1.347 0-2.189-1.458-1.515-2.625L8.485 2.495zM10 6a.75.75 0 01.75.75v3.5a.75.75 0 01-1.5 0v-3.5A.75.75 0 0110 6zm0 9a1 1 0 100-2 1 1 0 000 2z" />
                           </svg>
                           <span>{{ 3 - p.afkCount }}</span>
@@ -427,15 +442,15 @@ const QUICK_REACTIONS = [
                     </div>
 
                     @if (p.bankrupt) {
-                      <span class="rounded bg-slate-800 px-1.5 py-0.5 text-[9px] font-black uppercase text-white shrink-0">
+                      <span class="rounded bg-slate-800 px-1.5 py-0.5 text-[8.5px] sm:text-[9px] font-black uppercase text-white shrink-0">
                         Phá sản
                       </span>
                     } @else if (p.isJailed) {
-                      <span class="rounded bg-orange-400 px-1.5 py-0.5 text-[9px] font-black uppercase text-slate-950 shrink-0">
+                      <span class="rounded bg-orange-400 px-1.5 py-0.5 text-[8.5px] sm:text-[9px] font-black uppercase text-slate-950 shrink-0">
                         Ở tù {{ p.jailTurns }}/3
                       </span>
                     } @else if (isPlayerTurn(p.id) && r.status === 'playing') {
-                      <span class="rounded bg-amber-300 border border-slate-900 px-1.5 py-0.5 text-[9px] font-black uppercase text-slate-950 shrink-0">
+                      <span class="rounded bg-amber-300 border border-slate-900 px-1.5 py-0.5 text-[8.5px] sm:text-[9px] font-black uppercase text-slate-950 shrink-0">
                         Tới lượt
                       </span>
                     }
@@ -443,9 +458,9 @@ const QUICK_REACTIONS = [
 
                   @if (p.bankrupt) {
                     <!-- Tombstone with dense swaying grass on both sides, R.I.P, player icon, and PHÁ SẢN -->
-                    <div class="flex items-end justify-center gap-1 rounded-xl border border-slate-300 bg-slate-100/90 px-2 py-1">
+                    <div class="flex items-end justify-center gap-1 rounded-xl border border-slate-300 bg-slate-100/90 px-2 py-0.5 sm:py-1">
                       <!-- Dense Left Swaying Grass -->
-                      <svg viewBox="0 0 32 28" class="animate-mono-grass-left h-7 w-7 shrink-0" aria-hidden="true">
+                      <svg viewBox="0 0 32 28" class="animate-mono-grass-left h-5 w-5 sm:h-7 sm:w-7 shrink-0" aria-hidden="true">
                         <path d="M8 26 C5 17, 2 11, 1 5 C5 10, 7 16, 10 26 Z" fill="#16A34A" stroke="#14532D" stroke-width="1" />
                         <path d="M12 26 C10 15, 7 9, 6 2 C10 8, 12 15, 14 26 Z" fill="#22C55E" stroke="#14532D" stroke-width="1" />
                         <path d="M16 26 C16 16, 18 9, 21 3 C19 10, 18 17, 18 26 Z" fill="#4ADE80" stroke="#14532D" stroke-width="1" />
@@ -454,17 +469,17 @@ const QUICK_REACTIONS = [
                       </svg>
 
                       <!-- Tombstone -->
-                      <div class="relative flex flex-col items-center justify-center rounded-t-full border-2 border-slate-800 bg-gradient-to-b from-slate-200 to-slate-300 px-3 py-0.5 shadow-inner shrink-0">
-                        <span class="text-[8px] font-black tracking-widest text-slate-700 leading-none">R.I.P</span>
-                        <svg viewBox="0 0 24 24" class="my-0.5 h-3.5 w-3.5 shrink-0">
+                      <div class="relative flex flex-col items-center justify-center rounded-t-full border-2 border-slate-800 bg-gradient-to-b from-slate-200 to-slate-300 px-2.5 sm:px-3 py-0.5 shadow-inner shrink-0">
+                        <span class="text-[7px] sm:text-[8px] font-black tracking-widest text-slate-700 leading-none">R.I.P</span>
+                        <svg viewBox="0 0 24 24" class="my-0.5 h-3 w-3 sm:h-3.5 sm:w-3.5 shrink-0">
                           <circle cx="12" cy="7" r="4.5" [attr.fill]="tokenColorDef(p.tokenColor).hex" stroke="#0F172A" stroke-width="2" />
                           <path d="M5 20c0-4.2 3.1-7.5 7-7.5s7 3.3 7 7.5H5z" [attr.fill]="tokenColorDef(p.tokenColor).hex" stroke="#0F172A" stroke-width="2" />
                         </svg>
-                        <span class="text-[7px] font-black uppercase text-rose-700 leading-none">Phá sản</span>
+                        <span class="text-[6.5px] sm:text-[7px] font-black uppercase text-rose-700 leading-none">Phá sản</span>
                       </div>
 
                       <!-- Dense Right Swaying Grass -->
-                      <svg viewBox="0 0 32 28" class="animate-mono-grass-right h-7 w-7 shrink-0" aria-hidden="true">
+                      <svg viewBox="0 0 32 28" class="animate-mono-grass-right h-5 w-5 sm:h-7 sm:w-7 shrink-0" aria-hidden="true">
                         <path d="M6 26 C4 19, 2 15, 1 11 C4 15, 6 20, 8 26 Z" fill="#15803D" stroke="#14532D" stroke-width="1" />
                         <path d="M10 26 C9 17, 6 11, 4 6 C8 11, 10 17, 12 26 Z" fill="#22C55E" stroke="#14532D" stroke-width="1" />
                         <path d="M15 26 C15 16, 13 9, 11 3 C15 9, 16 16, 17 26 Z" fill="#4ADE80" stroke="#14532D" stroke-width="1" />
@@ -473,31 +488,52 @@ const QUICK_REACTIONS = [
                       </svg>
                     </div>
                   } @else {
-                    <div class="grid grid-cols-2 gap-1 text-[11px] sm:text-xs font-extrabold">
-                      <div class="rounded-lg bg-emerald-50 border border-emerald-200 px-2 py-1">
-                        <div class="text-[9px] uppercase text-slate-500">Tiền mặt</div>
-                        <div
-                          class="font-mono font-black"
-                          [class]="p.cash < 0 ? 'text-rose-600' : 'text-emerald-700'"
+                    <!-- Mobile Compact Row: Total Net Worth + Get Out of Jail Card pill -->
+                    <div class="flex items-center justify-between gap-1 sm:hidden">
+                      <div class="flex items-baseline gap-1 min-w-0">
+                        <span class="text-[9px] font-extrabold uppercase text-slate-600 shrink-0">Tổng TS</span>
+                        <span
+                          class="font-mono text-xs font-black truncate"
+                          [class]="p.cash < 0 ? 'text-rose-600' : 'text-slate-950'"
                         >
-                          {{ money(p.cash) }}
-                        </div>
-                      </div>
-                      <div class="rounded-lg bg-sky-50 border border-sky-200 px-2 py-1">
-                        <div class="text-[9px] uppercase text-slate-500">Tổng TS</div>
-                        <div class="font-mono font-black text-slate-900">
                           {{ money(netWorth(p.id)) }}
-                        </div>
-                      </div>
-                    </div>
-
-                    @if (p.getOutOfJailCards.length > 0) {
-                      <div class="mt-1.5">
-                        <span class="inline-block rounded-md border border-slate-900 bg-amber-200 px-1.5 py-0.5 text-[10px] font-black text-slate-900">
-                          Thẻ Ra Tù: {{ p.getOutOfJailCards.length }}
                         </span>
                       </div>
-                    }
+                      @if (p.getOutOfJailCards.length > 0) {
+                        <span class="shrink-0 rounded border border-slate-900 bg-amber-200 px-1 py-0.2 text-[9px] font-black text-slate-900 leading-tight">
+                          Ra tù ×{{ p.getOutOfJailCards.length }}
+                        </span>
+                      }
+                    </div>
+
+                    <!-- Desktop Detailed View (100% unchanged on sm+) -->
+                    <div class="hidden sm:block">
+                      <div class="grid grid-cols-2 gap-1 text-xs font-extrabold">
+                        <div class="rounded-lg bg-emerald-50 border border-emerald-200 px-2 py-1">
+                          <div class="text-[9px] uppercase text-slate-500">Tiền mặt</div>
+                          <div
+                            class="font-mono font-black"
+                            [class]="p.cash < 0 ? 'text-rose-600' : 'text-emerald-700'"
+                          >
+                            {{ money(p.cash) }}
+                          </div>
+                        </div>
+                        <div class="rounded-lg bg-sky-50 border border-sky-200 px-2 py-1">
+                          <div class="text-[9px] uppercase text-slate-500">Tổng TS</div>
+                          <div class="font-mono font-black text-slate-900">
+                            {{ money(netWorth(p.id)) }}
+                          </div>
+                        </div>
+                      </div>
+
+                      @if (p.getOutOfJailCards.length > 0) {
+                        <div class="mt-1.5">
+                          <span class="inline-block rounded-md border border-slate-900 bg-amber-200 px-1.5 py-0.5 text-[10px] font-black text-slate-900">
+                            Thẻ Ra Tù: {{ p.getOutOfJailCards.length }}
+                          </span>
+                        </div>
+                      }
+                    </div>
                   }
                 </div>
               }
@@ -622,8 +658,8 @@ const QUICK_REACTIONS = [
                   }
                 </div>
 
-                <!-- Quick Text Reactions -->
-                <div class="flex w-full flex-wrap justify-center gap-1.5 sm:w-auto sm:justify-end">
+                <!-- Quick Text Reactions (Hidden on phone; shown on desktop sm+) -->
+                <div class="hidden sm:flex w-full flex-wrap justify-center gap-1.5 sm:w-auto sm:justify-end">
                   @for (txt of quickReactions; track txt) {
                     <button
                       type="button"
