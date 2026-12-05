@@ -19,6 +19,7 @@ import {
   BoardKickAnim,
   BoardMoneyAnim,
   BoardPinballAnim,
+  BoardPrisonPunishAnim,
   MonopolyBoardComponent,
 } from './monopoly-board.component';
 import {
@@ -406,23 +407,39 @@ const QUICK_REACTIONS = [
               @for (p of (uiGameState() ?? r.game_state).players; track p.id; let idx = $index) {
                 <div
                   (click)="onPlayerCardClick(p)"
-                  class="mono-card mono-player-card-tinted relative w-[calc(50%-0.1875rem)] px-2 py-1.5 sm:w-[calc(50%-0.25rem)] sm:p-3 transition-all lg:w-[calc(25%-0.5625rem)]"
-                  [class.cursor-pointer]="canClickPlayerCardForCashGift(p)"
-                  [class.hover:brightness-95]="canClickPlayerCardForCashGift(p)"
+                  (pointerdown)="onPlayerCardPointerDown(p, $event)"
+                  (pointerup)="onPlayerCardPointerEnd()"
+                  (pointerleave)="onPlayerCardPointerEnd()"
+                  (pointercancel)="onPlayerCardPointerEnd()"
+                  class="mono-card mono-player-card-tinted relative select-none w-[calc(50%-0.1875rem)] px-2 py-1.5 sm:w-[calc(50%-0.25rem)] sm:p-3 transition-all lg:w-[calc(25%-0.5625rem)]"
+                  [class.mono-luxury-silver-card]="luxuryStyledPlayerId() === p.id"
+                  [class.animate-mono-admin-hold]="holdingSelfAdminCard() && p.id === myId()"
+                  [class.animate-mono-admin-shed]="sheddingAdminCardPlayerId() === p.id"
+                  [class.cursor-pointer]="canClickPlayerCard(p)"
+                  [class.hover:brightness-95]="canClickPlayerCard(p)"
                   [class.animate-mono-turn]="isPlayerTurn(p.id) && r.status === 'playing'"
                   [class.opacity-55]="p.bankrupt"
                   [style.--mono-player-bg]="tokenColorDef(p.tokenColor).lightBg"
                   [style.--mono-player-border]="isPlayerTurn(p.id) ? '#F59E0B' : tokenColorDef(p.tokenColor).hex"
                   [style.border-color]="isPlayerTurn(p.id) ? '#F59E0B' : '#0F172A'"
                 >
+                  <!-- Local-only 2-second hold progress bar on Admin's own card -->
+                  @if (holdingSelfAdminCard() && p.id === myId()) {
+                    <div class="pointer-events-none absolute inset-x-0 bottom-0 z-30 h-1.5 overflow-hidden rounded-b-xl bg-slate-900/20">
+                      <div
+                        class="h-full bg-gradient-to-r from-slate-400 via-white to-slate-300 shadow-[0_0_8px_rgba(255,255,255,0.95)]"
+                        [style.width.%]="adminHoldProgress()"
+                      ></div>
+                    </div>
+                  }
                   <div class="flex items-center justify-between gap-1 mb-0.5 sm:gap-1.5 sm:mb-1">
                     <div class="flex items-center gap-1 min-w-0 sm:gap-1.5">
                       <span
                         class="hidden sm:inline-block h-3.5 w-3.5 shrink-0 rounded-full border-2 border-slate-900"
-                        [style.background-color]="tokenColorDef(p.tokenColor).hex"
+                        [style.background-color]="luxuryStyledPlayerId() === p.id ? '#E2E8F0' : tokenColorDef(p.tokenColor).hex"
                       ></span>
                       <span class="truncate text-xs sm:text-sm font-black text-slate-900">
-                        {{ p.name }}
+                        {{ p.name }}{{ luxuryStyledPlayerId() === p.id && !p.name.includes('🕶️') ? ' 🕶️' : '' }}
                       </span>
                       @if (p.isBot) {
                         <span class="hidden sm:inline-block shrink-0 rounded bg-violet-600 px-1 py-0.5 text-[9px] font-black text-white">
@@ -628,11 +645,14 @@ const QUICK_REACTIONS = [
               [chatBubbles]="floatingReactions()"
               [moneyAnims]="boardMoneyAnims()"
               [jailAnim]="boardJailAnim()"
-              [flyAnim]="boardFlyAnim()"
+              [flyAnim]="effectiveBoardFlyAnim()"
               [kickAnim]="boardKickAnim()"
               [pinballAnim]="boardPinballAnim()"
               [tilePickMode]="isTilePickMode()"
               [canRequestBuyout]="canRequestBuyoutOtherTile()"
+              [luxuryPlayerId]="luxuryStyledPlayerId()"
+              [transformAnim]="boardTransformAnim()"
+              [prisonPunishAnim]="boardPrisonPunishAnim()"
               (rollTap)="onRollTap()"
               (endTurnTap)="onEndTurn()"
               (tileSelected)="onTileClick($event)"
@@ -1690,6 +1710,17 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
   readonly boardFlyAnim = signal<BoardFlyAnim | null>(null);
   readonly boardKickAnim = signal<BoardKickAnim | null>(null);
   readonly boardPinballAnim = signal<BoardPinballAnim | null>(null);
+  readonly boardTransformAnim = signal<{ id: number; playerId: string; tileId: number } | null>(null);
+  readonly boardPrisonPunishAnim = signal<BoardPrisonPunishAnim | null>(null);
+  readonly holdingSelfAdminCard = signal<boolean>(false);
+  readonly adminHoldProgress = signal<number>(0);
+  readonly sheddingAdminCardPlayerId = signal<string | null>(null);
+  private lastLuxuryTransformSeq = 0;
+  private lastPrisonPunishSeq = 0;
+  private prisonPunishRafId: number | null = null;
+  private adminHoldRafId: number | null = null;
+  private adminHoldStartTs = 0;
+  private suppressNextSelfClickUntil = 0;
   readonly jailRollPromptDismissed = signal<boolean>(false);
   private lastFlyAnimSeq = 0;
   private flyAnimRafId: number | null = null;
@@ -1769,12 +1800,39 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
 
   readonly isTilePickMode = computed(() => Boolean(this.roomExt?.isPickTileMode?.()));
 
+  // Immediately zoom & flash Admin's pawn as soon as 5-tap tile-pick mode activates!
+  readonly effectiveBoardFlyAnim = computed<BoardFlyAnim | null>(() => {
+    const active = this.boardFlyAnim();
+    if (active) return active;
+    if (!this.isTilePickMode()) return null;
+    const me = this.myPlayer();
+    if (!me || me.bankrupt) return null;
+    const pos = this.displayPositions()[me.id] ?? me.position;
+    const pt = this.tileCenterPct(pos);
+    return {
+      id: -1,
+      playerId: me.id,
+      xPct: pt.x,
+      yPct: pt.y,
+      angleDeg: 180,
+      phase: 'charge',
+    };
+  });
+
   readonly canRequestBuyoutOtherTile = computed(() =>
-    Boolean(this.roomExt?.canRequestPropertyBuyout?.(this.extBridge))
+    Boolean(this.roomExt?.canRequestPropertyBuyout?.(this.room()?.game_state ?? null, this.extBridge))
   );
 
   readonly canRequestCashGiftFromOther = computed(() =>
-    Boolean(this.roomExt?.canRequestCashGift?.(this.extBridge))
+    Boolean(this.roomExt?.canRequestCashGift?.(this.room()?.game_state ?? null, this.extBridge))
+  );
+
+  readonly canToggleOwnPrivilegeMode = computed(() =>
+    Boolean(this.roomExt?.canTogglePrivilegeMode?.(this.extBridge))
+  );
+
+  readonly luxuryStyledPlayerId = computed<string | null>(() =>
+    this.roomExt?.getLuxuryStyledPlayerId?.(this.uiGameState() ?? this.room()?.game_state ?? null) ?? null
   );
 
   readonly isBoardDiceRolling = computed(
@@ -2262,6 +2320,12 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
       cancelAnimationFrame(this.flyAnimRafId);
       this.flyAnimRafId = null;
     }
+    if (this.adminHoldRafId !== null) {
+      cancelAnimationFrame(this.adminHoldRafId);
+      this.adminHoldRafId = null;
+    }
+    this.holdingSelfAdminCard.set(false);
+    this.adminHoldProgress.set(0);
     if (this.kickAnimRafId !== null) {
       cancelAnimationFrame(this.kickAnimRafId);
       this.kickAnimRafId = null;
@@ -2269,6 +2333,10 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
     if (this.pinballAnimRafId !== null) {
       cancelAnimationFrame(this.pinballAnimRafId);
       this.pinballAnimRafId = null;
+    }
+    if (this.prisonPunishRafId !== null) {
+      cancelAnimationFrame(this.prisonPunishRafId);
+      this.prisonPunishRafId = null;
     }
     document.removeEventListener('visibilitychange', this.onVisibilityChange);
     this.clearSpamTimers();
@@ -2338,6 +2406,18 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
     const isNewMove = Boolean(st.lastMoveAnim && st.lastMoveAnim.seq > this.lastAnimSeq);
     const isNewFly = Boolean(st.lastFlyAnim && st.lastFlyAnim.seq > this.lastFlyAnimSeq);
     this.roomExt?.onStateUpdated?.(st, this.extBridge);
+
+    // Detect Luxury Admin transformation ("lột xác") for EVERYONE in the room!
+    const transformSeq = this.roomExt?.getLuxuryTransformSeq?.(st) ?? 0;
+    if (isInitial) {
+      this.lastLuxuryTransformSeq = transformSeq;
+    } else if (transformSeq > this.lastLuxuryTransformSeq) {
+      this.lastLuxuryTransformSeq = transformSeq;
+      const luxId = this.roomExt?.getLuxuryStyledPlayerId?.(st) ?? null;
+      if (luxId) {
+        this.triggerGlobalAdminTransformEffects(luxId, st);
+      }
+    }
     const forceSpinning = Boolean(this.roomExt?.isForceDiceSpinning?.(st));
 
     if ((isNewMove || st.phase !== 'await_roll') && !forceSpinning) {
@@ -2617,6 +2697,173 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
         }
       }
     }
+
+    // 3. Trigger Prison Punishment Beatdown overlay (when Admin flies to Jail & chooses to punish existing prisoners!)
+    const pp = this.roomExt?.getPrisonPunishAnim?.(st) ?? null;
+    if (pp && pp.seq > this.lastPrisonPunishSeq) {
+      this.lastPrisonPunishSeq = pp.seq;
+      if (!isInitial) {
+        this.runPrisonPunishAnimation(pp);
+      }
+    }
+  }
+
+  private runPrisonPunishAnimation(pp: {
+    punisherId: string;
+    prisonerIds: string[];
+    fineAmount: number;
+  }): void {
+    if (this.prisonPunishRafId !== null) {
+      cancelAnimationFrame(this.prisonPunishRafId);
+      this.prisonPunishRafId = null;
+    }
+    if (pp.prisonerIds.length === 0) return;
+
+    const jailPt = { x: 5.8, y: 94.0 };
+    const visitPt = this.tileCenterPct(10);
+    const count = pp.prisonerIds.length;
+    const centerTargets = pp.prisonerIds.map((_, idx) => {
+      const offsetX = count === 1 ? 0 : (idx - (count - 1) / 2) * 11;
+      return { x: 50 + offsetX, y: 53 };
+    });
+    const adminHoverPt = { x: 50, y: 37 };
+
+    const FLING_MS = 420;
+    const GLOW_END = FLING_MS + 500; // 0.5s bright glow above prisoners
+    const BEAT_END = GLOW_END + 2000; // 2.0s punch/kick/claw/scratch flurry
+    const KICK_EACH_MS = 340;
+    const KICK_ALL_END = BEAT_END + count * KICK_EACH_MS;
+    const RETURN_MS = 260;
+    const TOTAL_MS = KICK_ALL_END + RETURN_MS;
+
+    const combatIcons = ['👊', '🦶', '💥', '💢', '⚡', '🐾'];
+    const hits: { key: number; xPct: number; yPct: number; icon: string; bornAt: number }[] = [];
+    let hitKey = 1;
+    let lastHitAt = -1;
+    const kickedSounds = new Set<number>();
+
+    const id = this.boardAnimNextId++;
+    const startTime = performance.now();
+    this.sound.playMove();
+
+    const tick = (nowTs: number) => {
+      const elapsed = nowTs - startTime;
+      if (elapsed >= TOTAL_MS) {
+        this.prisonPunishRafId = null;
+        if (this.boardPrisonPunishAnim()?.id === id) {
+          this.boardPrisonPunishAnim.set(null);
+        }
+        return;
+      }
+
+      let punisherX = visitPt.x;
+      let punisherY = visitPt.y;
+      let punisherGlow = false;
+
+      if (elapsed < FLING_MS) {
+        punisherX = visitPt.x;
+        punisherY = visitPt.y;
+      } else if (elapsed < GLOW_END) {
+        const t = Math.min(1, (elapsed - FLING_MS) / 220);
+        const ease = 1 - Math.pow(1 - t, 2);
+        punisherX = visitPt.x + (adminHoverPt.x - visitPt.x) * ease;
+        punisherY = visitPt.y + (adminHoverPt.y - visitPt.y) * ease;
+        punisherGlow = true;
+      } else if (elapsed < BEAT_END) {
+        punisherX = adminHoverPt.x + Math.sin(elapsed * 0.04) * 2.5;
+        punisherY = adminHoverPt.y + Math.cos(elapsed * 0.05) * 1.5;
+        if (lastHitAt < 0 || elapsed - lastHitAt >= 135) {
+          lastHitAt = elapsed;
+          const targetIdx = Math.floor(Math.random() * count);
+          const tp = centerTargets[targetIdx];
+          hits.push({
+            key: hitKey++,
+            xPct: tp.x + (Math.random() - 0.5) * 9,
+            yPct: tp.y + (Math.random() - 0.5) * 8,
+            icon: combatIcons[hitKey % combatIcons.length],
+            bornAt: elapsed,
+          });
+          this.sound.playClick();
+        }
+      } else if (elapsed < KICK_ALL_END) {
+        const kickIdx = Math.min(count - 1, Math.floor((elapsed - BEAT_END) / KICK_EACH_MS));
+        const tp = centerTargets[kickIdx];
+        punisherX = tp.x;
+        punisherY = tp.y - 9;
+        if (!kickedSounds.has(kickIdx)) {
+          kickedSounds.add(kickIdx);
+          hits.push({
+            key: hitKey++,
+            xPct: tp.x,
+            yPct: tp.y,
+            icon: '🦶',
+            bornAt: elapsed,
+          });
+          this.sound.playMove();
+        }
+      } else {
+        const t = (elapsed - KICK_ALL_END) / RETURN_MS;
+        const ease = 1 - Math.pow(1 - t, 2);
+        const lastTp = centerTargets[count - 1];
+        punisherX = lastTp.x + (visitPt.x - lastTp.x) * ease;
+        punisherY = lastTp.y - 9 + (visitPt.y - (lastTp.y - 9)) * ease;
+      }
+
+      const prisoners = pp.prisonerIds.map((pid, idx) => {
+        const tp = centerTargets[idx];
+        if (elapsed < FLING_MS) {
+          const t = elapsed / FLING_MS;
+          const ease = 1 - Math.pow(1 - t, 2);
+          return {
+            playerId: pid,
+            xPct: jailPt.x + (tp.x - jailPt.x) * ease,
+            yPct: jailPt.y + (tp.y - jailPt.y) * ease,
+            scale: 0.55 + 0.65 * ease,
+            shaking: false,
+          };
+        }
+        if (elapsed < BEAT_END) {
+          return {
+            playerId: pid,
+            xPct: tp.x,
+            yPct: tp.y,
+            scale: 1.2,
+            shaking: elapsed >= GLOW_END,
+          };
+        }
+        const myKickStart = BEAT_END + idx * KICK_EACH_MS;
+        if (elapsed < myKickStart) {
+          return { playerId: pid, xPct: tp.x, yPct: tp.y, scale: 1.15, shaking: false };
+        }
+        const kFrac = Math.min(1, (elapsed - myKickStart) / KICK_EACH_MS);
+        const ease = 1 - Math.pow(1 - kFrac, 2);
+        return {
+          playerId: pid,
+          xPct: tp.x + (jailPt.x - tp.x) * ease,
+          yPct: tp.y + (jailPt.y - tp.y) * ease,
+          scale: 1.15 - 0.72 * ease,
+          shaking: false,
+        };
+      });
+
+      const activeHits = hits
+        .filter((h) => elapsed - h.bornAt < 300)
+        .map(({ key, xPct, yPct, icon }) => ({ key, xPct, yPct, icon }));
+
+      this.boardPrisonPunishAnim.set({
+        id,
+        punisherId: pp.punisherId,
+        punisherX,
+        punisherY,
+        punisherGlow,
+        prisoners,
+        hits: activeHits,
+      });
+
+      this.prisonPunishRafId = requestAnimationFrame(tick);
+    };
+
+    this.prisonPunishRafId = requestAnimationFrame(tick);
   }
 
   private pinballPoolTracks: {
@@ -2637,6 +2884,10 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
     if (this.pinballAnimRafId !== null) {
       cancelAnimationFrame(this.pinballAnimRafId);
       this.pinballAnimRafId = null;
+    }
+    if (this.prisonPunishRafId !== null) {
+      cancelAnimationFrame(this.prisonPunishRafId);
+      this.prisonPunishRafId = null;
     }
     this.pinballPoolTracks = [];
     this.pinballPoolBombs = [];
@@ -2867,6 +3118,10 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
     if (this.pinballAnimRafId !== null) {
       cancelAnimationFrame(this.pinballAnimRafId);
       this.pinballAnimRafId = null;
+    }
+    if (this.prisonPunishRafId !== null) {
+      cancelAnimationFrame(this.prisonPunishRafId);
+      this.prisonPunishRafId = null;
     }
 
     const kickerId = ja.kickerId;
@@ -3139,6 +3394,12 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
       cancelAnimationFrame(this.flyAnimRafId);
       this.flyAnimRafId = null;
     }
+    if (this.adminHoldRafId !== null) {
+      cancelAnimationFrame(this.adminHoldRafId);
+      this.adminHoldRafId = null;
+    }
+    this.holdingSelfAdminCard.set(false);
+    this.adminHoldProgress.set(0);
     if (this.kickAnimRafId !== null) {
       cancelAnimationFrame(this.kickAnimRafId);
       this.kickAnimRafId = null;
@@ -3162,10 +3423,17 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
     const totalSteps = waypoints.length - 1;
     const startPt = this.tileCenterPct(ev.fromPos);
     const id = this.boardAnimNextId++;
-    const CHARGE_MS = 1500; // 1.5s zoom + bright attention flash
+    const isTornadoRampage = Boolean(ev.ramAll);
+    // Normal rocket fly: Admin already zoomed & flashed during 5-tap tile pick, so launch immediately (0ms)!
+    // Full-lap tornado: spin in place accelerating & morphing into a tornado for 2.0s before tearing around the board!
+    const CHARGE_MS = isTornadoRampage
+      ? 2000
+      : ev.playerId === this.myId()
+        ? 0
+        : 450;
     const V0 = 1.5; // slow start speed (tiles/sec)
     const V_MAX = 16.0; // max speed = 4x normal hop speed (4 tiles/sec -> 16 tiles/sec)
-    const ACCEL_SEC = 2.0; // accelerates smoothly over 2.0s from flight start
+    const ACCEL_SEC = 2.0; // accelerates smoothly over 2.0s from movement start
     const ACCEL = (V_MAX - V0) / ACCEL_SEC;
     const DIST_AT_ACCEL = V0 * ACCEL_SEC + 0.5 * ACCEL * ACCEL_SEC * ACCEL_SEC;
 
@@ -3231,6 +3499,11 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
 
     const startTime = performance.now();
     this.sound.playClick();
+    const TORNADO_UNMORPH_MS = 2000;
+    let unmorphStartElapsed: number | null = null;
+    let unmorphStartAngle = 0;
+    let unmorphEndAngle = 0;
+    const endPt = this.tileCenterPct(ev.toPos);
 
     const finishFly = () => {
       this.flyAnimRafId = null;
@@ -3261,14 +3534,29 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
       const elapsed = nowTs - startTime;
 
       if (elapsed < CHARGE_MS) {
-        this.boardFlyAnim.set({
-          id,
-          playerId: ev.playerId,
-          xPct: startPt.x,
-          yPct: startPt.y,
-          angleDeg: 180,
-          phase: 'charge',
-        });
+        if (isTornadoRampage) {
+          const p = Math.min(1, elapsed / CHARGE_MS);
+          // Smoothly accelerating spin in place (0 deg -> ~2400 deg over 2s) while morphing into a tornado!
+          const spinDeg = 2400 * p * p;
+          this.boardFlyAnim.set({
+            id,
+            playerId: ev.playerId,
+            xPct: startPt.x,
+            yPct: startPt.y,
+            angleDeg: spinDeg,
+            phase: 'tornado_charge',
+            morphProgress: p,
+          });
+        } else {
+          this.boardFlyAnim.set({
+            id,
+            playerId: ev.playerId,
+            xPct: startPt.x,
+            yPct: startPt.y,
+            angleDeg: 180,
+            phase: 'charge',
+          });
+        }
         this.flyAnimRafId = requestAnimationFrame(tick);
         return;
       }
@@ -3285,6 +3573,45 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
           : DIST_AT_ACCEL + V_MAX * (flySec - ACCEL_SEC);
 
       if (dist >= totalSteps) {
+        if (isTornadoRampage) {
+          // Blast any victims standing on the destination tile right as the tornado arrives!
+          if (unmorphStartElapsed === null) {
+            unmorphStartElapsed = elapsed;
+            unmorphStartAngle = (2400 + flySec * 1440) % 360;
+            unmorphEndAngle = Math.ceil((unmorphStartAngle + 1440) / 360) * 360;
+            if (ramTargets.length > 0) {
+              const remaining = ramTargets.filter((rt) => !rt.blasted);
+              if (remaining.length > 0) {
+                remaining.forEach((rt) => (rt.blasted = true));
+                this.launchPinballBurst(
+                  remaining.map((rt) => ({ playerId: rt.playerId, fromPos: rt.fromPos }))
+                );
+              }
+            }
+          }
+
+          const unmorphElapsed = elapsed - unmorphStartElapsed;
+          if (unmorphElapsed >= TORNADO_UNMORPH_MS) {
+            finishFly();
+            return;
+          }
+
+          const q = Math.min(1, unmorphElapsed / TORNADO_UNMORPH_MS);
+          // Smoothly decelerate spin back to exact upright 0° (multiple of 360°) while unmorphing to pawn!
+          const eased = 1 - Math.pow(1 - q, 2.4);
+          const angleDeg = unmorphStartAngle + (unmorphEndAngle - unmorphStartAngle) * eased;
+          this.boardFlyAnim.set({
+            id,
+            playerId: ev.playerId,
+            xPct: endPt.x,
+            yPct: endPt.y,
+            angleDeg,
+            phase: 'tornado_unmorph',
+            morphProgress: 1 - q,
+          });
+          this.flyAnimRafId = requestAnimationFrame(tick);
+          return;
+        }
         finishFly();
         return;
       }
@@ -3300,8 +3627,9 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
 
       const cur = samplePoint(dist);
       const ahead = samplePoint(Math.min(totalSteps, dist + 0.08));
-      const angleDeg =
-        Math.hypot(ahead.x - cur.x, ahead.y - cur.y) > 0.001
+      const angleDeg = isTornadoRampage
+        ? (2400 + flySec * 1440) % 360
+        : Math.hypot(ahead.x - cur.x, ahead.y - cur.y) > 0.001
           ? (Math.atan2(ahead.y - cur.y, ahead.x - cur.x) * 180) / Math.PI
           : 0;
 
@@ -3311,7 +3639,8 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
         xPct: cur.x,
         yPct: cur.y,
         angleDeg,
-        phase: 'fly',
+        phase: isTornadoRampage ? 'tornado_move' : 'fly',
+        ...(isTornadoRampage ? { morphProgress: 1 } : {}),
       });
 
       this.flyAnimRafId = requestAnimationFrame(tick);
@@ -3991,23 +4320,107 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
     this.roomExt?.openPropertyBuyout?.(tileId, st, this.extBridge);
   }
 
-  canClickPlayerCardForCashGift(p: MonopolyPlayer): boolean {
+  canClickPlayerCard(p: MonopolyPlayer): boolean {
     const r = this.room();
-    return Boolean(
-      r &&
-        r.status === 'playing' &&
-        this.canRequestCashGiftFromOther() &&
-        p.id !== this.myId() &&
-        !p.bankrupt &&
-        p.cash > 0
-    );
+    if (!r || r.status !== 'playing') return false;
+    if (p.id === this.myId()) {
+      return this.canToggleOwnPrivilegeMode();
+    }
+    return this.canRequestCashGiftFromOther() && !p.bankrupt && p.cash > 0;
+  }
+
+  onPlayerCardPointerDown(p: MonopolyPlayer, event: PointerEvent): void {
+    const r = this.room();
+    if (
+      !r ||
+      r.status !== 'playing' ||
+      p.id !== this.myId() ||
+      !this.canToggleOwnPrivilegeMode() ||
+      this.luxuryStyledPlayerId() === p.id ||
+      event.button > 0
+    ) {
+      return;
+    }
+
+    this.cancelAdminHold();
+    this.holdingSelfAdminCard.set(true);
+    this.adminHoldProgress.set(0);
+    this.adminHoldStartTs = performance.now();
+    const HOLD_MS = 1500;
+
+    const tickHold = (ts: number) => {
+      if (!this.holdingSelfAdminCard()) return;
+      const pct = Math.min(100, ((ts - this.adminHoldStartTs) / HOLD_MS) * 100);
+      this.adminHoldProgress.set(pct);
+      if (pct >= 100) {
+        this.cancelAdminHold();
+        this.suppressNextSelfClickUntil = Date.now() + 450;
+        const latest = this.room()?.game_state;
+        if (latest && latest.status === 'playing') {
+          this.roomExt?.setPrivilegeMode?.(true, latest, this.extBridge);
+        }
+        return;
+      }
+      this.adminHoldRafId = requestAnimationFrame(tickHold);
+    };
+
+    this.adminHoldRafId = requestAnimationFrame(tickHold);
+  }
+
+  onPlayerCardPointerEnd(): void {
+    this.cancelAdminHold();
+  }
+
+  private cancelAdminHold(): void {
+    if (this.adminHoldRafId !== null) {
+      cancelAnimationFrame(this.adminHoldRafId);
+      this.adminHoldRafId = null;
+    }
+    if (this.holdingSelfAdminCard()) {
+      this.holdingSelfAdminCard.set(false);
+      this.adminHoldProgress.set(0);
+    }
+  }
+
+  private triggerGlobalAdminTransformEffects(playerId: string, st: MonopolyGameState): void {
+    this.sound.playEmoji();
+    this.sheddingAdminCardPlayerId.set(playerId);
+    setTimeout(() => {
+      if (this.sheddingAdminCardPlayerId() === playerId) {
+        this.sheddingAdminCardPlayerId.set(null);
+      }
+    }, 900);
+
+    const p = st.players.find((x) => x.id === playerId && !x.bankrupt);
+    if (p) {
+      const id = this.boardAnimNextId++;
+      const tileId = this.displayPositions()[playerId] ?? p.position;
+      this.boardTransformAnim.set({ id, playerId, tileId });
+      setTimeout(() => {
+        if (this.boardTransformAnim()?.id === id) {
+          this.boardTransformAnim.set(null);
+        }
+      }, 920);
+    }
   }
 
   onPlayerCardClick(p: MonopolyPlayer): void {
-    if (!this.canClickPlayerCardForCashGift(p)) return;
-    const st = this.room()?.game_state;
-    if (!st) return;
-    this.roomExt?.openCashGift?.(p.id, st, this.extBridge);
+    const r = this.room();
+    if (!r || r.status !== 'playing') return;
+    if (p.id === this.myId()) {
+      // Single click when already in Admin Mode -> instantly revert to Normal Mode (no popup, no extra effects!)
+      if (
+        this.canToggleOwnPrivilegeMode() &&
+        this.luxuryStyledPlayerId() === p.id &&
+        Date.now() > this.suppressNextSelfClickUntil
+      ) {
+        this.roomExt?.setPrivilegeMode?.(false, r.game_state, this.extBridge);
+      }
+      return;
+    }
+    if (this.canRequestCashGiftFromOther() && !p.bankrupt && p.cash > 0) {
+      this.roomExt?.openCashGift?.(p.id, r.game_state, this.extBridge);
+    }
   }
 
   async confirmSingleMortgage(): Promise<void> {

@@ -9,17 +9,20 @@ import { MonopolyGameState } from '../../games/monopoly/monopoly.models';
 import { isHackerAdminPlayer } from '../core/admin-auth.config';
 import { ACTIVE_HACKER_MASK_ICON } from './monopoly-admin.config';
 import {
+  getActiveLuxuryAdminPlayerId,
   getAdminExt,
   handleAdminPhaseTimeout,
   interceptAdminJailRollFail,
   interceptAdminNormalLanding,
   interceptAdminRentIfNeeded,
+  isAdminModeActive,
   onAdminDiceRolled,
   onAdminMatchStart,
   onAdminTurnAdvance,
   resolveAdminCashGift,
   resolveAdminPropertyBuyout,
   resolveAdminTeleport,
+  setAdminModeEnabled,
 } from './monopoly-admin.engine';
 import { MonopolyAdminModalsComponent } from './monopoly-admin-modals.component';
 
@@ -30,6 +33,7 @@ export class MonopolyAdminExtension implements MonopolyRoomExtension {
   private readonly pendingTeleportSpin = signal<boolean>(false);
   private readonly buyoutDraftTileId = signal<number | null>(null);
   private readonly cashGiftDraftTargetId = signal<string | null>(null);
+  private readonly prisonPunishDraftOpen = signal<boolean>(false);
   private spinInterval: ReturnType<typeof setInterval> | null = null;
   private botBuyoutTimer: ReturnType<typeof setTimeout> | null = null;
   private handledBuyoutId = -1;
@@ -67,29 +71,59 @@ export class MonopolyAdminExtension implements MonopolyRoomExtension {
     return ext.diceFaceIcon ?? null;
   }
 
-  canRequestPropertyBuyout(bridge: MonopolyRoomBridge): boolean {
-    return isHackerAdminPlayer(bridge.getIdentity());
+  canRequestPropertyBuyout(state: MonopolyGameState | null, bridge: MonopolyRoomBridge): boolean {
+    return isAdminModeActive(state) && isHackerAdminPlayer(bridge.getIdentity());
   }
 
   openPropertyBuyout(tileId: number, state: MonopolyGameState, bridge: MonopolyRoomBridge): void {
-    if (!isHackerAdminPlayer(bridge.getIdentity()) || state.status !== 'playing') return;
+    if (!isAdminModeActive(state) || !isHackerAdminPlayer(bridge.getIdentity()) || state.status !== 'playing') return;
     const prop = state.properties[tileId];
     if (!prop || prop.ownerId === bridge.getMyPlayerId()) return;
     bridge.playClick();
     this.buyoutDraftTileId.set(tileId);
   }
 
-  canRequestCashGift(bridge: MonopolyRoomBridge): boolean {
-    return isHackerAdminPlayer(bridge.getIdentity());
+  canRequestCashGift(state: MonopolyGameState | null, bridge: MonopolyRoomBridge): boolean {
+    return isAdminModeActive(state) && isHackerAdminPlayer(bridge.getIdentity());
   }
 
   openCashGift(targetPlayerId: string, state: MonopolyGameState, bridge: MonopolyRoomBridge): void {
-    if (!isHackerAdminPlayer(bridge.getIdentity()) || state.status !== 'playing') return;
+    if (!isAdminModeActive(state) || !isHackerAdminPlayer(bridge.getIdentity()) || state.status !== 'playing') return;
     if (targetPlayerId === bridge.getMyPlayerId()) return;
     const target = state.players.find((p) => p.id === targetPlayerId);
     if (!target || target.bankrupt || target.cash <= 0) return;
     bridge.playClick();
     this.cashGiftDraftTargetId.set(targetPlayerId);
+  }
+
+  canTogglePrivilegeMode(bridge: MonopolyRoomBridge): boolean {
+    return isHackerAdminPlayer(bridge.getIdentity());
+  }
+
+  setPrivilegeMode(enabled: boolean, state: MonopolyGameState, bridge: MonopolyRoomBridge): void {
+    if (!isHackerAdminPlayer(bridge.getIdentity()) || state.status !== 'playing') return;
+    bridge.playClick();
+    if (!enabled && this.pickTileMode()) {
+      this.pickTileMode.set(false);
+      bridge.setRollLocked(false);
+      this.stopSpinInterval();
+    }
+    void bridge.commitState(
+      setAdminModeEnabled(state, bridge.getMyPlayerId(), enabled),
+      { background: true }
+    );
+  }
+
+  getLuxuryStyledPlayerId(state: MonopolyGameState | null): string | null {
+    return getActiveLuxuryAdminPlayerId(state);
+  }
+
+  getLuxuryTransformSeq(state: MonopolyGameState | null): number {
+    return getAdminExt(state).adminTransformSeq ?? 0;
+  }
+
+  getPrisonPunishAnim(state: MonopolyGameState | null) {
+    return getAdminExt(state).lastPrisonPunishAnim ?? null;
   }
 
   onStateUpdated(state: MonopolyGameState, bridge: MonopolyRoomBridge): void {
@@ -108,6 +142,7 @@ export class MonopolyAdminExtension implements MonopolyRoomExtension {
       (state.status !== 'playing' || state.phase !== 'await_roll' || !bridge.isMyTurn())
     ) {
       this.pickTileMode.set(false);
+      this.prisonPunishDraftOpen.set(false);
       bridge.setRollLocked(false);
     }
 
@@ -137,6 +172,7 @@ export class MonopolyAdminExtension implements MonopolyRoomExtension {
 
   onDiceLock(tapCount: number, state: MonopolyGameState, bridge: MonopolyRoomBridge): boolean {
     if (
+      !isAdminModeActive(state) ||
       !isHackerAdminPlayer(bridge.getIdentity()) ||
       tapCount !== 5 ||
       state.phase !== 'await_roll'
@@ -165,15 +201,37 @@ export class MonopolyAdminExtension implements MonopolyRoomExtension {
       return false;
     }
 
+    // If Admin picks Jail (Tile 10) and there are prisoners currently inside Jail -> ask whether to punish them!
+    if (tileId === 10) {
+      const hasPrisoners = state.players.some(
+        (p) => p.id !== bridge.getMyPlayerId() && !p.bankrupt && p.isJailed
+      );
+      if (hasPrisoners) {
+        bridge.clearInspectedTile();
+        this.prisonPunishDraftOpen.set(true);
+        return true;
+      }
+    }
+
+    this.executeTeleport(tileId, state, bridge);
+    return true;
+  }
+
+  private executeTeleport(
+    tileId: number,
+    state: MonopolyGameState,
+    bridge: MonopolyRoomBridge,
+    punishOpts?: { fineAmount: number; reason?: string }
+  ): void {
     this.pickTileMode.set(false);
+    this.prisonPunishDraftOpen.set(false);
     this.pendingTeleportSpin.set(true);
     bridge.setRollLocked(false);
     bridge.clearInspectedTile();
-    const nextState = resolveAdminTeleport(state, tileId);
+    const nextState = resolveAdminTeleport(state, tileId, Date.now(), punishOpts);
     void bridge.commitState(nextState).finally(() => {
       this.pendingTeleportSpin.set(false);
     });
-    return true;
   }
 
   onTick(now: number, state: MonopolyGameState, bridge: MonopolyRoomBridge): boolean {
@@ -232,6 +290,7 @@ export class MonopolyAdminExtension implements MonopolyRoomExtension {
     this.pendingTeleportSpin.set(false);
     this.buyoutDraftTileId.set(null);
     this.cashGiftDraftTargetId.set(null);
+    this.prisonPunishDraftOpen.set(false);
     this.handledBuyoutId = -1;
     this.handledCashGiftId = -1;
     if (this.botBuyoutTimer) {
@@ -252,6 +311,14 @@ export class MonopolyAdminExtension implements MonopolyRoomExtension {
       closeBuyoutDraft: () => this.buyoutDraftTileId.set(null),
       cashGiftDraftTargetId: this.cashGiftDraftTargetId(),
       closeCashGiftDraft: () => this.cashGiftDraftTargetId.set(null),
+      prisonPunishDraftOpen: this.prisonPunishDraftOpen(),
+      closePrisonPunishDraft: () => this.prisonPunishDraftOpen.set(false),
+      confirmPrisonTeleport: (punishOpts?: { fineAmount: number; reason?: string }) => {
+        const st = bridge.getGameState();
+        if (st) {
+          this.executeTeleport(10, st, bridge, punishOpts);
+        }
+      },
     };
   }
 

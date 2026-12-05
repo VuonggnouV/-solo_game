@@ -78,15 +78,27 @@ export interface MonopolyRoomBridge {
   isTimeoutHandled(version: number): boolean;
 }
 
+export interface MonopolyPrisonPunishAnimEvent {
+  seq: number;
+  punisherId: string;
+  prisonerIds: string[];
+  fineAmount: number;
+}
+
 export interface MonopolyRoomExtension {
   readonly overlayComponent?: Type<unknown>;
   isPickTileMode?(): boolean;
   isForceDiceSpinning?(state: MonopolyGameState | null): boolean;
   getDiceOverrideIcon?(state: MonopolyGameState | null): string | null;
-  canRequestPropertyBuyout?(bridge: MonopolyRoomBridge): boolean;
+  canRequestPropertyBuyout?(state: MonopolyGameState | null, bridge: MonopolyRoomBridge): boolean;
   openPropertyBuyout?(tileId: number, state: MonopolyGameState, bridge: MonopolyRoomBridge): void;
-  canRequestCashGift?(bridge: MonopolyRoomBridge): boolean;
+  canRequestCashGift?(state: MonopolyGameState | null, bridge: MonopolyRoomBridge): boolean;
   openCashGift?(targetPlayerId: string, state: MonopolyGameState, bridge: MonopolyRoomBridge): void;
+  canTogglePrivilegeMode?(bridge: MonopolyRoomBridge): boolean;
+  setPrivilegeMode?(enabled: boolean, state: MonopolyGameState, bridge: MonopolyRoomBridge): void;
+  getLuxuryStyledPlayerId?(state: MonopolyGameState | null): string | null;
+  getLuxuryTransformSeq?(state: MonopolyGameState | null): number;
+  getPrisonPunishAnim?(state: MonopolyGameState | null): MonopolyPrisonPunishAnimEvent | null;
   onStateUpdated?(state: MonopolyGameState, bridge: MonopolyRoomBridge): void;
   onDiceLock?(tapCount: number, state: MonopolyGameState, bridge: MonopolyRoomBridge): boolean;
   onTileClick?(tileId: number, state: MonopolyGameState, bridge: MonopolyRoomBridge): boolean;

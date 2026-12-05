@@ -153,6 +153,20 @@ export const CASH_GIFT_TEMPLATES: readonly string[] = [
   '{donor} vui vẻ mở ví tặng ngay {amount} cho {requester} vì {reason}',
 ];
 
+// ============================================================================
+// 9. TYPE: PHẠT TÙ NHÂN (khi Admin bay tới ô Tù và chọn phạt các tù nhân đang bị giam)
+// ============================================================================
+export const PRISON_PUNISH_REASONS: readonly string[] = [
+  'ngồi trong tù mà vẫn cười nói ồn ào',
+  'tội ở tù nhưng không chịu nộp phí nội trú',
+  'dám trốn việc quét sân nhà tù Quy Nhơn',
+  'cải tạo chưa tốt nên cần dạy dỗ thêm',
+  'nghi vấn bàn mưu vượt ngục trái phép',
+  'nhìn mặt trong song sắt vẫn còn hơi vênh',
+  'tội ở tù lâu quá làm chật chỗ khách VIP',
+  'kiểm tra đột xuất phát hiện tàng trữ đồ ăn vặt',
+];
+
 export function pickRandomFrom(list: readonly string[], fallback: string): string {
   if (!list.length) return fallback;
   return list[Math.floor(Math.random() * list.length)] || fallback;

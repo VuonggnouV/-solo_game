@@ -40,7 +40,8 @@ export interface BoardFlyAnim {
   xPct: number;
   yPct: number;
   angleDeg: number;
-  phase: 'charge' | 'fly';
+  phase: 'charge' | 'fly' | 'tornado_charge' | 'tornado_move' | 'tornado_unmorph';
+  morphProgress?: number;
 }
 
 export interface BoardKickImpact {
@@ -87,6 +88,27 @@ export interface BoardPinballAnim {
   bombs: BoardPinballBomb[];
   victims: BoardPinballVictim[];
   sparks: BoardPinballSpark[];
+}
+
+export interface BoardPrisonPunishAnim {
+  id: number;
+  punisherId: string;
+  punisherX: number;
+  punisherY: number;
+  punisherGlow: boolean;
+  prisoners: {
+    playerId: string;
+    xPct: number;
+    yPct: number;
+    scale: number;
+    shaking: boolean;
+  }[];
+  hits: {
+    key: number;
+    xPct: number;
+    yPct: number;
+    icon: string;
+  }[];
 }
 
 interface PositionedTile {
@@ -517,6 +539,7 @@ function getTileCoords(tileId: number): { row: number; col: number } {
                 @for (grp of eventHistoryGroups(); track $index; let first = $first) {
                   <div
                     class="rounded-xl border-[1.5px] px-2 py-1.5 text-[10px] sm:text-[11px] leading-snug font-semibold transition-all"
+                    [class.mono-luxury-silver-history]="luxuryPlayerId() && grp.playerId === luxuryPlayerId()"
                     [style.background-color]="grp.lightBg"
                     [style.border-color]="grp.hex"
                     [class.shadow-[0_2px_0_rgba(15,23,42,0.2)]]="first"
@@ -856,7 +879,7 @@ function getTileCoords(tileId: number): { row: number; col: number } {
             </div>
           }
 
-          <!-- Path-Following Rocket Fly Overlay (1s charge flash -> accelerating rocket flight) -->
+          <!-- Path-Following Rocket Fly & Full-Lap Tornado Overlay -->
           @if (positionedFlyAnim(); as fa) {
             <div
               class="absolute -translate-x-1/2 -translate-y-1/2 pointer-events-none"
@@ -872,6 +895,67 @@ function getTileCoords(tileId: number): { row: number; col: number } {
                     <circle cx="12" cy="7" r="4.5" [attr.fill]="fa.colorHex" stroke="#0F172A" stroke-width="2" />
                     <path d="M5 20c0-4.2 3.1-7.5 7-7.5s7 3.3 7 7.5H5z" [attr.fill]="fa.colorHex" stroke="#0F172A" stroke-width="2" />
                   </svg>
+                </div>
+              } @else if (fa.phase === 'tornado_charge' || fa.phase === 'tornado_move' || fa.phase === 'tornado_unmorph') {
+                @let mp = fa.phase === 'tornado_move' ? 1 : (fa.morphProgress ?? 0);
+                @let pawnOpacity = fa.phase === 'tornado_move' ? 0 : (mp < 0.45 ? 1 : (mp > 0.82 ? 0 : 1 - (mp - 0.45) / 0.37));
+                @let vortexOpacity = fa.phase === 'tornado_move' ? 1 : (mp < 0.3 ? 0 : (mp > 0.78 ? 1 : (mp - 0.3) / 0.48));
+                <div class="relative flex items-center justify-center">
+                  <!-- Swirling wind aura -->
+                  <span
+                    class="pointer-events-none absolute -inset-3 rounded-full bg-sky-300/50 blur-md"
+                    [style.opacity]="0.35 + mp * 0.65"
+                  ></span>
+
+                  <!-- Spinning pawn that morphs into / out of the tornado -->
+                  @if (pawnOpacity > 0.02) {
+                    <svg
+                      viewBox="0 0 24 24"
+                      class="relative z-10 h-9 w-9 sm:h-11 sm:w-11 drop-shadow-[0_4px_6px_rgba(15,23,42,0.85)]"
+                      [style.opacity]="pawnOpacity"
+                      [style.transform]="'scale(' + (1.0 + mp * 0.35) + ') rotate(' + fa.angleDeg + 'deg)'"
+                    >
+                      <circle cx="12" cy="7" r="4.5" [attr.fill]="fa.colorHex" stroke="#0F172A" stroke-width="2" />
+                      <path d="M5 20c0-4.2 3.1-7.5 7-7.5s7 3.3 7 7.5H5z" [attr.fill]="fa.colorHex" stroke="#0F172A" stroke-width="2" />
+                    </svg>
+                  }
+
+                  <!-- Swirling Tornado Vortex SVG -->
+                  @if (vortexOpacity > 0.02) {
+                    <svg
+                      viewBox="0 0 64 64"
+                      class="pointer-events-none absolute z-20 h-14 w-14 sm:h-16 sm:w-16 drop-shadow-[0_0_10px_rgba(56,189,248,0.85)]"
+                      [style.opacity]="vortexOpacity"
+                      [style.transform]="'scale(' + (0.75 + mp * 0.4) + ') rotate(' + fa.angleDeg + 'deg)'"
+                      aria-hidden="true"
+                    >
+                      <path
+                        d="M32 6 C48 6, 58 18, 56 33 C54 47, 42 57, 27 56 C15 55, 7 45, 8 33"
+                        fill="none"
+                        stroke="#38BDF8"
+                        stroke-width="4.5"
+                        stroke-linecap="round"
+                      />
+                      <path
+                        d="M32 13 C44 13, 51 22, 49 33 C47 43, 38 49, 28 48 C19 47, 14 40, 15 31"
+                        fill="none"
+                        stroke="#F8FAFC"
+                        stroke-width="4"
+                        stroke-linecap="round"
+                      />
+                      <path
+                        d="M32 20 C39 20, 44 25, 43 32 C42 39, 36 43, 29 42 C23 41, 20 36, 21 30"
+                        fill="none"
+                        stroke="#0EA5E9"
+                        stroke-width="3.5"
+                        stroke-linecap="round"
+                      />
+                      <circle cx="32" cy="32" r="5" fill="#E0F2FE" stroke="#0284C7" stroke-width="2" />
+                      <circle cx="11" cy="18" r="2.2" fill="#FDE047" />
+                      <circle cx="53" cy="46" r="2" fill="#BAE6FD" />
+                      <circle cx="48" cy="14" r="1.8" fill="#FFFFFF" />
+                    </svg>
+                  }
                 </div>
               } @else {
                 <!-- Unified rotated rocket assembly: +X is forward, flame centered directly beneath feet -->
@@ -1037,6 +1121,93 @@ function getTileCoords(tileId: number): { row: number; col: number } {
               </div>
             }
           }
+
+          <!-- On-Board Pawn Silver Transformation Burst (visible to everyone!) -->
+          @if (positionedTransformAnim(); as ta) {
+            <div
+              class="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2"
+              [style.left.%]="ta.xPct"
+              [style.top.%]="ta.yPct"
+            >
+              <div class="animate-mono-pawn-transform-ring h-12 w-12 sm:h-14 sm:w-14 rounded-full border-[3px] border-white bg-slate-200/65 shadow-[0_0_20px_rgba(255,255,255,1)]"></div>
+            </div>
+            <div
+              class="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2"
+              [style.left.%]="ta.xPct"
+              [style.top.%]="ta.yPct"
+            >
+              <div class="animate-mono-pawn-transform-pop relative flex items-center justify-center">
+                <span class="pointer-events-none absolute -inset-2 rounded-full bg-white/80 blur-sm"></span>
+                <svg viewBox="0 0 24 24" class="relative z-10 h-8 w-8 sm:h-10 sm:w-10 drop-shadow-[0_0_8px_rgba(255,255,255,1)]">
+                  <circle cx="12" cy="7" r="4.5" fill="#E2E8F0" stroke="#0F172A" stroke-width="2" />
+                  <path d="M5 20c0-4.2 3.1-7.5 7-7.5s7 3.3 7 7.5H5z" fill="#E2E8F0" stroke="#0F172A" stroke-width="2" />
+                </svg>
+              </div>
+            </div>
+            <div
+              class="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 select-none animate-mono-kick-impact text-2xl sm:text-3xl"
+              [style.left.%]="ta.xPct"
+              [style.top.%]="ta.yPct - 3.5"
+            >
+              ✨
+            </div>
+          }
+
+          <!-- Center-Board Prison Punishment Beatdown Overlay -->
+          @if (positionedPrisonPunishAnim(); as pp) {
+            <!-- Punished Prisoners at center (flung out -> shaken during 2s beatdown -> kicked 1 by 1 into Jail) -->
+            @for (pr of pp.prisoners; track pr.playerId) {
+              <div
+                class="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2"
+                [style.left.%]="pr.xPct"
+                [style.top.%]="pr.yPct"
+              >
+                <div
+                  class="relative flex items-center justify-center"
+                  [class.animate-mono-admin-hold]="pr.shaking"
+                  [style.transform]="'scale(' + pr.scale + ')'"
+                >
+                  <span class="pointer-events-none absolute -inset-1.5 rounded-full bg-rose-500/45 blur-[5px]"></span>
+                  <svg viewBox="0 0 24 24" class="relative z-10 h-9 w-9 sm:h-11 sm:w-11 drop-shadow-[0_4px_6px_rgba(15,23,42,0.9)]">
+                    <circle cx="12" cy="7" r="4.5" [attr.fill]="pr.colorHex" stroke="#0F172A" stroke-width="2" />
+                    <path d="M5 20c0-4.2 3.1-7.5 7-7.5s7 3.3 7 7.5H5z" [attr.fill]="pr.colorHex" stroke="#0F172A" stroke-width="2" />
+                  </svg>
+                </div>
+              </div>
+            }
+
+            <!-- Admin Punisher hovering above (glows 0.5s -> unleashes 2s combo -> kicks each prisoner back to Jail) -->
+            <div
+              class="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2"
+              [style.left.%]="pp.punisherX"
+              [style.top.%]="pp.punisherY"
+            >
+              <div
+                class="relative flex items-center justify-center"
+                [class.animate-mono-rocket-charge]="pp.punisherGlow"
+              >
+                <span
+                  class="pointer-events-none absolute -inset-3 rounded-full blur-md"
+                  [class]="pp.punisherGlow ? 'bg-amber-300/90' : 'bg-white/75'"
+                ></span>
+                <svg viewBox="0 0 24 24" class="relative z-10 h-10 w-10 sm:h-12 sm:w-12 drop-shadow-[0_4px_8px_rgba(15,23,42,0.9)]">
+                  <circle cx="12" cy="7" r="4.5" [attr.fill]="pp.punisherColorHex" stroke="#0F172A" stroke-width="2" />
+                  <path d="M5 20c0-4.2 3.1-7.5 7-7.5s7 3.3 7 7.5H5z" [attr.fill]="pp.punisherColorHex" stroke="#0F172A" stroke-width="2" />
+                </svg>
+              </div>
+            </div>
+
+            <!-- Rapid Punch / Kick / Claw / Scratch Effects -->
+            @for (h of pp.hits; track h.key) {
+              <div
+                class="pointer-events-none absolute select-none animate-mono-kick-impact text-2xl sm:text-4xl drop-shadow-[0_2px_4px_rgba(15,23,42,0.8)]"
+                [style.left.%]="h.xPct"
+                [style.top.%]="h.yPct"
+              >
+                {{ h.icon }}
+              </div>
+            }
+          }
         </div>
 
         <!-- BLINKING "SUY NGHĨ LẠI?" SPEECH BUBBLE ON SKIPPED TILE DURING TURN_END -->
@@ -1091,6 +1262,9 @@ export class MonopolyBoardComponent {
   readonly pinballAnim = input<BoardPinballAnim | null>(null);
   readonly tilePickMode = input<boolean>(false);
   readonly canRequestBuyout = input<boolean>(false);
+  readonly luxuryPlayerId = input<string | null>(null);
+  readonly transformAnim = input<{ id: number; playerId: string; tileId: number } | null>(null);
+  readonly prisonPunishAnim = input<BoardPrisonPunishAnim | null>(null);
 
   private lastTouchEndAt = 0;
   private touchMoved = false;
@@ -1138,14 +1312,15 @@ export class MonopolyBoardComponent {
 
     const active = s.players[s.currentTurnIndex];
     if (!active) return null;
+    const isLux = this.luxuryPlayerId() === active.id;
     const def = getTokenColorDef(active.tokenColor);
 
     return {
       prefix: null as string | null,
-      name: active.name,
+      name: isLux && !active.name.includes('🕶️') ? `${active.name} 🕶️` : active.name,
       amount: null as string | null,
-      colorHex: def.hex,
-      bgHex: def.lightBg,
+      colorHex: isLux ? '#E2E8F0' : def.hex,
+      bgHex: isLux ? '#F8FAFC' : def.lightBg,
     };
   });
 
@@ -1220,12 +1395,13 @@ export class MonopolyBoardComponent {
         const matchedText = match[0];
         const player = players.find((p) => p.name === matchedText);
         if (player) {
+          const isLux = this.luxuryPlayerId() === player.id;
           const def = getTokenColorDef(player.tokenColor);
           segments.push({
             text: '',
-            playerName: player.name,
-            playerColorHex: def.hex,
-            playerLightBg: def.lightBg,
+            playerName: isLux && !player.name.includes('🕶️') ? `${player.name} 🕶️` : player.name,
+            playerColorHex: isLux ? '#E2E8F0' : def.hex,
+            playerLightBg: isLux ? '#F8FAFC' : def.lightBg,
             boldCard: false,
           });
         } else {
@@ -1310,7 +1486,8 @@ export class MonopolyBoardComponent {
         msg.includes('nhưng không trả ') ||
         msg.includes(' vào tù vì ') ||
         msg.includes('bước ra khỏi tù vì ') ||
-        msg.includes('vượt ngục ');
+        msg.includes('vượt ngục ') ||
+        msg.includes(' lôi ra phạt vì ');
       // Detect leading player owner of this log line
       let owner: MonopolyPlayer | null = null;
       for (const p of players) {
@@ -1324,16 +1501,21 @@ export class MonopolyBoardComponent {
       }
 
       const ownerId = owner?.id ?? null;
+      const isLuxOwner = Boolean(ownerId && this.luxuryPlayerId() === ownerId);
       const def = owner ? getTokenColorDef(owner.tokenColor) : null;
 
       // Ensure unified group for consecutive lines of the same player (NO splitting into separate cards!)
       let grp = groups[groups.length - 1];
       if (!grp || grp.playerId !== ownerId) {
+        const displayName =
+          owner && isLuxOwner && !owner.name.includes('🕶️')
+            ? `${owner.name} 🕶️`
+            : (owner?.name ?? '');
         grp = {
           playerId: ownerId,
-          playerName: owner?.name ?? '',
-          hex: def?.hex ?? '#CBD5E1',
-          lightBg: def?.lightBg ?? '#F8FAFC',
+          playerName: displayName,
+          hex: isLuxOwner ? '#E2E8F0' : (def?.hex ?? '#CBD5E1'),
+          lightBg: isLuxOwner ? '#F8FAFC' : (def?.lightBg ?? '#F8FAFC'),
           rolls: [{ rollBadge: null, lines: [] }],
         };
         groups.push(grp);
@@ -1426,6 +1608,7 @@ export class MonopolyBoardComponent {
     const hiddenKick = this.kickAnim()?.kickerId ?? null;
     const ja = this.jailAnim();
     const pa = this.pinballAnim();
+    const pp = this.prisonPunishAnim();
     const hiddenJail = new Set<string>();
     if (ja) {
       hiddenJail.add(ja.playerId);
@@ -1433,6 +1616,10 @@ export class MonopolyBoardComponent {
     }
     if (pa) {
       for (const v of pa.victims) hiddenJail.add(v.playerId);
+    }
+    if (pp) {
+      hiddenJail.add(pp.punisherId);
+      for (const pr of pp.prisoners) hiddenJail.add(pr.playerId);
     }
     return this.alivePlayers().filter(
       (p) =>
@@ -1478,6 +1665,7 @@ export class MonopolyBoardComponent {
     const hiddenKick = this.kickAnim()?.kickerId ?? null;
     const ja = this.jailAnim();
     const pa = this.pinballAnim();
+    const pp = this.prisonPunishAnim();
     const hiddenJail = new Set<string>();
     if (ja) {
       hiddenJail.add(ja.playerId);
@@ -1485,6 +1673,10 @@ export class MonopolyBoardComponent {
     }
     if (pa) {
       for (const v of pa.victims) hiddenJail.add(v.playerId);
+    }
+    if (pp) {
+      hiddenJail.add(pp.punisherId);
+      for (const pr of pp.prisoners) hiddenJail.add(pr.playerId);
     }
     return this.alivePlayers().filter(
       (p) =>
@@ -1751,7 +1943,8 @@ export class MonopolyBoardComponent {
     const fa = this.flyAnim();
     if (!fa) return null;
     const player = this.state().players.find((p) => p.id === fa.playerId);
-    const colorHex = player ? getTokenColorDef(player.tokenColor).hex : '#10B981';
+    const isLux = this.luxuryPlayerId() === fa.playerId;
+    const colorHex = isLux ? '#E2E8F0' : (player ? getTokenColorDef(player.tokenColor).hex : '#10B981');
     return {
       ...fa,
       colorHex,
@@ -1763,7 +1956,8 @@ export class MonopolyBoardComponent {
     if (!ka) return null;
     const players = this.state().players;
     const kicker = players.find((p) => p.id === ka.kickerId);
-    const colorHex = kicker ? getTokenColorDef(kicker.tokenColor).hex : '#F97316';
+    const isLuxKicker = this.luxuryPlayerId() === ka.kickerId;
+    const colorHex = isLuxKicker ? '#E2E8F0' : (kicker ? getTokenColorDef(kicker.tokenColor).hex : '#F97316');
     const zoomedVictims = ka.zoomedVictims.map((v) => {
       const p = players.find((x) => x.id === v.playerId);
       return {
@@ -1792,6 +1986,42 @@ export class MonopolyBoardComponent {
     return {
       ...pa,
       victims,
+    };
+  });
+
+  readonly positionedTransformAnim = computed(() => {
+    const ta = this.transformAnim();
+    if (!ta) return null;
+    const c = getTileCoords(ta.tileId);
+    return {
+      ...ta,
+      xPct: ((c.col - 0.5) / 11) * 100,
+      yPct: ((c.row - 0.5) / 11) * 100,
+    };
+  });
+
+  readonly positionedPrisonPunishAnim = computed(() => {
+    const pp = this.prisonPunishAnim();
+    if (!pp) return null;
+    const players = this.state().players;
+    const punisher = players.find((p) => p.id === pp.punisherId);
+    const isLux = this.luxuryPlayerId() === pp.punisherId;
+    const punisherColorHex = isLux
+      ? '#E2E8F0'
+      : punisher
+        ? getTokenColorDef(punisher.tokenColor).hex
+        : '#F97316';
+    const prisoners = pp.prisoners.map((pr) => {
+      const p = players.find((x) => x.id === pr.playerId);
+      return {
+        ...pr,
+        colorHex: p ? getTokenColorDef(p.tokenColor).hex : '#2563EB',
+      };
+    });
+    return {
+      ...pp,
+      punisherColorHex,
+      prisoners,
     };
   });
 
@@ -1861,6 +2091,7 @@ export class MonopolyBoardComponent {
   }
 
   tokenHex(p: MonopolyPlayer): string {
+    if (this.luxuryPlayerId() === p.id) return '#E2E8F0';
     return getTokenColorDef(p.tokenColor).hex;
   }
 

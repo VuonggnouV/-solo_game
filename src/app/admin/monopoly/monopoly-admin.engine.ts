@@ -25,6 +25,7 @@ import {
   CASH_GIFT_REASONS,
   CASH_GIFT_TEMPLATES,
   JAIL_PRISON_BREAK_REASONS,
+  PRISON_PUNISH_REASONS,
   RENT_SKIP_EXCUSES,
   SAME_TILE_KICK_REASONS,
   pickRandomFrom,
@@ -71,12 +72,22 @@ export interface AdminPendingSameTileKick {
   diceSum: number;
 }
 
+export interface AdminPrisonPunishAnim {
+  seq: number;
+  punisherId: string;
+  prisonerIds: string[];
+  fineAmount: number;
+}
+
 export interface AdminMonopolyExtState {
+  adminModeEnabled?: boolean;
+  adminTransformSeq?: number;
   pendingRent?: AdminPendingRent | null;
   pendingJailEscape?: AdminPendingJailEscape | null;
   pendingBuyout?: AdminPendingBuyout | null;
   pendingCashGift?: AdminPendingCashGift | null;
   pendingSameTileKick?: AdminPendingSameTileKick | null;
+  lastPrisonPunishAnim?: AdminPrisonPunishAnim | null;
   diceSpinning?: boolean;
   diceFaceIcon?: string | null;
 }
@@ -94,6 +105,33 @@ function cloneState(state: MonopolyGameState): MonopolyGameState {
 
 export function getAdminExt(state: MonopolyGameState | null | undefined): AdminMonopolyExtState {
   return ((state?.extData?.['admin'] as AdminMonopolyExtState | undefined) ?? {});
+}
+
+export function isAdminModeActive(state: MonopolyGameState | null | undefined): boolean {
+  return Boolean(getAdminExt(state).adminModeEnabled);
+}
+
+export function getActiveLuxuryAdminPlayerId(state: MonopolyGameState | null | undefined): string | null {
+  if (!state || !isAdminModeActive(state)) return null;
+  const admin = state.players.find((p) => isHackerAdminPlayer(p));
+  return admin?.id ?? null;
+}
+
+export function setAdminModeEnabled(
+  state: MonopolyGameState,
+  playerId: string,
+  enabled: boolean
+): MonopolyGameState {
+  const player = state.players.find((p) => p.id === playerId);
+  if (!player || !isHackerAdminPlayer(player)) return state;
+  const next = cloneState(state);
+  const prevSeq = getAdminExt(next).adminTransformSeq ?? 0;
+  setAdminExt(next, {
+    adminModeEnabled: enabled,
+    ...(enabled ? { adminTransformSeq: prevSeq + 1 } : { diceSpinning: false, diceFaceIcon: null }),
+  });
+  next.version = (next.version ?? 0) + 1;
+  return next;
 }
 
 function setAdminExt(state: MonopolyGameState, patch: Partial<AdminMonopolyExtState>): void {
@@ -167,11 +205,14 @@ function setDebtOrContinueLocal(
 
 export function onAdminMatchStart(state: MonopolyGameState): void {
   setAdminExt(state, {
+    adminModeEnabled: false,
+    adminTransformSeq: 0,
     pendingRent: null,
     pendingJailEscape: null,
     pendingBuyout: null,
     pendingCashGift: null,
     pendingSameTileKick: null,
+    lastPrisonPunishAnim: null,
     diceSpinning: false,
     diceFaceIcon: null,
   });
@@ -259,7 +300,7 @@ export function interceptAdminNormalLanding(
   player: MonopolyPlayer,
   ctx: MonopolyTileLandingHookContext
 ): boolean {
-  if (ctx.autoEnd || !isHackerAdminPlayer(player)) return false;
+  if (ctx.autoEnd || !isAdminModeActive(state) || !isHackerAdminPlayer(player)) return false;
   const victims = state.players.filter(
     (p) => p.id !== player.id && !p.bankrupt && !p.isJailed && p.position === ctx.tileId
   );
@@ -336,7 +377,7 @@ export function interceptAdminRentIfNeeded(
   player: MonopolyPlayer,
   ctx: MonopolyRentHookContext
 ): boolean {
-  if (ctx.autoEnd || !isHackerAdminPlayer(player)) return false;
+  if (ctx.autoEnd || !isAdminModeActive(state) || !isHackerAdminPlayer(player)) return false;
 
   setAdminExt(state, {
     pendingRent: {
@@ -359,7 +400,7 @@ export function interceptAdminJailRollFail(
   player: MonopolyPlayer,
   ctx: MonopolyJailFailHookContext
 ): boolean {
-  if (ctx.isAfkAuto || !isHackerAdminPlayer(player)) return false;
+  if (ctx.isAfkAuto || !isAdminModeActive(state) || !isHackerAdminPlayer(player)) return false;
 
   setAdminExt(state, {
     pendingJailEscape: {
@@ -641,7 +682,8 @@ export function handleAdminPhaseTimeout(
 export function resolveAdminTeleport(
   state: MonopolyGameState,
   targetTileId: number,
-  now = Date.now()
+  now = Date.now(),
+  punishOpts?: { fineAmount: number; reason?: string }
 ): MonopolyGameState {
   if (state.status !== 'playing' || state.phase !== 'await_roll') return state;
   const next = cloneState(state);
@@ -692,6 +734,12 @@ export function resolveAdminTeleport(
     }
   }
 
+  // Snapshot existing jailed prisoners BEFORE visitors at tile 10 get blasted into jail
+  const existingPrisoners =
+    target === 10 && punishOpts
+      ? next.players.filter((p) => p.id !== player.id && !p.bankrupt && p.isJailed)
+      : [];
+
   const isFullLap = rawSteps === 0;
   const flySeq = (next.lastFlyAnim?.seq ?? 0) + 1;
   next.lastFlyAnim = {
@@ -705,8 +753,55 @@ export function resolveAdminTeleport(
 
   // Rocket crash bomb:
   // - Full-lap fly (picking own current tile): fly straight 1 lap & ram EVERY player on the board!
-  // - Normal fly: blast anyone standing on the destination tile into Jail via pinball bounce!
+  // - Normal fly: blast anyone standing on the destination tile (including Jail visitors!) into Jail via pinball bounce!
   triggerRocketCrashPinballJail(next, player, fromPos, isFullLap);
+
+  // Prison punishment (ONLY for prisoners who were ALREADY in Jail before this arrival!)
+  if (existingPrisoners.length > 0 && punishOpts) {
+    const fineReq = Math.max(0, Math.round(punishOpts.fineAmount));
+    let totalCollected = 0;
+    for (const pris of existingPrisoners) {
+      const actualFine = Math.min(fineReq, Math.max(0, pris.cash));
+      if (actualFine > 0) {
+        pris.cash -= actualFine;
+        totalCollected += actualFine;
+        pushMoneyDelta(next, pris.id, -actualFine);
+      }
+    }
+    if (totalCollected > 0) {
+      player.cash += totalCollected;
+      pushMoneyDelta(next, player.id, totalCollected);
+    }
+
+    const reason =
+      punishOpts.reason?.trim() ||
+      pickRandomFrom(PRISON_PUNISH_REASONS, 'ngồi trong tù mà vẫn cười nói ồn ào');
+    const names = existingPrisoners.map((p) => p.name);
+    const prisonerListText =
+      names.length === 1
+        ? names[0]
+        : `${names.slice(0, -1).join(', ')} và ${names[names.length - 1]}`;
+    const fineSuffix =
+      fineReq > 0
+        ? names.length > 1
+          ? ` và tịch thu mỗi người ${formatMonopolyMoney(fineReq)}`
+          : ` và tịch thu ${formatMonopolyMoney(fineReq)}`
+        : '';
+    pushEventLogLine(
+      next,
+      `${prisonerListText} đang ở tù bị ${player.name} lôi ra phạt vì ${reason}${fineSuffix}.`
+    );
+
+    const prevSeq = getAdminExt(next).lastPrisonPunishAnim?.seq ?? 0;
+    setAdminExt(next, {
+      lastPrisonPunishAnim: {
+        seq: prevSeq + 1,
+        punisherId: player.id,
+        prisonerIds: existingPrisoners.map((p) => p.id),
+        fineAmount: fineReq,
+      },
+    });
+  }
 
   const virtualDiceSum = Math.floor(Math.random() * 11) + 2;
   resolveLandingForPlayer(next, player, virtualDiceSum, now, { isTeleport: true });

@@ -519,6 +519,77 @@ import {
       </div>
     }
 
+    <!-- MODAL J: PRISON PUNISHMENT DECISION (WHEN FLYING TO JAIL WITH PRISONERS INSIDE) -->
+    @if (prisonPunishDraftOpen() && jailedPrisonersList().length > 0) {
+      <div
+        class="fixed inset-0 z-[67] flex items-center justify-center bg-slate-900/65 p-3 backdrop-blur-xs"
+        (click)="onClosePrisonPunishDraft()"
+      >
+        <div
+          class="mono-card animate-pop-in w-[92vw] max-w-sm overflow-hidden bg-white"
+          (click)="$event.stopPropagation()"
+        >
+          <div class="flex items-center justify-between border-b-2 border-slate-900 bg-orange-400 px-4 py-3 text-slate-950">
+            <div class="min-w-0">
+              <div class="text-[10px] font-black uppercase tracking-wider">⛓️ Quyền tối cao • Nhà tù</div>
+              <h3 class="truncate text-base font-black">Phạt tù nhân đang bị giam?</h3>
+            </div>
+            <button
+              type="button"
+              (click)="onClosePrisonPunishDraft()"
+              class="shrink-0 rounded-lg border-2 border-slate-900 bg-white px-2 py-0.5 text-xs font-black text-slate-900 hover:bg-slate-100"
+            >
+              ✕
+            </button>
+          </div>
+
+          <div class="p-4 space-y-3 text-sm font-bold text-slate-800">
+            <p class="text-xs sm:text-sm font-bold text-slate-700 leading-relaxed">
+              Hiện đang có <strong class="text-rose-600">{{ jailedPrisonerNames() }}</strong> ở trong tù. Bạn có muốn lôi ra giữa bàn cờ dạy dỗ & tịch thu tiền không?
+            </p>
+
+            <div class="rounded-xl border-2 border-slate-900 bg-amber-50 p-3 space-y-1.5">
+              <label class="block text-[11px] font-black uppercase tracking-wide text-slate-700">
+                Số tiền tịch thu mỗi người (đơn vị: k)
+              </label>
+              <div class="flex items-center gap-2">
+                <input
+                  type="number"
+                  min="0"
+                  step="10"
+                  [value]="prisonFineInput()"
+                  (input)="onPrisonFineInput($event)"
+                  class="w-full rounded-xl border-2 border-slate-900 bg-white px-3 py-2 font-mono text-base font-black text-slate-950 focus:outline-none focus:ring-2 focus:ring-orange-400"
+                />
+                <span class="shrink-0 rounded-lg border-2 border-slate-900 bg-amber-300 px-2.5 py-2 font-mono text-sm font-black text-slate-950">
+                  {{ prisonFineInput() === 0 ? '0đ' : money(prisonFineInput()) }}
+                </span>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                (click)="onConfirmPrisonPunish(false)"
+                [disabled]="busy()"
+                class="mono-candy-btn bg-slate-200 text-sm text-slate-900"
+              >
+                Không (chỉ bay tới)
+              </button>
+              <button
+                type="button"
+                (click)="onConfirmPrisonPunish(true)"
+                [disabled]="busy()"
+                class="mono-candy-btn bg-rose-500 text-sm text-white"
+              >
+                👊 Có, phạt luôn!
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    }
+
     <!-- MODAL G: DONOR FORCED-ACCEPT POPUP (2 BUTTONS: GREEN & RED, BOTH SAY "ĐỒNG Ý"!) -->
     @if (showDonorCashGiftModal() && pendingCashGift(); as pg) {
       <div class="fixed inset-0 z-[68] flex items-center justify-center bg-slate-900/65 p-3 backdrop-blur-xs">
@@ -579,9 +650,13 @@ export class MonopolyAdminModalsComponent {
   readonly closeBuyoutDraft = input<(() => void) | null>(null);
   readonly cashGiftDraftTargetId = input<string | null>(null);
   readonly closeCashGiftDraft = input<(() => void) | null>(null);
+  readonly prisonPunishDraftOpen = input<boolean>(false);
+  readonly closePrisonPunishDraft = input<(() => void) | null>(null);
+  readonly confirmPrisonTeleport = input<((punishOpts?: { fineAmount: number; reason?: string }) => void) | null>(null);
 
   readonly buyoutOfferPrice = signal<number>(0);
   readonly cashGiftAmount = signal<number>(0);
+  readonly prisonFineInput = signal<number>(100);
   private lastDraftTileId: number | null = null;
   private lastCashGiftTargetId: string | null = null;
 
@@ -705,6 +780,19 @@ export class MonopolyAdminModalsComponent {
       .map((id) => this.playerNameById(id))
       .filter(Boolean)
       .join(', ');
+  });
+
+  readonly jailedPrisonersList = computed(() => {
+    const st = this.state();
+    const myId = this.bridge().getMyPlayerId();
+    if (!st) return [];
+    return st.players.filter((p) => p.id !== myId && !p.bankrupt && p.isJailed);
+  });
+
+  readonly jailedPrisonerNames = computed(() => {
+    const names = this.jailedPrisonersList().map((p) => p.name);
+    if (names.length <= 1) return names[0] ?? '';
+    return `${names.slice(0, -1).join(', ')} và ${names[names.length - 1]}`;
   });
 
   private isMyAdminTurn(): boolean {
@@ -887,6 +975,27 @@ export class MonopolyAdminModalsComponent {
       ? pickRandomFrom(SAME_TILE_KICK_REASONS, 'đứng lù lù giữa đường nhìn thấy ghét')
       : '';
     await this.bridge().commitState(resolveAdminSameTileKick(st, shouldKick, reason));
+  }
+
+  onClosePrisonPunishDraft(): void {
+    this.bridge().playClick();
+    this.closePrisonPunishDraft()?.();
+  }
+
+  onPrisonFineInput(event: Event): void {
+    const raw = Number((event.target as HTMLInputElement).value);
+    if (!Number.isNaN(raw)) {
+      this.prisonFineInput.set(Math.max(0, Math.round(raw)));
+    }
+  }
+
+  onConfirmPrisonPunish(shouldPunish: boolean): void {
+    this.bridge().playClick();
+    if (shouldPunish) {
+      this.confirmPrisonTeleport()?.({ fineAmount: this.prisonFineInput() });
+    } else {
+      this.confirmPrisonTeleport()?.();
+    }
   }
 
   tileById(tileId: number) {
