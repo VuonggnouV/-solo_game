@@ -7,20 +7,25 @@ import {
   JAIL_LIKE_TO_LEAVE_REASONS,
   JAIL_OWNER_REASONS,
   RENT_SKIP_EXCUSES,
+  SAME_TILE_KICK_REASONS,
   pickRandomFrom,
 } from './monopoly-admin.config';
 import {
   ADMIN_PHASE_JAIL_ESCAPE,
   ADMIN_PHASE_JAIL_OWNER,
   ADMIN_PHASE_RENT_DECISION,
+  ADMIN_PHASE_SAME_TILE_KICK,
   getAdminExt,
+  requestAdminCashGift,
   requestAdminPropertyBuyout,
+  resolveAdminCashGift,
   resolveAdminJailEscapeBreakout,
   resolveAdminJailEscapeStay,
   resolveAdminJailOwner,
   resolveAdminPropertyBuyout,
   resolveAdminRentPay,
   resolveAdminRentSkip,
+  resolveAdminSameTileKick,
 } from './monopoly-admin.engine';
 
 @Component({
@@ -230,6 +235,12 @@ import {
                 <span class="text-slate-600">Giá đất gốc:</span>
                 <span class="font-mono font-black text-emerald-700">{{ money(bd.maxPrice) }}</span>
               </div>
+              <div class="flex items-center justify-between gap-2 pt-1 text-xs">
+                <span class="font-black text-slate-800">Tiền mặt của bạn:</span>
+                <span class="rounded-lg border-2 border-slate-900 bg-amber-300 px-2 py-0.5 font-mono text-xs font-black text-slate-950 shadow-[0_2px_0_#0F172A]">
+                  {{ money(bd.myCash) }}
+                </span>
+              </div>
             </div>
 
             <!-- Price Display + Slider with - / + buttons on both sides -->
@@ -355,6 +366,207 @@ import {
         </div>
       </div>
     }
+
+    <!-- MODAL F: ADMIN "XIN TIỀN" OFFER SLIDER POPUP (CLICK ON OTHER PLAYER CARD) -->
+    @if (cashGiftDraftInfo(); as cg) {
+      <div
+        class="fixed inset-0 z-[66] flex items-center justify-center bg-slate-900/65 p-3 backdrop-blur-xs"
+        (click)="onCloseCashGiftDraft()"
+      >
+        <div
+          class="mono-card animate-pop-in w-[92vw] max-w-sm overflow-hidden bg-white"
+          (click)="$event.stopPropagation()"
+        >
+          <div class="flex items-center justify-between border-b-2 border-slate-900 bg-gradient-to-r from-pink-300 via-rose-200 to-pink-300 px-4 py-3 text-slate-950">
+            <div class="min-w-0">
+              <div class="text-[10px] font-black uppercase tracking-wider text-pink-800">
+                💖 Xin tiền tình thương
+              </div>
+              <h3 class="truncate text-base font-black text-slate-950">{{ cg.targetName }}</h3>
+            </div>
+            <button
+              type="button"
+              (click)="onCloseCashGiftDraft()"
+              class="shrink-0 rounded-lg border-2 border-slate-900 bg-white px-2 py-0.5 text-xs font-black text-slate-900 hover:bg-slate-100"
+            >
+              ✕
+            </button>
+          </div>
+
+          <div class="p-4 space-y-3 text-sm font-bold text-slate-800">
+            <div class="flex items-center justify-between gap-2 rounded-xl border-2 border-slate-900 bg-pink-50/80 px-3 py-2 text-xs">
+              <span class="font-black text-slate-800">Tiền mặt của {{ cg.targetName }}:</span>
+              <span class="rounded-lg border-2 border-slate-900 bg-amber-300 px-2 py-0.5 font-mono text-xs font-black text-slate-950 shadow-[0_2px_0_#0F172A]">
+                {{ money(cg.maxCash) }}
+              </span>
+            </div>
+
+            <!-- Amount Display + Slider with - / + buttons on both sides -->
+            <div class="rounded-xl border-2 border-pink-300 bg-white p-3 space-y-2.5">
+              <div class="text-center">
+                <div class="text-[10px] font-black uppercase tracking-wider text-pink-500">
+                  Số tiền muốn xin
+                </div>
+                <div class="font-mono text-2xl font-black text-pink-600">
+                  {{ money(cg.effectiveAmount) }}
+                </div>
+              </div>
+
+              <div class="flex items-center gap-2">
+                <button
+                  type="button"
+                  (click)="adjustCashGiftAmount(-10)"
+                  [disabled]="cg.effectiveAmount <= cg.minAmount"
+                  class="mono-candy-btn mono-candy-btn-sm h-9 w-9 shrink-0 !px-0 bg-pink-200 text-lg text-slate-950 disabled:opacity-40"
+                >
+                  −
+                </button>
+                <input
+                  type="range"
+                  [min]="cg.minAmount"
+                  [max]="cg.maxCash"
+                  [step]="cg.maxCash >= 10 ? 10 : 1"
+                  [value]="cg.effectiveAmount"
+                  (input)="onCashGiftSliderInput($event)"
+                  class="h-2.5 w-full cursor-pointer accent-pink-500"
+                />
+                <button
+                  type="button"
+                  (click)="adjustCashGiftAmount(10)"
+                  [disabled]="cg.effectiveAmount >= cg.maxCash"
+                  class="mono-candy-btn mono-candy-btn-sm h-9 w-9 shrink-0 !px-0 bg-pink-200 text-lg text-slate-950 disabled:opacity-40"
+                >
+                  +
+                </button>
+              </div>
+
+              <div class="flex justify-between text-[10px] font-black text-slate-400 font-mono">
+                <span>{{ money(cg.minAmount) }}</span>
+                <span>{{ money(cg.maxCash) }}</span>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                (click)="onCloseCashGiftDraft()"
+                class="mono-candy-btn bg-slate-200 text-sm text-slate-900"
+              >
+                Hủy
+              </button>
+              <button
+                type="button"
+                (click)="onSubmitCashGift()"
+                [disabled]="busy() || cg.maxCash <= 0"
+                class="mono-candy-btn bg-pink-400 text-sm text-slate-950 hover:bg-pink-300"
+              >
+                💖 Xin tiền ngay
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    }
+
+    <!-- MODAL H: ADMIN NORMAL-ROLL SAME-TILE KICK DECISION -->
+    @if (showSameTileKickModal() && pendingSameTileKick(); as sk) {
+      <div class="fixed inset-0 z-[65] flex items-center justify-center bg-slate-900/65 p-3 backdrop-blur-xs">
+        <div class="mono-card animate-pop-in w-[92vw] max-w-sm overflow-hidden bg-white">
+          <div class="flex items-center justify-between border-b-2 border-slate-900 bg-orange-400 px-4 py-3 text-slate-950">
+            <div class="min-w-0">
+              <div class="text-[10px] font-black uppercase tracking-wider">🎭 Quyền tối cao • Chung ô</div>
+              <h3 class="truncate text-base font-black">
+                Đá {{ sameTileVictimNames() }} vào tù?
+              </h3>
+            </div>
+            <span
+              class="shrink-0 rounded-xl border-2 border-slate-900 px-2.5 py-1 font-mono text-sm font-black"
+              [class]="
+                (phaseCountdownSec() ?? 15) <= 5
+                  ? 'bg-rose-400 text-slate-950 animate-pulse'
+                  : 'bg-white text-slate-950'
+              "
+            >
+              {{ phaseCountdownSec() ?? 0 }}s
+            </span>
+          </div>
+
+          <div class="p-4 space-y-3 text-sm font-bold text-slate-800">
+            <p class="text-xs sm:text-sm font-bold text-slate-700">
+              Bạn vừa đi tới <strong>{{ tileById(sk.tileId).name }}</strong> và thấy <strong>{{ sameTileVictimNames() }}</strong> đang đứng ở đây. Có muốn đá vào tù luôn không?
+            </p>
+
+            <div class="grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                (click)="onSameTileKickDecision(false)"
+                [disabled]="busy()"
+                class="mono-candy-btn bg-slate-200 text-sm text-slate-900"
+              >
+                Tha cho nó
+              </button>
+              <button
+                type="button"
+                (click)="onSameTileKickDecision(true)"
+                [disabled]="busy()"
+                class="mono-candy-btn bg-rose-500 text-sm text-white"
+              >
+                Đá vào tù!
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    }
+
+    <!-- MODAL G: DONOR FORCED-ACCEPT POPUP (2 BUTTONS: GREEN & RED, BOTH SAY "ĐỒNG Ý"!) -->
+    @if (showDonorCashGiftModal() && pendingCashGift(); as pg) {
+      <div class="fixed inset-0 z-[68] flex items-center justify-center bg-slate-900/65 p-3 backdrop-blur-xs">
+        <div class="mono-card animate-pop-in w-[92vw] max-w-sm overflow-hidden border-pink-500 bg-white">
+          <div class="flex items-center justify-between border-b-2 border-slate-900 bg-gradient-to-r from-pink-300 via-rose-200 to-pink-300 px-4 py-3 text-slate-950">
+            <div class="min-w-0">
+              <div class="text-[10px] font-black uppercase tracking-wider text-pink-800">
+                💖 Lời năn nỉ xin tiền
+              </div>
+              <h3 class="truncate text-base font-black text-slate-950">
+                Chuyển khoản tình thương
+              </h3>
+            </div>
+            <span class="shrink-0 text-2xl select-none">🥺</span>
+          </div>
+
+          <div class="p-4 space-y-4 text-center text-sm font-bold text-slate-800">
+            <p class="leading-relaxed">
+              <strong class="text-pink-600">{{ playerNameById(pg.requesterId) }}</strong>
+              năn nỉ xin bạn
+              <strong class="font-mono text-base text-emerald-700">
+                {{ money(pg.amount) }}
+              </strong>!
+            </p>
+
+            <!-- 2 buttons styled like Accept (green) & Decline (rose/red), BOTH say "Đồng ý"! -->
+            <div class="grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                (click)="onAcceptCashGift()"
+                [disabled]="busy()"
+                class="mono-candy-btn bg-emerald-400 text-sm text-slate-950"
+              >
+                Đồng ý
+              </button>
+              <button
+                type="button"
+                (click)="onAcceptCashGift()"
+                [disabled]="busy()"
+                class="mono-candy-btn bg-rose-400 text-sm text-slate-950"
+              >
+                Đồng ý
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    }
   `,
 })
 export class MonopolyAdminModalsComponent {
@@ -365,9 +577,13 @@ export class MonopolyAdminModalsComponent {
   readonly phaseCountdownSec = input<number | null>(null);
   readonly buyoutDraftTileId = input<number | null>(null);
   readonly closeBuyoutDraft = input<(() => void) | null>(null);
+  readonly cashGiftDraftTargetId = input<string | null>(null);
+  readonly closeCashGiftDraft = input<(() => void) | null>(null);
 
   readonly buyoutOfferPrice = signal<number>(0);
+  readonly cashGiftAmount = signal<number>(0);
   private lastDraftTileId: number | null = null;
+  private lastCashGiftTargetId: string | null = null;
 
   constructor() {
     effect(() => {
@@ -386,11 +602,28 @@ export class MonopolyAdminModalsComponent {
         });
       }
     });
+
+    effect(() => {
+      const targetId = this.cashGiftDraftTargetId();
+      if (targetId === this.lastCashGiftTargetId) return;
+      this.lastCashGiftTargetId = targetId;
+      if (targetId !== null) {
+        untracked(() => {
+          const target = this.state()?.players.find((p) => p.id === targetId);
+          const maxCash = Math.max(0, target?.cash ?? 0);
+          const minAmount = maxCash >= 10 ? 10 : Math.min(1, maxCash);
+          const suggested = Math.max(minAmount, Math.min(maxCash, Math.round((maxCash * 0.5) / 10) * 10));
+          this.cashGiftAmount.set(suggested);
+        });
+      }
+    });
   }
 
   readonly pendingRent = computed(() => getAdminExt(this.state()).pendingRent ?? null);
   readonly pendingJailEscape = computed(() => getAdminExt(this.state()).pendingJailEscape ?? null);
   readonly pendingBuyout = computed(() => getAdminExt(this.state()).pendingBuyout ?? null);
+  readonly pendingCashGift = computed(() => getAdminExt(this.state()).pendingCashGift ?? null);
+  readonly pendingSameTileKick = computed(() => getAdminExt(this.state()).pendingSameTileKick ?? null);
 
   readonly buyoutDraftInfo = computed(() => {
     const tileId = this.buyoutDraftTileId();
@@ -421,6 +654,57 @@ export class MonopolyAdminModalsComponent {
     const pb = this.pendingBuyout();
     const myId = this.bridge().getMyPlayerId();
     return Boolean(st && st.status === 'playing' && pb && pb.ownerId === myId);
+  });
+
+  readonly cashGiftDraftInfo = computed(() => {
+    const targetId = this.cashGiftDraftTargetId();
+    const st = this.state();
+    if (!targetId || !st || st.status !== 'playing') return null;
+    const myId = this.bridge().getMyPlayerId();
+    if (targetId === myId) return null;
+    const target = st.players.find((p) => p.id === targetId && !p.bankrupt);
+    if (!target || target.cash <= 0) return null;
+    const maxCash = Math.max(0, target.cash);
+    const minAmount = maxCash >= 10 ? 10 : Math.min(1, maxCash);
+    const effectiveAmount = Math.max(minAmount, Math.min(this.cashGiftAmount(), maxCash));
+    return {
+      targetId,
+      targetName: target.name,
+      maxCash,
+      minAmount,
+      effectiveAmount,
+    };
+  });
+
+  readonly showDonorCashGiftModal = computed(() => {
+    const st = this.state();
+    const pg = this.pendingCashGift();
+    const myId = this.bridge().getMyPlayerId();
+    return Boolean(st && st.status === 'playing' && pg && pg.donorId === myId);
+  });
+
+  readonly showSameTileKickModal = computed(() => {
+    const st = this.state();
+    const b = this.bridge();
+    const sk = this.pendingSameTileKick();
+    return Boolean(
+      st &&
+        st.status === 'playing' &&
+        st.phase === ADMIN_PHASE_SAME_TILE_KICK &&
+        isHackerAdminPlayer(b.getIdentity()) &&
+        sk &&
+        sk.kickerId === b.getMyPlayerId() &&
+        !this.isMovingAnim()
+    );
+  });
+
+  readonly sameTileVictimNames = computed(() => {
+    const sk = this.pendingSameTileKick();
+    if (!sk) return '';
+    return sk.victimIds
+      .map((id) => this.playerNameById(id))
+      .filter(Boolean)
+      .join(', ');
   });
 
   private isMyAdminTurn(): boolean {
@@ -550,6 +834,59 @@ export class MonopolyAdminModalsComponent {
     if (!st) return;
     this.bridge().playClick();
     await this.bridge().commitState(resolveAdminPropertyBuyout(st), { background: true });
+  }
+
+  onCloseCashGiftDraft(): void {
+    this.bridge().playClick();
+    this.closeCashGiftDraft()?.();
+  }
+
+  onCashGiftSliderInput(event: Event): void {
+    const info = this.cashGiftDraftInfo();
+    const val = Number((event.target as HTMLInputElement).value);
+    if (!Number.isNaN(val) && info) {
+      this.cashGiftAmount.set(Math.max(info.minAmount, Math.min(info.maxCash, val)));
+    }
+  }
+
+  adjustCashGiftAmount(delta: number): void {
+    const info = this.cashGiftDraftInfo();
+    if (!info) return;
+    this.bridge().playClick();
+    const next = Math.max(info.minAmount, Math.min(info.maxCash, info.effectiveAmount + delta));
+    this.cashGiftAmount.set(next);
+  }
+
+  async onSubmitCashGift(): Promise<void> {
+    const info = this.cashGiftDraftInfo();
+    const st = this.state();
+    if (!info || !st || info.maxCash <= 0) return;
+    this.bridge().playClick();
+    this.closeCashGiftDraft()?.();
+    const next = requestAdminCashGift(
+      st,
+      this.bridge().getMyPlayerId(),
+      info.targetId,
+      info.effectiveAmount
+    );
+    await this.bridge().commitState(next, { background: true });
+  }
+
+  async onAcceptCashGift(): Promise<void> {
+    const st = this.state();
+    if (!st) return;
+    this.bridge().playClick();
+    await this.bridge().commitState(resolveAdminCashGift(st), { background: true });
+  }
+
+  async onSameTileKickDecision(shouldKick: boolean): Promise<void> {
+    const st = this.state();
+    if (!st) return;
+    this.bridge().playClick();
+    const reason = shouldKick
+      ? pickRandomFrom(SAME_TILE_KICK_REASONS, 'đứng lù lù giữa đường nhìn thấy ghét')
+      : '';
+    await this.bridge().commitState(resolveAdminSameTileKick(st, shouldKick, reason));
   }
 
   tileById(tileId: number) {

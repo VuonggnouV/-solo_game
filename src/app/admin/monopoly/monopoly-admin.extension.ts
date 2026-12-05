@@ -12,10 +12,12 @@ import {
   getAdminExt,
   handleAdminPhaseTimeout,
   interceptAdminJailRollFail,
+  interceptAdminNormalLanding,
   interceptAdminRentIfNeeded,
   onAdminDiceRolled,
   onAdminMatchStart,
   onAdminTurnAdvance,
+  resolveAdminCashGift,
   resolveAdminPropertyBuyout,
   resolveAdminTeleport,
 } from './monopoly-admin.engine';
@@ -27,15 +29,18 @@ export class MonopolyAdminExtension implements MonopolyRoomExtension {
   private readonly pickTileMode = signal<boolean>(false);
   private readonly pendingTeleportSpin = signal<boolean>(false);
   private readonly buyoutDraftTileId = signal<number | null>(null);
+  private readonly cashGiftDraftTargetId = signal<string | null>(null);
   private spinInterval: ReturnType<typeof setInterval> | null = null;
   private botBuyoutTimer: ReturnType<typeof setTimeout> | null = null;
   private handledBuyoutId = -1;
+  private handledCashGiftId = -1;
 
   constructor() {
     registerMonopolyEngineHooks({
       onMatchStart: (state) => onAdminMatchStart(state),
       onTurnAdvance: (state) => onAdminTurnAdvance(state),
       onDiceRolled: (state) => onAdminDiceRolled(state),
+      beforeTileLanding: (state, player, ctx) => interceptAdminNormalLanding(state, player, ctx),
       beforeRentCharge: (state, player, ctx) => interceptAdminRentIfNeeded(state, player, ctx),
       beforeJailRollFail: (state, player, ctx) => interceptAdminJailRollFail(state, player, ctx),
       onPhaseTimeout: (state, now) => handleAdminPhaseTimeout(state, now),
@@ -72,6 +77,19 @@ export class MonopolyAdminExtension implements MonopolyRoomExtension {
     if (!prop || prop.ownerId === bridge.getMyPlayerId()) return;
     bridge.playClick();
     this.buyoutDraftTileId.set(tileId);
+  }
+
+  canRequestCashGift(bridge: MonopolyRoomBridge): boolean {
+    return isHackerAdminPlayer(bridge.getIdentity());
+  }
+
+  openCashGift(targetPlayerId: string, state: MonopolyGameState, bridge: MonopolyRoomBridge): void {
+    if (!isHackerAdminPlayer(bridge.getIdentity()) || state.status !== 'playing') return;
+    if (targetPlayerId === bridge.getMyPlayerId()) return;
+    const target = state.players.find((p) => p.id === targetPlayerId);
+    if (!target || target.bankrupt || target.cash <= 0) return;
+    bridge.playClick();
+    this.cashGiftDraftTargetId.set(targetPlayerId);
   }
 
   onStateUpdated(state: MonopolyGameState, bridge: MonopolyRoomBridge): void {
@@ -173,6 +191,20 @@ export class MonopolyAdminExtension implements MonopolyRoomExtension {
       void bridge.commitState(resolveAdminPropertyBuyout(state, now), { background: true });
     }
 
+    // Auto-accept pending cash gift if human donor hasn't clicked within 15s
+    const pendingCashGift = getAdminExt(state).pendingCashGift;
+    if (
+      state.status === 'playing' &&
+      pendingCashGift &&
+      now >= pendingCashGift.deadlineAt &&
+      pendingCashGift.id !== this.handledCashGiftId &&
+      (pendingCashGift.requesterId === bridge.getMyPlayerId() ||
+        pendingCashGift.donorId === bridge.getMyPlayerId())
+    ) {
+      this.handledCashGiftId = pendingCashGift.id;
+      void bridge.commitState(resolveAdminCashGift(state, now), { background: true });
+    }
+
     if (!this.pickTileMode()) return false;
 
     if (
@@ -199,7 +231,9 @@ export class MonopolyAdminExtension implements MonopolyRoomExtension {
     this.pickTileMode.set(false);
     this.pendingTeleportSpin.set(false);
     this.buyoutDraftTileId.set(null);
+    this.cashGiftDraftTargetId.set(null);
     this.handledBuyoutId = -1;
+    this.handledCashGiftId = -1;
     if (this.botBuyoutTimer) {
       clearTimeout(this.botBuyoutTimer);
       this.botBuyoutTimer = null;
@@ -216,6 +250,8 @@ export class MonopolyAdminExtension implements MonopolyRoomExtension {
       phaseCountdownSec: bridge.getPhaseCountdownSec(),
       buyoutDraftTileId: this.buyoutDraftTileId(),
       closeBuyoutDraft: () => this.buyoutDraftTileId.set(null),
+      cashGiftDraftTargetId: this.cashGiftDraftTargetId(),
+      closeCashGiftDraft: () => this.cashGiftDraftTargetId.set(null),
     };
   }
 

@@ -127,6 +127,32 @@ export const BUYOUT_LOVE_TEMPLATES: readonly string[] = [
   'vì yêu thương vô điều kiện, {owner} trao ngay sổ đỏ {tile} cho {buyer} với giá {price}',
 ];
 
+// ============================================================================
+// 8. TYPE: XIN TIỀN (khi Admin bấm vào khung người chơi khác để "xin tiền tình thương")
+//    Các biến tự động thay thế: {donor}, {requester}, {amount}, {reason}
+// ============================================================================
+export const CASH_GIFT_REASONS: readonly string[] = [
+  'nhìn mặt thấy thương quá không nỡ từ chối',
+  'quên mang tiền lẻ đi uống trà sữa Quy Nhơn',
+  'đang thiếu đúng từng đó tiền để làm đại gia',
+  'tình anh em có chắc bền lâu nếu không chuyển khoản',
+  'xin vía giàu sang từ chủ tịch',
+  'hôm nay là sinh nhật lần thứ 99 của trùm cuối',
+  'bấm nhầm nút Đồng ý nhưng lòng vẫn rất vui vẻ',
+  'đóng quỹ bảo kê thành phố Quy Nhơn tự nguyện 100%',
+  'ví đang hơi mỏng cần tiếp thêm năng lượng',
+  'thấy năn nỉ dễ thương quá nên cho luôn khỏi trả',
+];
+
+export const CASH_GIFT_TEMPLATES: readonly string[] = [
+  '{donor} đã hoan hỉ chuyển nóng {amount} cho {requester} vì {reason}',
+  '{requester} vừa xin nhẹ {donor} {amount} vì {reason}',
+  '{requester} năn nỉ thành công {amount} từ {donor} vì {reason}',
+  '{donor} xúc động bấm Đồng ý gửi tặng {requester} {amount} vì {reason}',
+  '{requester} "trấn lột tình thương" {amount} của {donor} vì {reason}',
+  '{donor} vui vẻ mở ví tặng ngay {amount} cho {requester} vì {reason}',
+];
+
 export function pickRandomFrom(list: readonly string[], fallback: string): string {
   if (!list.length) return fallback;
   return list[Math.floor(Math.random() * list.length)] || fallback;

@@ -174,6 +174,7 @@ export interface MoneyDeltaEvent {
   seq: number;
   playerId: string;
   delta: number;
+  theme?: 'default' | 'love';
 }
 
 export interface RentNoticeEvent {
@@ -201,6 +202,7 @@ export interface FlyAnimEvent {
   fromPos: number;
   toPos: number;
   path?: number[];
+  ramAll?: boolean;
 }
 
 export interface MonopolyGameState {

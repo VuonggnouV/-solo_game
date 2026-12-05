@@ -1,6 +1,7 @@
 import {
   MonopolyJailFailHookContext,
   MonopolyRentHookContext,
+  MonopolyTileLandingHookContext,
 } from '../../core/extensions/monopoly.extension';
 import { getTileById } from '../../games/monopoly/monopoly.data';
 import {
@@ -21,6 +22,8 @@ import { isHackerAdminPlayer } from '../core/admin-auth.config';
 import {
   ACTIVE_HACKER_MASK_ICON,
   BUYOUT_LOVE_TEMPLATES,
+  CASH_GIFT_REASONS,
+  CASH_GIFT_TEMPLATES,
   JAIL_PRISON_BREAK_REASONS,
   RENT_SKIP_EXCUSES,
   SAME_TILE_KICK_REASONS,
@@ -52,10 +55,28 @@ export interface AdminPendingBuyout {
   deadlineAt: number;
 }
 
+export interface AdminPendingCashGift {
+  id: number;
+  requesterId: string;
+  donorId: string;
+  amount: number;
+  createdAt: number;
+  deadlineAt: number;
+}
+
+export interface AdminPendingSameTileKick {
+  kickerId: string;
+  tileId: number;
+  victimIds: string[];
+  diceSum: number;
+}
+
 export interface AdminMonopolyExtState {
   pendingRent?: AdminPendingRent | null;
   pendingJailEscape?: AdminPendingJailEscape | null;
   pendingBuyout?: AdminPendingBuyout | null;
+  pendingCashGift?: AdminPendingCashGift | null;
+  pendingSameTileKick?: AdminPendingSameTileKick | null;
   diceSpinning?: boolean;
   diceFaceIcon?: string | null;
 }
@@ -63,6 +84,7 @@ export interface AdminMonopolyExtState {
 export const ADMIN_PHASE_RENT_DECISION = 'ext_admin_rent_decision';
 export const ADMIN_PHASE_JAIL_OWNER = 'ext_admin_jail_owner_decision';
 export const ADMIN_PHASE_JAIL_ESCAPE = 'ext_admin_jail_escape_decision';
+export const ADMIN_PHASE_SAME_TILE_KICK = 'ext_admin_same_tile_kick_decision';
 
 const ADMIN_DECISION_TIMEOUT_MS = TURN_END_TIMEOUT_MS;
 
@@ -82,12 +104,17 @@ function setAdminExt(state: MonopolyGameState, patch: Partial<AdminMonopolyExtSt
   };
 }
 
-function pushMoneyDelta(state: MonopolyGameState, playerId: string, delta: number): void {
+function pushMoneyDelta(
+  state: MonopolyGameState,
+  playerId: string,
+  delta: number,
+  theme?: 'default' | 'love'
+): void {
   if (delta === 0) return;
   const nextSeq = (state.recentMoneyDeltas.at(-1)?.seq ?? 0) + 1;
   state.recentMoneyDeltas = [
     ...state.recentMoneyDeltas.slice(-6),
-    { seq: nextSeq, playerId, delta },
+    { seq: nextSeq, playerId, delta, ...(theme ? { theme } : {}) },
   ];
 }
 
@@ -143,6 +170,8 @@ export function onAdminMatchStart(state: MonopolyGameState): void {
     pendingRent: null,
     pendingJailEscape: null,
     pendingBuyout: null,
+    pendingCashGift: null,
+    pendingSameTileKick: null,
     diceSpinning: false,
     diceFaceIcon: null,
   });
@@ -153,6 +182,7 @@ export function onAdminTurnAdvance(state: MonopolyGameState): void {
   setAdminExt(state, {
     pendingRent: null,
     pendingJailEscape: null,
+    pendingSameTileKick: null,
     diceSpinning: false,
     // If the turn that just ended used 5-tap infinite spin, show Hacker Mask on both dice until next player rolls!
     diceFaceIcon: prev.diceSpinning ? ACTIVE_HACKER_MASK_ICON : prev.diceFaceIcon ?? null,
@@ -164,30 +194,42 @@ export function onAdminDiceRolled(state: MonopolyGameState): void {
 }
 
 /**
- * Called ONLY when Admin uses 5-tap Rocket Fly and crashes into a tile with other players.
- * Triggers bomb explosion + fast pinball ricochet into Jail (does NOT trigger on normal dice rolls!).
+ * Called ONLY when Admin uses 5-tap Rocket Fly.
+ * - Normal fly: blasts everyone standing on the destination tile into Jail via pinball bounce.
+ * - Full-lap fly (picking own current tile): flies straight 1 full lap and rams EVERY non-jailed player on the board!
  */
 function triggerRocketCrashPinballJail(
   state: MonopolyGameState,
-  player: MonopolyPlayer
+  player: MonopolyPlayer,
+  fromPos: number,
+  ramAllOnBoard: boolean
 ): void {
-  const sameTileVictims = state.players.filter(
+  let victims = state.players.filter(
     (p) =>
       p.id !== player.id &&
       !p.bankrupt &&
       !p.isJailed &&
-      p.position === player.position
+      (ramAllOnBoard || p.position === player.position)
   );
-  if (sameTileVictims.length === 0) return;
+  if (victims.length === 0) return;
+
+  if (ramAllOnBoard) {
+    // Sort victims in the exact order Admin passes them around the 40-tile lap
+    victims = [...victims].sort((a, b) => {
+      const da = (a.position - fromPos + 40) % 40 || 40;
+      const db = (b.position - fromPos + 40) % 40 || 40;
+      return da - db;
+    });
+  }
 
   const reason = pickRandomFrom(
     SAME_TILE_KICK_REASONS,
     'đứng lù lù giữa đường nhìn thấy ghét'
   );
-  const victimNames = sameTileVictims.map((v) => v.name).join(', ');
+  const victimNames = victims.map((v) => v.name).join(', ');
   const fullReason = `${player.name} đá ${victimNames} vào tù vì ${reason}.`;
   const jailSeq = (state.lastJailAnim?.seq ?? 0) + 1;
-  const [firstVictim, ...restVictims] = sameTileVictims;
+  const [firstVictim, ...restVictims] = victims;
 
   state.lastJailAnim = {
     seq: jailSeq,
@@ -198,7 +240,7 @@ function triggerRocketCrashPinballJail(
     extraVictims: restVictims.map((v) => ({ playerId: v.id, fromPos: v.position })),
   };
 
-  for (const v of sameTileVictims) {
+  for (const v of victims) {
     v.position = 10;
     v.isJailed = true;
     v.jailTurns = 0;
@@ -206,6 +248,87 @@ function triggerRocketCrashPinballJail(
   }
 
   pushEventLogLine(state, fullReason);
+}
+
+/**
+ * Called on normal dice rolls (NOT Rocket Fly) when Admin lands on a tile with other alive non-jailed players.
+ * Opens a popup letting Admin choose whether to Dash-Kick them into Jail or spare them!
+ */
+export function interceptAdminNormalLanding(
+  state: MonopolyGameState,
+  player: MonopolyPlayer,
+  ctx: MonopolyTileLandingHookContext
+): boolean {
+  if (ctx.autoEnd || !isHackerAdminPlayer(player)) return false;
+  const victims = state.players.filter(
+    (p) => p.id !== player.id && !p.bankrupt && !p.isJailed && p.position === ctx.tileId
+  );
+  if (victims.length === 0) return false;
+
+  setAdminExt(state, {
+    pendingSameTileKick: {
+      kickerId: player.id,
+      tileId: ctx.tileId,
+      victimIds: victims.map((v) => v.id),
+      diceSum: ctx.diceSum,
+    },
+  });
+  state.phase = ADMIN_PHASE_SAME_TILE_KICK;
+  state.phaseDeadlineAt = ctx.now + ADMIN_DECISION_TIMEOUT_MS;
+  state.lastMessage = '';
+  return true;
+}
+
+export function resolveAdminSameTileKick(
+  state: MonopolyGameState,
+  shouldKick: boolean,
+  reason: string,
+  now = Date.now()
+): MonopolyGameState {
+  const pending = getAdminExt(state).pendingSameTileKick;
+  if (state.phase !== ADMIN_PHASE_SAME_TILE_KICK || !pending) return state;
+
+  const next = cloneState(state);
+  setAdminExt(next, { pendingSameTileKick: null });
+  const player = next.players.find((p) => p.id === pending.kickerId);
+  if (!player || player.bankrupt) return state;
+
+  player.afkCount = 0;
+  if (shouldKick) {
+    const victims = next.players.filter(
+      (p) => pending.victimIds.includes(p.id) && !p.bankrupt && !p.isJailed
+    );
+    if (victims.length > 0) {
+      const cleanReason = reason.trim() || 'đứng lù lù giữa đường nhìn thấy ghét';
+      const victimNames = victims.map((v) => v.name).join(', ');
+      const fullReason = `${player.name} đá ${victimNames} vào tù vì ${cleanReason}.`;
+      const jailSeq = (next.lastJailAnim?.seq ?? 0) + 1;
+      const [firstVictim, ...restVictims] = victims;
+
+      next.lastJailAnim = {
+        seq: jailSeq,
+        playerId: firstVictim.id,
+        fromPos: firstVictim.position,
+        mode: 'fly',
+        reason: fullReason,
+        kickerId: player.id,
+        kickerFromPos: player.position,
+        extraVictims: restVictims.map((v) => ({ playerId: v.id, fromPos: v.position })),
+      };
+
+      for (const v of victims) {
+        v.position = 10;
+        v.isJailed = true;
+        v.jailTurns = 0;
+        v.consecutiveDoubles = 0;
+      }
+
+      pushEventLogLine(next, fullReason);
+    }
+  }
+
+  resolveLandingForPlayer(next, player, pending.diceSum, now, { skipBeforeLanding: true });
+  return bumpVersion(next);
 }
 
 export function interceptAdminRentIfNeeded(
@@ -509,6 +632,9 @@ export function handleAdminPhaseTimeout(
   if (state.phase === ADMIN_PHASE_JAIL_ESCAPE) {
     return resolveAdminJailEscapeStay(state, now);
   }
+  if (state.phase === ADMIN_PHASE_SAME_TILE_KICK) {
+    return resolveAdminSameTileKick(state, false, '', now);
+  }
   return null;
 }
 
@@ -525,7 +651,9 @@ export function resolveAdminTeleport(
   const target = ((targetTileId % 40) + 40) % 40;
   const fromPos = player.position;
   const wasJailed = player.isJailed;
-  const steps = (target - fromPos + 40) % 40;
+  const rawSteps = (target - fromPos + 40) % 40;
+  // If picking the exact tile currently standing on, fly 1 full 40-tile lap around the board (passing GO!)
+  const steps = rawSteps === 0 ? 40 : rawSteps;
   const path: number[] = [];
   for (let i = 1; i <= steps; i++) {
     path.push((fromPos + i) % 40);
@@ -564,6 +692,7 @@ export function resolveAdminTeleport(
     }
   }
 
+  const isFullLap = rawSteps === 0;
   const flySeq = (next.lastFlyAnim?.seq ?? 0) + 1;
   next.lastFlyAnim = {
     seq: flySeq,
@@ -571,13 +700,16 @@ export function resolveAdminTeleport(
     fromPos,
     toPos: target,
     path,
+    ...(isFullLap ? { ramAll: true } : {}),
   };
 
-  // Rocket crash bomb: blast anyone standing on the destination tile into Jail via pinball bounce!
-  triggerRocketCrashPinballJail(next, player);
+  // Rocket crash bomb:
+  // - Full-lap fly (picking own current tile): fly straight 1 lap & ram EVERY player on the board!
+  // - Normal fly: blast anyone standing on the destination tile into Jail via pinball bounce!
+  triggerRocketCrashPinballJail(next, player, fromPos, isFullLap);
 
   const virtualDiceSum = Math.floor(Math.random() * 11) + 2;
-  resolveLandingForPlayer(next, player, virtualDiceSum, now);
+  resolveLandingForPlayer(next, player, virtualDiceSum, now, { isTeleport: true });
   return bumpVersion(next);
 }
 
@@ -670,6 +802,100 @@ export function resolveAdminPropertyBuyout(
     .replaceAll('{n}', String(pleaCount));
 
   // Prefix with 💖 so the history UI always renders it as a standalone pink heart-framed card!
+  pushEventLogLine(next, `💖 ${message}.`);
+  next.version = (next.version ?? 0) + 1;
+  void now;
+  return next;
+}
+
+/**
+ * Side-channel cash gift ("Xin tiền") request by Admin on another player's info card.
+ * Resolves immediately for Bots; opens a forced-accept 2-button popup for human donors.
+ */
+export function requestAdminCashGift(
+  state: MonopolyGameState,
+  requesterId: string,
+  donorId: string,
+  requestedAmount: number,
+  now = Date.now()
+): MonopolyGameState {
+  if (state.status !== 'playing' || requesterId === donorId) return state;
+  const requester = state.players.find((p) => p.id === requesterId);
+  const donor = state.players.find((p) => p.id === donorId);
+  if (!requester || requester.bankrupt || !isHackerAdminPlayer(requester)) return state;
+  if (!donor || donor.bankrupt || donor.cash <= 0) return state;
+
+  const maxCash = Math.max(0, donor.cash);
+  const clampedAmount = Math.max(1, Math.min(maxCash, Math.round(requestedAmount)));
+  if (clampedAmount <= 0) return state;
+
+  const next = cloneState(state);
+  const prevId = getAdminExt(next).pendingCashGift?.id ?? 0;
+  setAdminExt(next, {
+    pendingCashGift: {
+      id: Math.max(prevId + 1, now),
+      requesterId: requester.id,
+      donorId: donor.id,
+      amount: clampedAmount,
+      createdAt: now,
+      deadlineAt: now + ADMIN_DECISION_TIMEOUT_MS,
+    },
+  });
+
+  if (donor.isBot) {
+    return resolveAdminCashGift(next, now);
+  }
+
+  next.version = (next.version ?? 0) + 1;
+  return next;
+}
+
+/**
+ * Completes the forced-accept cash gift, transfers cash with pink heart flying money,
+ * and inserts a standalone pink heart log line right into eventLog.
+ */
+export function resolveAdminCashGift(
+  state: MonopolyGameState,
+  now = Date.now()
+): MonopolyGameState {
+  const pending = getAdminExt(state).pendingCashGift;
+  if (!pending || state.status !== 'playing') return state;
+
+  const next = cloneState(state);
+  setAdminExt(next, { pendingCashGift: null });
+
+  const requester = next.players.find((p) => p.id === pending.requesterId && !p.bankrupt);
+  const donor = next.players.find((p) => p.id === pending.donorId && !p.bankrupt);
+  if (!requester || !donor || donor.cash <= 0) {
+    next.version = (next.version ?? 0) + 1;
+    return next;
+  }
+
+  const amount = Math.max(0, Math.min(pending.amount, donor.cash));
+  if (amount <= 0) {
+    next.version = (next.version ?? 0) + 1;
+    return next;
+  }
+
+  donor.cash -= amount;
+  requester.cash += amount;
+  pushMoneyDelta(next, donor.id, -amount, 'love');
+  pushMoneyDelta(next, requester.id, amount, 'love');
+
+  const reason = pickRandomFrom(
+    CASH_GIFT_REASONS,
+    'nhìn mặt thấy thương quá không nỡ từ chối'
+  );
+  const tpl = pickRandomFrom(
+    CASH_GIFT_TEMPLATES,
+    '{donor} đã hoan hỉ chuyển nóng {amount} cho {requester} vì {reason}'
+  );
+  const message = tpl
+    .replaceAll('{donor}', donor.name)
+    .replaceAll('{requester}', requester.name)
+    .replaceAll('{amount}', formatMonopolyMoney(amount))
+    .replaceAll('{reason}', reason);
+
   pushEventLogLine(next, `💖 ${message}.`);
   next.version = (next.version ?? 0) + 1;
   void now;

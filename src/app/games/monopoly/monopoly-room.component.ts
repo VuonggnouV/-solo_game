@@ -343,6 +343,18 @@ const QUICK_REACTIONS = [
                     }
                   </div>
                 </div>
+              } @else if (r.game_state.players.length < 4) {
+                <div class="mb-5 flex flex-col items-center gap-2 rounded-xl border-2 border-slate-900 bg-amber-100 p-3 text-center text-sm font-extrabold text-slate-900">
+                  <span>Phòng vẫn còn chỗ trống ({{ r.game_state.players.length }}/4). Bấm để tham gia chơi ngay!</span>
+                  <button
+                    type="button"
+                    (click)="rejoinWaitingRoom()"
+                    [disabled]="busyAction()"
+                    class="mono-candy-btn mono-candy-btn-sm bg-emerald-400 text-xs text-slate-950"
+                  >
+                    Tham gia phòng chơi
+                  </button>
+                </div>
               } @else {
                 <div class="mb-5 rounded-xl border-2 border-slate-900 bg-sky-100 p-3 text-center text-sm font-extrabold text-slate-800">
                   Phòng đã đủ 4 người chơi — bạn đang ở chế độ Khán giả.
@@ -393,7 +405,10 @@ const QUICK_REACTIONS = [
             <div class="flex flex-wrap justify-center gap-1.5 mb-1.5 sm:gap-2 sm:mb-2 lg:gap-3 lg:mb-2">
               @for (p of (uiGameState() ?? r.game_state).players; track p.id; let idx = $index) {
                 <div
+                  (click)="onPlayerCardClick(p)"
                   class="mono-card mono-player-card-tinted relative w-[calc(50%-0.1875rem)] px-2 py-1.5 sm:w-[calc(50%-0.25rem)] sm:p-3 transition-all lg:w-[calc(25%-0.5625rem)]"
+                  [class.cursor-pointer]="canClickPlayerCardForCashGift(p)"
+                  [class.hover:brightness-95]="canClickPlayerCardForCashGift(p)"
                   [class.animate-mono-turn]="isPlayerTurn(p.id) && r.status === 'playing'"
                   [class.opacity-55]="p.bankrupt"
                   [style.--mono-player-bg]="tokenColorDef(p.tokenColor).lightBg"
@@ -488,20 +503,31 @@ const QUICK_REACTIONS = [
                       </svg>
                     </div>
                   } @else {
-                    <!-- Mobile Compact Row: Total Net Worth + Get Out of Jail Card pill -->
+                    <!-- Mobile Compact Row: Current Cash + Total Net Worth + Get Out of Jail Card -->
                     <div class="flex items-center justify-between gap-1 sm:hidden">
-                      <div class="flex items-baseline gap-1 min-w-0">
-                        <span class="text-[9px] font-extrabold uppercase text-slate-600 shrink-0">Tổng TS</span>
+                      <div class="flex items-center gap-1 min-w-0">
                         <span
-                          class="font-mono text-xs font-black truncate"
-                          [class]="p.cash < 0 ? 'text-rose-600' : 'text-slate-950'"
+                          class="inline-flex items-baseline rounded border px-1 py-0.5 leading-none"
+                          [class]="
+                            p.cash < 0
+                              ? 'border-rose-300 bg-rose-50 text-rose-700'
+                              : 'border-emerald-300 bg-emerald-50/95 text-emerald-700'
+                          "
+                          title="Tiền mặt hiện có"
                         >
-                          {{ money(netWorth(p.id)) }}
+                          <span class="font-mono text-[10px] font-black">{{ money(p.cash) }}</span>
+                        </span>
+                        <span
+                          class="inline-flex items-baseline gap-0.5 rounded border border-slate-300 bg-white/90 px-1 py-0.5 leading-none text-slate-900"
+                          title="Tổng tài sản"
+                        >
+                          <span class="text-[8px] font-extrabold uppercase text-slate-500">Tổng</span>
+                          <span class="font-mono text-[10px] font-black">{{ money(netWorth(p.id)) }}</span>
                         </span>
                       </div>
                       @if (p.getOutOfJailCards.length > 0) {
-                        <span class="shrink-0 rounded border border-slate-900 bg-amber-200 px-1 py-0.2 text-[9px] font-black text-slate-900 leading-tight">
-                          Ra tù ×{{ p.getOutOfJailCards.length }}
+                        <span class="shrink-0 rounded border border-slate-900 bg-amber-200 px-1 py-0.5 text-[8.5px] font-black text-slate-900 leading-none">
+                          Ra tù×{{ p.getOutOfJailCards.length }}
                         </span>
                       }
                     </div>
@@ -693,6 +719,37 @@ const QUICK_REACTIONS = [
                   Gửi
                 </button>
               </form>
+
+              <!-- Chat History Box (Hidden scrollbar, newest message flashes softly) -->
+              <div
+                class="mono-hide-scrollbar max-h-24 sm:max-h-28 overflow-y-auto overscroll-contain rounded-xl border-2 border-slate-900/30 bg-white/85 px-2.5 py-1.5 shadow-inner space-y-1"
+              >
+                @if (chatHistory().length === 0) {
+                  <div class="text-center text-[11px] font-bold text-slate-400 py-0.5">
+                    Chưa có tin nhắn nào — gửi lời chọc ghẹo ở trên nhé!
+                  </div>
+                } @else {
+                  @for (msg of chatHistory(); track msg.id; let isNewest = $first) {
+                    <div
+                      class="flex items-baseline justify-between gap-2 rounded-lg px-1.5 py-0.5 text-[11px] sm:text-xs leading-snug"
+                      [class.animate-mono-chat-flash]="isNewest"
+                    >
+                      <div class="min-w-0 break-words">
+                        <span
+                          class="mr-1 font-black"
+                          [style.color]="chatSenderColor(msg.senderId)"
+                        >
+                          {{ msg.senderName }}:
+                        </span>
+                        <span class="font-bold text-slate-800">{{ msg.text }}</span>
+                      </div>
+                      <span class="shrink-0 font-mono text-[9.5px] font-bold text-slate-400">
+                        {{ msg.timeText }}
+                      </span>
+                    </div>
+                  }
+                }
+              </div>
             </div>
           </main>
         }
@@ -763,12 +820,15 @@ const QUICK_REACTIONS = [
                     {{ i18n.dict.monopoly.buyModal.buyAction }} {{ money(tile.price ?? 0) }}
                   </button>
                 </div>
-                <div class="pt-2 text-center text-xs font-extrabold text-slate-600">
-                  {{ i18n.dict.monopoly.buyModal.currentCash }}
+                <div class="mt-2 flex items-center justify-between rounded-xl border-2 border-slate-900 bg-amber-100 px-3 py-1.5 text-xs font-black text-slate-900 shadow-[0_2px_0_#0F172A]">
+                  <span>{{ i18n.dict.monopoly.buyModal.currentCash }}</span>
                   <span
-                    class="font-mono font-black"
-                    [class.text-rose-600]="(myPlayer()?.cash ?? 0) < (tile.price ?? 0)"
-                    [class.text-emerald-700]="(myPlayer()?.cash ?? 0) >= (tile.price ?? 0)"
+                    class="rounded-lg border border-slate-900 px-2 py-0.5 font-mono text-sm font-black"
+                    [class]="
+                      (myPlayer()?.cash ?? 0) < (tile.price ?? 0)
+                        ? 'bg-rose-500 text-white'
+                        : 'bg-emerald-300 text-slate-950'
+                    "
                   >
                     {{ money(myPlayer()?.cash ?? 0) }}
                   </span>
@@ -854,6 +914,19 @@ const QUICK_REACTIONS = [
 
               <div class="p-4 space-y-2.5 text-sm font-bold text-slate-700">
                 @let curProp = r.game_state.properties[bTile.id];
+                <div class="flex items-center justify-between rounded-xl border-2 border-slate-900 bg-amber-100 px-3 py-1.5 text-xs font-black text-slate-900 shadow-[0_2px_0_#0F172A]">
+                  <span>Tiền mặt hiện có:</span>
+                  <span
+                    class="rounded-lg border border-slate-900 px-2 py-0.5 font-mono text-sm font-black"
+                    [class]="
+                      (myPlayer()?.cash ?? 0) < (bTile.buildCost ?? 0)
+                        ? 'bg-rose-500 text-white'
+                        : 'bg-emerald-300 text-slate-950'
+                    "
+                  >
+                    {{ money(myPlayer()?.cash ?? 0) }}
+                  </span>
+                </div>
                 <div class="flex justify-between">
                   <span>{{ i18n.dict.monopoly.buildModal.currentLevel }}</span>
                   <span class="font-black text-slate-950">{{ propertyStatusText(bTile.id) }}</span>
@@ -1137,9 +1210,11 @@ const QUICK_REACTIONS = [
                 </div>
 
                 @if (myPlayer() && !myPlayer()!.bankrupt) {
-                  <div class="flex items-center justify-between rounded-xl border border-slate-300 bg-slate-50 px-3 py-1.5 text-xs font-bold">
-                    <span class="text-slate-600">{{ i18n.dict.monopoly.auctionModal.yourCash }}:</span>
-                    <span class="font-mono font-black text-emerald-700">{{ money(myPlayer()?.cash ?? 0) }}</span>
+                  <div class="flex items-center justify-between rounded-xl border-2 border-slate-900 bg-amber-100 px-3 py-1.5 text-xs font-black text-slate-900 shadow-[0_2px_0_#0F172A]">
+                    <span>{{ i18n.dict.monopoly.auctionModal.yourCash }}:</span>
+                    <span class="rounded-lg border border-slate-900 bg-emerald-300 px-2 py-0.5 font-mono text-sm font-black text-slate-950">
+                      {{ money(myPlayer()?.cash ?? 0) }}
+                    </span>
                   </div>
                   <div class="grid grid-cols-3 gap-2">
                     <button
@@ -1286,9 +1361,22 @@ const QUICK_REACTIONS = [
               <div class="flex items-center justify-between border-b-2 border-slate-900 bg-violet-300 px-4 py-3">
                 <div>
                   <h3 class="text-lg font-black text-slate-950">Tài sản của bạn</h3>
-                  <p class="text-xs font-bold text-slate-800">
-                    Tiền mặt: <span class="font-mono">{{ money(myPlayer()?.cash ?? 0) }}</span> • Tổng: {{ myOwnedTileIds().length }}/28 ô
-                  </p>
+                  <div class="mt-1 flex flex-wrap items-center gap-1.5 text-xs font-bold text-slate-900">
+                    <span
+                      class="inline-flex items-center gap-1 rounded-lg border-2 border-slate-900 px-2 py-0.5 font-mono text-xs sm:text-sm font-black shadow-[0_2px_0_#0F172A]"
+                      [class]="
+                        (myPlayer()?.cash ?? 0) < 0
+                          ? 'bg-rose-500 text-white'
+                          : 'bg-amber-300 text-slate-950'
+                      "
+                    >
+                      <span class="font-sans text-[10px] uppercase">Tiền mặt:</span>
+                      <span>{{ money(myPlayer()?.cash ?? 0) }}</span>
+                    </span>
+                    <span class="rounded-lg border border-slate-900/40 bg-white/80 px-2 py-0.5 text-[11px] font-black text-slate-800">
+                      Tổng: {{ myOwnedTileIds().length }}/28 ô
+                    </span>
+                  </div>
                 </div>
                 <button
                   type="button"
@@ -1628,8 +1716,13 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
   private readonly diceMaskClearedForVersion = signal<number>(-1);
   readonly moneyPopups = signal<FloatingMoneyPopup[]>([]);
   readonly floatingReactions = signal<BoardChatBubble[]>([]);
+  readonly chatHistory = signal<
+    { id: number; senderId: string; senderName: string; text: string; timeText: string }[]
+  >([]);
   readonly reactionCooldown = signal<boolean>(false);
   readonly customChatText = signal<string>('');
+  private readonly clockOffsetMs = signal<number>(0);
+  private heartbeatInterval: ReturnType<typeof setInterval> | null = null;
 
   // Spam-Tap 5s Dice State
   readonly spamTapActive = signal<boolean>(false);
@@ -1678,6 +1771,10 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
 
   readonly canRequestBuyoutOtherTile = computed(() =>
     Boolean(this.roomExt?.canRequestPropertyBuyout?.(this.extBridge))
+  );
+
+  readonly canRequestCashGiftFromOther = computed(() =>
+    Boolean(this.roomExt?.canRequestCashGift?.(this.extBridge))
   );
 
   readonly isBoardDiceRolling = computed(
@@ -1980,7 +2077,8 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
   readonly matchClockText = computed(() => {
     const endsAt = this.room()?.game_state.matchEndsAt;
     if (!endsAt) return '60:00';
-    const remMs = Math.max(0, endsAt - this.nowTick());
+    const syncedNow = this.nowTick() - this.clockOffsetMs();
+    const remMs = Math.max(0, endsAt - syncedNow);
     const totalSec = Math.ceil(remMs / 1000);
     const m = Math.floor(totalSec / 60);
     const s = totalSec % 60;
@@ -1990,7 +2088,8 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
   readonly phaseCountdownSec = computed<number | null>(() => {
     const deadline = this.room()?.game_state.phaseDeadlineAt;
     if (!deadline) return null;
-    return Math.max(0, Math.ceil((deadline - this.nowTick()) / 1000));
+    const syncedNow = this.nowTick() - this.clockOffsetMs();
+    return Math.max(0, Math.ceil((deadline - syncedNow) / 1000));
   });
 
   readonly rentPopupCountdownSec = computed<number>(() => {
@@ -2112,11 +2211,47 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
 
     this.tickInterval = setInterval(() => this.onTick(), 250);
     this.waitingPollInterval = setInterval(() => {
-      if (this.room()?.status === 'waiting') {
+      const r = this.room();
+      if (!r) return;
+      if (r.status === 'waiting') {
+        this.refreshRoomFromDb();
+      } else if (
+        r.status === 'playing' &&
+        !this.busyAction() &&
+        !this.isMovingAnim() &&
+        !this.isDiceRolling() &&
+        !this.spamTapActive()
+      ) {
         this.refreshRoomFromDb();
       }
-    }, 3000);
+    }, 3500);
+    // Keep active waiting rooms alive so 15-minute idle cleanup never deletes a live lobby
+    this.heartbeatInterval = setInterval(() => {
+      const r = this.room();
+      if (r && r.status === 'waiting' && this.isHost()) {
+        void this.monopolyService.touchRoomHeartbeat(r.room_code);
+      }
+    }, 4 * 60 * 1000);
     document.addEventListener('visibilitychange', this.onVisibilityChange);
+  }
+
+  async rejoinWaitingRoom(): Promise<void> {
+    const code = this.roomCode();
+    const player = this.identity.player();
+    if (!code || !player || this.busyAction()) return;
+    this.sound.playClick();
+    this.busyAction.set(true);
+    try {
+      const res = await this.monopolyService.joinRoom(code, player);
+      if (res.ok && res.data) {
+        this.applyIncomingRoom(res.data, false);
+        this.monopolyService.broadcastRoomState(this.channel, res.data);
+      } else {
+        this.toast.show(res.error ?? 'Không thể tham gia phòng.', 'warning');
+      }
+    } finally {
+      this.busyAction.set(false);
+    }
   }
 
   private cleanup(): void {
@@ -2144,6 +2279,10 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
     if (this.waitingPollInterval) {
       clearInterval(this.waitingPollInterval);
       this.waitingPollInterval = null;
+    }
+    if (this.heartbeatInterval) {
+      clearInterval(this.heartbeatInterval);
+      this.heartbeatInterval = null;
     }
     if (this.botActionTimer) {
       clearTimeout(this.botActionTimer);
@@ -2175,6 +2314,25 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
     const prevStatus = this.room()?.status;
     this.lastAppliedVersion = nextVersion;
     this.room.set(updated);
+
+    // Sync local clock offset against the writer's updated_at to eliminate cross-device clock skew!
+    if (!isInitial && updated.updated_at) {
+      const writerTs = Date.parse(updated.updated_at);
+      if (!Number.isNaN(writerTs)) {
+        this.clockOffsetMs.set(Date.now() - writerTs);
+      }
+    }
+
+    // Fresh match start from waiting room -> clear any stale roll/move/timeout locks!
+    if (prevStatus === 'waiting' && updated.status === 'playing') {
+      this.stopRemoteDiceTumble();
+      this.isRollLocked.set(false);
+      this.isDiceRolling.set(false);
+      this.isMovingAnim.set(false);
+      this.spamTapActive.set(false);
+      this.spamTapCount.set(0);
+      this.timeoutHandledVersion = -1;
+    }
 
     const st = updated.game_state;
     const isNewMove = Boolean(st.lastMoveAnim && st.lastMoveAnim.seq > this.lastAnimSeq);
@@ -2261,7 +2419,7 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
 
   private flushPostMoveEffects(st: MonopolyGameState, isInitial: boolean): void {
     // 1. Trigger floating money popups on player cards + on-board money animations
-    const newDeltas: { playerId: string; delta: number }[] = [];
+    const newDeltas: { playerId: string; delta: number; theme?: 'default' | 'love' }[] = [];
     for (const ev of st.recentMoneyDeltas ?? []) {
       if (ev.seq > this.lastMoneySeq) {
         this.lastMoneySeq = ev.seq;
@@ -2272,7 +2430,7 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
             continue;
           }
           this.spawnMoneyPopup(ev.playerId, ev.delta);
-          newDeltas.push({ playerId: ev.playerId, delta: ev.delta });
+          newDeltas.push({ playerId: ev.playerId, delta: ev.delta, theme: ev.theme });
         }
       }
     }
@@ -2399,7 +2557,7 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
         const totalPos = posDeltas.reduce((acc, d) => acc + d.delta, 0);
 
         if (negDeltas.length >= 1 && posDeltas.length === 1 && totalNeg === totalPos) {
-          // Multi-payer -> 1 receiver (e.g. Birthday card): fly money from each payer to receiver!
+          // Multi-payer -> 1 receiver (e.g. Birthday card or Cash Gift): fly money from each payer to receiver!
           const receiver = st.players.find((x) => x.id === posDeltas[0].playerId);
           for (const d of negDeltas) {
             const payer = st.players.find((x) => x.id === d.playerId);
@@ -2409,7 +2567,8 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
               false,
               payer.position,
               receiver ? receiver.position : null,
-              nextDelayForTile(payer.position)
+              nextDelayForTile(payer.position),
+              d.theme ?? posDeltas[0].theme
             );
           }
         } else if (negDeltas.length === 1 && posDeltas.length >= 1 && totalNeg === totalPos) {
@@ -2423,7 +2582,8 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
               false,
               payer.position,
               receiver.position,
-              nextDelayForTile(payer.position)
+              nextDelayForTile(payer.position),
+              d.theme ?? negDeltas[0].theme
             );
           }
         } else {
@@ -2459,26 +2619,36 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
     }
   }
 
-  private runPinballBombJailAnimation(ja: {
+  private pinballPoolTracks: {
     playerId: string;
-    fromPos: number;
-    extraVictims?: { playerId: string; fromPos: number }[];
-  }): void {
+    points: { x: number; y: number }[];
+    segLens: number[];
+    totalLen: number;
+    spinDir: number;
+    startedAt: number;
+    durationMs: number;
+    bouncesFired: Set<number>;
+  }[] = [];
+  private pinballPoolBombs: { key: number; xPct: number; yPct: number; bornAt: number }[] = [];
+  private pinballPoolSparks: { key: number; xPct: number; yPct: number; bornAt: number }[] = [];
+  private pinballKeySeq = 1;
+
+  private clearPinballPool(): void {
     if (this.pinballAnimRafId !== null) {
       cancelAnimationFrame(this.pinballAnimRafId);
       this.pinballAnimRafId = null;
     }
+    this.pinballPoolTracks = [];
+    this.pinballPoolBombs = [];
+    this.pinballPoolSparks = [];
+    this.boardPinballAnim.set(null);
+  }
 
-    const allVictims = [
-      { playerId: ja.playerId, fromPos: ja.fromPos },
-      ...(ja.extraVictims ?? []),
-    ];
+  private launchPinballBurst(victims: { playerId: string; fromPos: number }[]): void {
+    if (victims.length === 0) return;
 
-    const bombPt = this.tileCenterPct(ja.fromPos);
+    const nowTs = performance.now();
     const jailPt = { x: 5.8, y: 94.0 }; // Exact center of inner TÙ cell
-    const id = this.boardAnimNextId++;
-
-    // Build 3 fast inner-wall ricochet points per victim strictly inside [5%, 95%], final bounce straight to TÙ!
     const wallSets: { x: number; y: number }[][] = [
       [
         { x: 95, y: 26 },
@@ -2497,10 +2667,21 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
       ],
     ];
 
-    const tracks = allVictims.map((v, idx) => {
+    const bombSeenTiles = new Set<number>();
+    victims.forEach((v, idx) => {
       const startPt = this.tileCenterPct(v.fromPos);
-      const baseWalls = wallSets[idx % wallSets.length];
-      // Ensure first bounce point isn't right on top of startPt
+      if (!bombSeenTiles.has(v.fromPos)) {
+        bombSeenTiles.add(v.fromPos);
+        this.pinballPoolBombs.push({
+          key: this.pinballKeySeq++,
+          xPct: startPt.x,
+          yPct: startPt.y,
+          bornAt: nowTs,
+        });
+      }
+
+      const wallIdx = (this.pinballPoolTracks.length + idx) % wallSets.length;
+      const baseWalls = wallSets[wallIdx];
       const bouncePts = baseWalls.map((pt, bi) => {
         const d = Math.hypot(pt.x - startPt.x, pt.y - startPt.y);
         if (bi === 0 && d < 18) {
@@ -2516,46 +2697,44 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
         segLens.push(len);
         totalLen += len;
       }
-      return {
+
+      this.pinballPoolTracks.push({
         playerId: v.playerId,
         points,
         segLens,
         totalLen: Math.max(1, totalLen),
-        spinDir: idx % 2 === 0 ? 1 : -1,
+        spinDir: wallIdx % 2 === 0 ? 1 : -1,
+        startedAt: nowTs,
+        durationMs: 1150,
         bouncesFired: new Set<number>(),
-      };
+      });
     });
-
-    const TOTAL_MS = 1150; // Fast & snappy pinball ricochet!
-    const startTime = performance.now();
-    const sparks: { key: number; xPct: number; yPct: number; bornAt: number }[] = [];
-    let sparkKey = 1;
 
     this.sound.playMove();
 
-    const finishPinball = () => {
-      this.pinballAnimRafId = null;
-      if (this.boardPinballAnim()?.id === id) {
-        this.boardPinballAnim.set(null);
-      }
-      this.displayPositions.update((prev) => {
-        const nextMap = { ...prev };
-        for (const v of allVictims) {
-          nextMap[v.playerId] = 10;
+    if (this.pinballAnimRafId !== null) return;
+
+    const animId = this.boardAnimNextId++;
+    const tick = (ts: number) => {
+      const completedIds: string[] = [];
+      const activeTracks: typeof this.pinballPoolTracks = [];
+      const renderedVictims: {
+        playerId: string;
+        xPct: number;
+        yPct: number;
+        angleDeg: number;
+        scale: number;
+      }[] = [];
+
+      for (const tr of this.pinballPoolTracks) {
+        const elapsed = ts - tr.startedAt;
+        if (elapsed >= tr.durationMs) {
+          completedIds.push(tr.playerId);
+          continue;
         }
-        return nextMap;
-      });
-    };
+        activeTracks.push(tr);
 
-    const tick = (nowTs: number) => {
-      const elapsed = nowTs - startTime;
-      if (elapsed >= TOTAL_MS) {
-        finishPinball();
-        return;
-      }
-
-      const progress = elapsed / TOTAL_MS;
-      const renderedVictims = tracks.map((tr) => {
+        const progress = elapsed / tr.durationMs;
         const targetDist = progress * tr.totalLen;
         let acc = 0;
         let segIdx = 0;
@@ -2567,11 +2746,15 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
           acc += tr.segLens[i];
         }
 
-        // Fire crisp wall-bounce spark & click when passing each wall bounce point (indices 1, 2, 3)
         if (segIdx > 0 && !tr.bouncesFired.has(segIdx)) {
           tr.bouncesFired.add(segIdx);
           const bp = tr.points[segIdx];
-          sparks.push({ key: sparkKey++, xPct: bp.x, yPct: bp.y, bornAt: elapsed });
+          this.pinballPoolSparks.push({
+            key: this.pinballKeySeq++,
+            xPct: bp.x,
+            yPct: bp.y,
+            bornAt: ts,
+          });
           this.sound.playClick();
         }
 
@@ -2582,29 +2765,56 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
         const xPct = Math.max(4, Math.min(96, p1.x + (p2.x - p1.x) * frac));
         const yPct = Math.max(4, Math.min(96, p1.y + (p2.y - p1.y) * frac));
         const angleDeg = elapsed * 1.15 * tr.spinDir;
-        // Shrink smoothly on the final leg straight into the TÙ cell
         const scale = segIdx === tr.segLens.length - 1 ? 1.15 - 0.72 * frac : 1.15;
 
-        return { playerId: tr.playerId, xPct, yPct, angleDeg, scale };
-      });
+        renderedVictims.push({ playerId: tr.playerId, xPct, yPct, angleDeg, scale });
+      }
 
-      const activeSparks = sparks
-        .filter((s) => elapsed - s.bornAt < 280)
-        .map(({ key, xPct, yPct }) => ({ key, xPct, yPct }));
+      this.pinballPoolTracks = activeTracks;
+      if (completedIds.length > 0) {
+        this.displayPositions.update((prev) => {
+          const nextMap = { ...prev };
+          for (const pid of completedIds) nextMap[pid] = 10;
+          return nextMap;
+        });
+      }
+
+      this.pinballPoolBombs = this.pinballPoolBombs.filter((b) => ts - b.bornAt < 520);
+      this.pinballPoolSparks = this.pinballPoolSparks.filter((s) => ts - s.bornAt < 280);
+
+      if (
+        this.pinballPoolTracks.length === 0 &&
+        this.pinballPoolBombs.length === 0 &&
+        this.pinballPoolSparks.length === 0
+      ) {
+        this.pinballAnimRafId = null;
+        this.boardPinballAnim.set(null);
+        return;
+      }
 
       this.boardPinballAnim.set({
-        id,
-        bombX: bombPt.x,
-        bombY: bombPt.y,
-        showBomb: elapsed < 650,
+        id: animId,
+        bombs: this.pinballPoolBombs.map(({ key, xPct, yPct }) => ({ key, xPct, yPct })),
         victims: renderedVictims,
-        sparks: activeSparks,
+        sparks: this.pinballPoolSparks.map(({ key, xPct, yPct }) => ({ key, xPct, yPct })),
       });
 
       this.pinballAnimRafId = requestAnimationFrame(tick);
     };
 
     this.pinballAnimRafId = requestAnimationFrame(tick);
+  }
+
+  private runPinballBombJailAnimation(ja: {
+    playerId: string;
+    fromPos: number;
+    extraVictims?: { playerId: string; fromPos: number }[];
+  }): void {
+    const allVictims = [
+      { playerId: ja.playerId, fromPos: ja.fromPos },
+      ...(ja.extraVictims ?? []),
+    ];
+    this.launchPinballBurst(allVictims);
   }
 
   private triggerJailFlyOverlay(ja: {
@@ -2853,11 +3063,12 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
     positive: boolean,
     fromTileId: number,
     toTileId: number | null,
-    delayMs = 0
+    delayMs = 0,
+    theme?: 'default' | 'love'
   ): void {
     const trigger = () => {
       const id = this.boardAnimNextId++;
-      this.boardMoneyAnims.update((list) => [...list, { id, text, positive, fromTileId, toTileId }]);
+      this.boardMoneyAnims.update((list) => [...list, { id, text, positive, fromTileId, toTileId, theme }]);
       setTimeout(() => {
         this.boardMoneyAnims.update((list) => list.filter((x) => x.id !== id));
       }, 2600);
@@ -2921,7 +3132,7 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
   }
 
   private runPawnFlyAnimation(
-    ev: { playerId: string; fromPos: number; toPos: number; path?: number[] },
+    ev: { playerId: string; fromPos: number; toPos: number; path?: number[]; ramAll?: boolean },
     st: MonopolyGameState
   ): void {
     if (this.flyAnimRafId !== null) {
@@ -2932,10 +3143,7 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
       cancelAnimationFrame(this.kickAnimRafId);
       this.kickAnimRafId = null;
     }
-    if (this.pinballAnimRafId !== null) {
-      cancelAnimationFrame(this.pinballAnimRafId);
-      this.pinballAnimRafId = null;
-    }
+    this.clearPinballPool();
 
     this.isMovingAnim.set(true);
     this.syncAllPositionsImmediate(st, true);
@@ -2961,17 +3169,29 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
     const ACCEL = (V_MAX - V0) / ACCEL_SEC;
     const DIST_AT_ACCEL = V0 * ACCEL_SEC + 0.5 * ACCEL * ACCEL_SEC * ACCEL_SEC;
 
-    // Identify intermediate tiles occupied by other alive players so we weave alternating left / right around them!
-    const otherPlayerTiles = new Set(
-      st.players
-        .filter((p) => !p.bankrupt && p.id !== ev.playerId)
-        .map((p) => this.displayPositions()[p.id] ?? p.position)
-    );
+    // Full-lap ramAll mode: fly STRAIGHT (no swerving!) and blast every victim in real time as the rocket hits their tile!
     const dodgePoints: { stepIndex: number; side: -1 | 1 }[] = [];
-    for (let i = 1; i < totalSteps; i++) {
-      if (otherPlayerTiles.has(waypoints[i])) {
-        dodgePoints.push({ stepIndex: i, side: this.flyDodgeNextSide });
-        this.flyDodgeNextSide = this.flyDodgeNextSide === -1 ? 1 : -1;
+    const ramTargets: { playerId: string; fromPos: number; stepIndex: number; blasted: boolean }[] = [];
+
+    if (ev.ramAll && st.lastJailAnim && st.lastJailAnim.seq > this.lastJailAnimSeq && st.lastJailAnim.mode === 'pinball') {
+      const ja = st.lastJailAnim;
+      const list = [{ playerId: ja.playerId, fromPos: ja.fromPos }, ...(ja.extraVictims ?? [])];
+      for (const v of list) {
+        const stepIdx = (v.fromPos - ev.fromPos + 40) % 40 || 40;
+        ramTargets.push({ playerId: v.playerId, fromPos: v.fromPos, stepIndex: stepIdx, blasted: false });
+      }
+    } else if (!ev.ramAll) {
+      // Normal Rocket Fly: weave alternating left / right around intermediate players
+      const otherPlayerTiles = new Set(
+        st.players
+          .filter((p) => !p.bankrupt && p.id !== ev.playerId)
+          .map((p) => this.displayPositions()[p.id] ?? p.position)
+      );
+      for (let i = 1; i < totalSteps; i++) {
+        if (otherPlayerTiles.has(waypoints[i])) {
+          dodgePoints.push({ stepIndex: i, side: this.flyDodgeNextSide });
+          this.flyDodgeNextSide = this.flyDodgeNextSide === -1 ? 1 : -1;
+        }
       }
     }
 
@@ -3017,6 +3237,17 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
       if (this.boardFlyAnim()?.id === id) {
         this.boardFlyAnim.set(null);
       }
+      // Blast any final ramTargets standing on the destination tile right upon arrival
+      if (ramTargets.length > 0) {
+        const remaining = ramTargets.filter((rt) => !rt.blasted);
+        if (remaining.length > 0) {
+          remaining.forEach((rt) => (rt.blasted = true));
+          this.launchPinballBurst(remaining.map((rt) => ({ playerId: rt.playerId, fromPos: rt.fromPos })));
+        }
+        if (st.lastJailAnim) {
+          this.lastJailAnimSeq = Math.max(this.lastJailAnimSeq, st.lastJailAnim.seq);
+        }
+      }
       this.isMovingAnim.set(false);
       const latest = this.room()?.game_state ?? this.pendingEffectsState ?? st;
       this.pendingEffectsState = null;
@@ -3056,6 +3287,15 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
       if (dist >= totalSteps) {
         finishFly();
         return;
+      }
+
+      // Real-time staggered bomb blasts as the straight-line full-lap rocket rams each player along the board!
+      if (ramTargets.length > 0) {
+        const hitNow = ramTargets.filter((rt) => !rt.blasted && dist >= rt.stepIndex - 0.15);
+        if (hitNow.length > 0) {
+          hitNow.forEach((rt) => (rt.blasted = true));
+          this.launchPinballBurst(hitNow.map((rt) => ({ playerId: rt.playerId, fromPos: rt.fromPos })));
+        }
       }
 
       const cur = samplePoint(dist);
@@ -3265,8 +3505,9 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
 
   // Clock & Resilient Fallback Timeout Ticker (Never freezes when active player disconnects!)
   private onTick(): void {
-    const now = Date.now();
-    this.nowTick.set(now);
+    const rawNow = Date.now();
+    this.nowTick.set(rawNow);
+    const now = rawNow - this.clockOffsetMs();
 
     const r = this.room();
     const me = this.myPlayer();
@@ -3750,6 +3991,25 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
     this.roomExt?.openPropertyBuyout?.(tileId, st, this.extBridge);
   }
 
+  canClickPlayerCardForCashGift(p: MonopolyPlayer): boolean {
+    const r = this.room();
+    return Boolean(
+      r &&
+        r.status === 'playing' &&
+        this.canRequestCashGiftFromOther() &&
+        p.id !== this.myId() &&
+        !p.bankrupt &&
+        p.cash > 0
+    );
+  }
+
+  onPlayerCardClick(p: MonopolyPlayer): void {
+    if (!this.canClickPlayerCardForCashGift(p)) return;
+    const st = this.room()?.game_state;
+    if (!st) return;
+    this.roomExt?.openCashGift?.(p.id, st, this.extBridge);
+  }
+
   async confirmSingleMortgage(): Promise<void> {
     const tileId = this.mortgageConfirmTileId();
     if (tileId === null) return;
@@ -3802,7 +4062,7 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
       this.isMyTurn() &&
       st.skippedBuyTileId === tileId &&
       me?.position === tileId &&
-      !st.properties[tileId] &&
+      (!st.properties[tileId] || canBuildHouse(st, this.myId(), tileId)) &&
       !this.busyAction()
     ) {
       this.inspectedTileId.set(null);
@@ -3911,10 +4171,21 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
   private spawnReaction(text: string, senderName: string, senderId: string): void {
     this.sound.playEmoji();
     const id = this.reactionNextId++;
+    const now = new Date();
+    const timeText = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+    this.chatHistory.update((list) => [
+      { id, senderId, senderName, text, timeText },
+      ...list.slice(0, 49),
+    ]);
     this.floatingReactions.update((list) => [...list, { id, text, senderName, senderId }]);
     setTimeout(() => {
       this.floatingReactions.update((list) => list.filter((r) => r.id !== id));
     }, 2400);
+  }
+
+  chatSenderColor(senderId: string): string {
+    const p = this.room()?.game_state.players.find((x) => x.id === senderId);
+    return p ? getTokenColorDef(p.tokenColor).darkHex : '#0369A1';
   }
 
   private triggerConfetti(): void {

@@ -22,6 +22,7 @@ export interface BoardMoneyAnim {
   positive: boolean;
   fromTileId: number;
   toTileId: number | null; // null = float in place at fromTileId; number = fly from fromTileId to toTileId
+  theme?: 'default' | 'love';
 }
 
 export interface BoardJailAnim {
@@ -75,11 +76,15 @@ export interface BoardPinballSpark {
   yPct: number;
 }
 
+export interface BoardPinballBomb {
+  key: number;
+  xPct: number;
+  yPct: number;
+}
+
 export interface BoardPinballAnim {
   id: number;
-  bombX: number;
-  bombY: number;
-  showBomb: boolean;
+  bombs: BoardPinballBomb[];
   victims: BoardPinballVictim[];
   sparks: BoardPinballSpark[];
 }
@@ -803,13 +808,22 @@ function getTileCoords(tileId: number): { row: number; col: number } {
           @for (m of positionedMoneyAnims(); track m.id) {
             @if (m.toX !== null && m.toY !== null) {
               <div
-                class="animate-mono-board-money-fly absolute -translate-x-1/2 -translate-y-1/2 rounded-xl border-2 border-slate-900 bg-amber-300 px-2 py-0.5 font-mono text-xs sm:text-sm font-black text-slate-950 shadow-[0_3px_0_#0F172A] whitespace-nowrap"
+                class="animate-mono-board-money-fly absolute -translate-x-1/2 -translate-y-1/2 rounded-xl border-2 px-2 py-0.5 font-mono text-xs sm:text-sm font-black whitespace-nowrap"
+                [class]="
+                  m.theme === 'love'
+                    ? 'border-pink-500 bg-pink-200 text-pink-950 shadow-[0_3px_0_#BE185D,0_0_12px_rgba(244,114,182,0.85)]'
+                    : 'border-slate-900 bg-amber-300 text-slate-950 shadow-[0_3px_0_#0F172A]'
+                "
                 [style.--from-x]="m.fromX + '%'"
                 [style.--from-y]="m.fromY + '%'"
                 [style.--to-x]="m.toX + '%'"
                 [style.--to-y]="m.toY + '%'"
               >
-                💸 {{ m.text }}
+                @if (m.theme === 'love') {
+                  💖 {{ m.text }} 💗
+                } @else {
+                  💸 {{ m.text }}
+                }
               </div>
             } @else {
               <div
@@ -974,18 +988,18 @@ function getTileCoords(tileId: number): { row: number; col: number } {
 
           <!-- Rocket Crash Bomb + Pinball Wall-Ricochet into Jail Overlay -->
           @if (positionedPinballAnim(); as pa) {
-            @if (pa.showBomb) {
+            @for (bm of pa.bombs; track bm.key) {
               <div
                 class="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2"
-                [style.left.%]="pa.bombX"
-                [style.top.%]="pa.bombY"
+                [style.left.%]="bm.xPct"
+                [style.top.%]="bm.yPct"
               >
                 <div class="animate-mono-bomb-ring h-10 w-10 sm:h-12 sm:w-12 rounded-full border-[3px] border-orange-500 bg-amber-300/50 shadow-[0_0_14px_rgba(249,115,22,0.9)]"></div>
               </div>
               <div
                 class="pointer-events-none absolute select-none animate-mono-bomb-blast text-2xl sm:text-3xl drop-shadow-[0_0_8px_rgba(249,115,22,0.95)]"
-                [style.left.%]="pa.bombX"
-                [style.top.%]="pa.bombY"
+                [style.left.%]="bm.xPct"
+                [style.top.%]="bm.yPct"
               >
                 💥
               </div>
@@ -1625,7 +1639,12 @@ export class MonopolyBoardComponent {
       return null;
     }
     const active = s.players[s.currentTurnIndex];
-    if (!active || active.id !== myId || s.properties[s.skippedBuyTileId]) return null;
+    const skippedProp = s.properties[s.skippedBuyTileId];
+    const canReopenBuy = !skippedProp;
+    const canReopenBuild = Boolean(
+      skippedProp && skippedProp.ownerId === myId && canBuildHouse(s, myId, s.skippedBuyTileId)
+    );
+    if (!active || active.id !== myId || (!canReopenBuy && !canReopenBuild)) return null;
 
     const tileId = s.skippedBuyTileId;
     const { row, col } = getTileCoords(tileId);

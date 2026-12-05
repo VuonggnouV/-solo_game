@@ -459,10 +459,28 @@ function resolveTileLanding(
   player: MonopolyPlayer,
   diceSum: number,
   now: number,
-  options?: { doubleTransport?: boolean; forceSupermarket10x?: boolean; autoEndTurn?: boolean }
+  options?: {
+    doubleTransport?: boolean;
+    forceSupermarket10x?: boolean;
+    autoEndTurn?: boolean;
+    isTeleport?: boolean;
+    skipBeforeLanding?: boolean;
+  }
 ): void {
   const tile = getTileById(player.position);
   const autoEnd = Boolean(options?.autoEndTurn);
+
+  if (!options?.isTeleport && !options?.skipBeforeLanding && !autoEnd) {
+    const intercepted = getMonopolyEngineHooks()?.beforeTileLanding?.(state, player, {
+      tileId: player.position,
+      diceSum,
+      autoEnd,
+      now,
+    });
+    if (intercepted) {
+      return;
+    }
+  }
   const nextPhaseIfDone: 'await_roll' | 'turn_end' =
     !autoEnd && state.extraRollEarned ? 'await_roll' : 'turn_end';
 
@@ -1140,14 +1158,28 @@ export function reopenSkippedProperty(
     return state;
   }
   const tileId = next.skippedBuyTileId;
-  if (player.position !== tileId || next.properties[tileId]) return state;
+  if (player.position !== tileId) return state;
 
-  next.skippedBuyTileId = null;
-  next.pendingBuyTileId = tileId;
-  next.reopenedBuyActive = true;
-  next.phase = 'buy_decision';
-  // Keep next.phaseDeadlineAt unchanged so the 15s turn-end timer keeps ticking!
-  return bumpVersion(next);
+  const prop = next.properties[tileId];
+  if (!prop) {
+    next.skippedBuyTileId = null;
+    next.pendingBuyTileId = tileId;
+    next.reopenedBuyActive = true;
+    next.phase = 'buy_decision';
+    // Keep next.phaseDeadlineAt unchanged so the 15s turn-end timer keeps ticking!
+    return bumpVersion(next);
+  }
+
+  if (prop.ownerId === player.id && canBuildHouse(next, player.id, tileId)) {
+    next.skippedBuyTileId = null;
+    next.pendingBuyTileId = tileId;
+    next.reopenedBuyActive = true;
+    next.phase = 'build_decision';
+    // Keep next.phaseDeadlineAt unchanged so the 15s turn-end timer keeps ticking!
+    return bumpVersion(next);
+  }
+
+  return state;
 }
 
 export function buildPendingHouse(
@@ -1167,6 +1199,8 @@ export function buildPendingHouse(
   pushMoneyDelta(next, player.id, -cost);
   next.properties[tileId].houses += 1;
   next.pendingBuyTileId = null;
+  next.skippedBuyTileId = null;
+  next.reopenedBuyActive = false;
 
   const label =
     next.properties[tileId].houses === 5
@@ -1190,13 +1224,25 @@ export function skipPendingBuild(
 
   if (!isAfkAuto) player.afkCount = 0;
   const tile = getTileById(tileId);
+  const wasReopened = Boolean(next.reopenedBuyActive);
   next.pendingBuyTileId = null;
-  next.lastMessage = `${player.name} ghé thăm ${tile.name} (không xây thêm nhà).`;
+  next.reopenedBuyActive = false;
   if (isAfkAuto) {
+    next.lastMessage = `${player.name} không xây thêm nhà tại ${tile.name}.`;
+    next.skippedBuyTileId = null;
     advanceTurnInternal(next, now);
   } else {
     next.phase = next.extraRollEarned ? 'await_roll' : 'turn_end';
-    next.phaseDeadlineAt = now + (next.phase === 'turn_end' ? TURN_END_TIMEOUT_MS : PHASE_TIMEOUT_MS);
+    if (next.phase === 'turn_end') {
+      // Defer logging "không xây thêm nhà" until turn actually ends (user can click "Suy nghĩ lại?"!)
+      next.skippedBuyTileId = tileId;
+    } else {
+      next.skippedBuyTileId = null;
+      next.lastMessage = `${player.name} không xây thêm nhà tại ${tile.name}.`;
+    }
+    if (!wasReopened || !next.phaseDeadlineAt) {
+      next.phaseDeadlineAt = now + (next.phase === 'turn_end' ? TURN_END_TIMEOUT_MS : PHASE_TIMEOUT_MS);
+    }
   }
   return bumpVersion(next);
 }
@@ -1467,12 +1513,15 @@ export function endPlayerTurn(state: MonopolyGameState, now = Date.now()): Monop
 }
 
 function advanceTurnInternal(state: MonopolyGameState, now: number): void {
-  // Flush deferred skip-buy history entry if the turn ended without buying the skipped property
+  // Flush deferred skip-buy / skip-build history entry if the turn ended without buying/building
   if (state.skippedBuyTileId !== null && state.skippedBuyTileId !== undefined) {
     const prevPlayer = getActivePlayer(state);
-    if (prevPlayer && !state.properties[state.skippedBuyTileId]) {
+    const skippedProp = state.properties[state.skippedBuyTileId];
+    if (prevPlayer && (!skippedProp || skippedProp.ownerId === prevPlayer.id)) {
       const skippedTile = getTileById(state.skippedBuyTileId);
-      const skipMsg = `${prevPlayer.name} bỏ qua không mua ${skippedTile.name}.`;
+      const skipMsg = !skippedProp
+        ? `${prevPlayer.name} bỏ qua không mua ${skippedTile.name}.`
+        : `${prevPlayer.name} không xây thêm nhà tại ${skippedTile.name}.`;
       const log = state.eventLog ? [...state.eventLog] : [];
       if (log[log.length - 1] !== skipMsg) {
         log.push(skipMsg);
@@ -1618,9 +1667,10 @@ export function resolveLandingForPlayer(
   state: MonopolyGameState,
   player: MonopolyPlayer,
   diceSum: number,
-  now = Date.now()
+  now = Date.now(),
+  options?: { isTeleport?: boolean; skipBeforeLanding?: boolean }
 ): void {
-  resolveTileLanding(state, player, diceSum, now);
+  resolveTileLanding(state, player, diceSum, now, options);
 }
 
 export function advanceTurnForExtension(state: MonopolyGameState, now = Date.now()): void {

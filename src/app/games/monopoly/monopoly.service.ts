@@ -128,52 +128,70 @@ export class MonopolyService {
   }
 
   async joinRoom(rawCode: string, player: PlayerIdentity): Promise<MonopolyActionResult<MonopolyRoom>> {
-    const fetched = await this.getRoom(rawCode);
-    if (!fetched.ok || !fetched.data) return fetched;
+    for (let attempt = 0; attempt < 4; attempt++) {
+      const fetched = await this.getRoom(rawCode);
+      if (!fetched.ok || !fetched.data) return fetched;
 
-    const room = fetched.data;
-    const state = room.game_state;
+      const room = fetched.data;
+      const state = room.game_state;
 
-    // Already in players list?
-    if (state.players.some((p) => p.id === player.id)) {
+      // Already in players list?
+      if (state.players.some((p) => p.id === player.id)) {
+        return { ok: true, data: room };
+      }
+
+      // Room waiting and has space (< 4 players)?
+      if (room.status === 'waiting' && state.players.length < 4) {
+        const nextState: MonopolyGameState = {
+          ...state,
+          version: (state.version ?? 0) + 1,
+          players: [
+            ...state.players,
+            {
+              id: player.id,
+              name: player.name,
+              isGuest: player.isGuest,
+              username: player.username,
+              tokenColor: getAvailableTokenColor(state.players),
+              cash: STARTING_CASH,
+              position: 0,
+              isJailed: false,
+              jailTurns: 0,
+              getOutOfJailCards: [],
+              skipNextTurn: false,
+              bankrupt: false,
+              afkCount: 0,
+              consecutiveDoubles: 0,
+            },
+          ],
+          lastMessage: `${player.name} vừa vào phòng chờ!`,
+        };
+
+        // Optimistic lock on updated_at so simultaneous joins never overwrite each other!
+        const { data, error } = await this.supabase.client
+          .from('monopoly_rooms')
+          .update({
+            status: nextState.status,
+            game_state: nextState,
+            updated_at: new Date().toISOString(),
+          })
+          .eq('room_code', room.room_code.toUpperCase())
+          .eq('updated_at', room.updated_at)
+          .select('*')
+          .maybeSingle();
+
+        if (!error && data) {
+          return { ok: true, data: data as MonopolyRoom };
+        }
+        // Conflict with another join/host action -> retry with fresh state!
+        continue;
+      }
+
+      // Room already playing or full (>= 4 players) -> enters as spectator
       return { ok: true, data: room };
     }
 
-    // Room waiting and has space (< 4 players)?
-    if (room.status === 'waiting' && state.players.length < 4) {
-      const nextState: MonopolyGameState = {
-        ...state,
-        version: (state.version ?? 0) + 1,
-        players: [
-          ...state.players,
-          {
-            id: player.id,
-            name: player.name,
-            isGuest: player.isGuest,
-            username: player.username,
-            tokenColor: getAvailableTokenColor(state.players),
-            cash: STARTING_CASH,
-            position: 0,
-            isJailed: false,
-            jailTurns: 0,
-            getOutOfJailCards: [],
-            skipNextTurn: false,
-            bankrupt: false,
-            afkCount: 0,
-            consecutiveDoubles: 0,
-          },
-        ],
-        lastMessage: `${player.name} vừa vào phòng chờ!`,
-      };
-
-      const saved = await this.saveRoomState(room.room_code, nextState);
-      if (saved.ok && saved.data) {
-        return saved;
-      }
-    }
-
-    // Otherwise enters as spectator
-    return { ok: true, data: room };
+    return this.getRoom(rawCode);
   }
 
   async selectTokenColor(
@@ -181,8 +199,10 @@ export class MonopolyService {
     playerId: string,
     color: TokenColorId
   ): Promise<MonopolyActionResult<MonopolyRoom>> {
-    const state = room.game_state;
-    if (room.status !== 'waiting') return { ok: true, data: room };
+    const fresh = await this.getRoom(room.room_code);
+    const current = fresh.ok && fresh.data ? fresh.data : room;
+    const state = current.game_state;
+    if (current.status !== 'waiting') return { ok: true, data: current };
     const takenByOther = state.players.some((p) => p.id !== playerId && p.tokenColor === color);
     if (takenByOther) {
       return { ok: false, error: 'Màu quân cờ này đã có người chọn.' };
@@ -194,15 +214,30 @@ export class MonopolyService {
       players: state.players.map((p) => (p.id === playerId ? { ...p, tokenColor: color } : p)),
     };
 
-    return this.saveRoomState(room.room_code, nextState);
+    return this.saveRoomState(current.room_code, nextState);
   }
 
   async startGame(room: MonopolyRoom): Promise<MonopolyActionResult<MonopolyRoom>> {
-    if (room.game_state.players.length < 2) {
+    // Always fetch latest DB room before starting so newly joined players are NEVER dropped!
+    const fresh = await this.getRoom(room.room_code);
+    const current = fresh.ok && fresh.data ? fresh.data : room;
+    if (current.game_state.players.length < 2) {
       return { ok: false, error: 'Cần ít nhất 2 người chơi để bắt đầu ván đấu.' };
     }
-    const startedState = startMonopolyMatch(room.game_state);
-    return this.saveRoomState(room.room_code, startedState);
+    const startedState = startMonopolyMatch(current.game_state);
+    return this.saveRoomState(current.room_code, startedState);
+  }
+
+  async touchRoomHeartbeat(roomCode: string): Promise<void> {
+    try {
+      await this.supabase.client
+        .from('monopoly_rooms')
+        .update({ updated_at: new Date().toISOString() })
+        .eq('room_code', roomCode.toUpperCase())
+        .eq('status', 'waiting');
+    } catch {
+      // Ignore heartbeat failures
+    }
   }
 
   async saveRoomState(

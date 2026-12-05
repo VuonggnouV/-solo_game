@@ -1040,3 +1040,22 @@
     border-color: var(--mono-player-border, #0f172a) !important;
   }
 }
+
+@keyframes monoChatFlash {
+  0% {
+    background-color: #fde68a;
+    transform: translateY(-2px);
+  }
+  45% {
+    background-color: #fef3c7;
+    transform: translateY(0);
+  }
+  100% {
+    background-color: transparent;
+    transform: translateY(0);
+  }
+}
+
+.animate-mono-chat-flash {
+  animation: monoChatFlash 950ms ease-out forwards;
+}
