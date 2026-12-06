@@ -28,6 +28,44 @@ const ROOM_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 })
 export class MonopolyService {
   private readonly supabase = inject(SupabaseService);
+  private readonly pendingDeleteTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
+  cancelScheduledRoomDelete(roomCode: string): void {
+    const code = roomCode.trim().toUpperCase();
+    const timer = this.pendingDeleteTimers.get(code);
+    if (timer) {
+      clearTimeout(timer);
+      this.pendingDeleteTimers.delete(code);
+    }
+  }
+
+  /**
+   * Wait 1 minute before deleting an empty / bot-only room so F5 reloads or quick reconnects never lose the match.
+   */
+  scheduleEmptyRoomDelete(roomCode: string, delayMs = 60_000): void {
+    const code = roomCode.trim().toUpperCase();
+    this.cancelScheduledRoomDelete(code);
+    const scheduledAt = Date.now();
+    const timer = setTimeout(async () => {
+      this.pendingDeleteTimers.delete(code);
+      try {
+        const { data } = await this.supabase.client
+          .from('monopoly_rooms')
+          .select('room_code, updated_at')
+          .eq('room_code', code)
+          .maybeSingle();
+        if (!data) return;
+        const lastUpdated = data.updated_at ? Date.parse(String(data.updated_at)) : 0;
+        // Only delete if nobody touched/rejoined this room during the 1-minute grace period
+        if (lastUpdated <= scheduledAt + 3000) {
+          await this.deleteRoom(code);
+        }
+      } catch {
+        // Ignore cleanup errors
+      }
+    }, delayMs);
+    this.pendingDeleteTimers.set(code, timer);
+  }
 
   private generateRoomCode(): string {
     let code = '';
@@ -58,12 +96,16 @@ export class MonopolyService {
     try {
       const { data: ownRooms } = await this.supabase.client
         .from('monopoly_rooms')
-        .select('room_code, status, game_state')
+        .select('room_code, status, game_state, updated_at')
         .eq('host_id', player.id);
 
       if (Array.isArray(ownRooms)) {
+        const nowMs = Date.now();
         const codesToDelete = ownRooms
           .filter((r) => {
+            const updatedMs = r.updated_at ? Date.parse(String(r.updated_at)) : 0;
+            const inactiveOver1Min = !updatedMs || nowMs - updatedMs >= 60_000;
+            if (!inactiveOver1Min) return false;
             if (r.status === 'waiting') return true;
             const players = (r.game_state as MonopolyGameState | null)?.players ?? [];
             const otherHumans = players.filter((p) => !p.isBot && p.id !== player.id);
@@ -128,6 +170,7 @@ export class MonopolyService {
   }
 
   async joinRoom(rawCode: string, player: PlayerIdentity): Promise<MonopolyActionResult<MonopolyRoom>> {
+    this.cancelScheduledRoomDelete(rawCode);
     for (let attempt = 0; attempt < 4; attempt++) {
       const fetched = await this.getRoom(rawCode);
       if (!fetched.ok || !fetched.data) return fetched;

@@ -411,7 +411,7 @@ const QUICK_REACTIONS = [
                   (pointerup)="onPlayerCardPointerEnd()"
                   (pointerleave)="onPlayerCardPointerEnd()"
                   (pointercancel)="onPlayerCardPointerEnd()"
-                  class="mono-card mono-player-card-tinted relative select-none w-[calc(50%-0.1875rem)] px-2 py-1.5 sm:w-[calc(50%-0.25rem)] sm:p-3 transition-all lg:w-[calc(25%-0.5625rem)]"
+                  class="mono-card mono-player-card-tinted touch-manipulation relative select-none w-[calc(50%-0.1875rem)] px-2 py-1.5 sm:w-[calc(50%-0.25rem)] sm:p-3 transition-all lg:w-[calc(25%-0.5625rem)]"
                   [class.mono-luxury-silver-card]="luxuryStyledPlayerId() === p.id"
                   [class.animate-mono-admin-hold]="holdingSelfAdminCard() && p.id === myId()"
                   [class.animate-mono-admin-shed]="sheddingAdminCardPlayerId() === p.id"
@@ -473,19 +473,29 @@ const QUICK_REACTIONS = [
                       }
                     </div>
 
-                    @if (p.bankrupt) {
-                      <span class="rounded bg-slate-800 px-1.5 py-0.5 text-[8.5px] sm:text-[9px] font-black uppercase text-white shrink-0">
-                        Phá sản
-                      </span>
-                    } @else if (p.isJailed) {
-                      <span class="rounded bg-orange-400 px-1.5 py-0.5 text-[8.5px] sm:text-[9px] font-black uppercase text-slate-950 shrink-0">
-                        Ở tù {{ p.jailTurns }}/3
-                      </span>
-                    } @else if (isPlayerTurn(p.id) && r.status === 'playing') {
-                      <span class="rounded bg-amber-300 border border-slate-900 px-1.5 py-0.5 text-[8.5px] sm:text-[9px] font-black uppercase text-slate-950 shrink-0">
-                        Tới lượt
-                      </span>
-                    }
+                    <div class="flex items-center gap-1 shrink-0">
+                      @if (!p.bankrupt && p.getOutOfJailCards.length > 0) {
+                        <span
+                          class="hidden sm:inline-flex rounded border border-slate-900 bg-amber-200 px-1.5 py-0.5 text-[9px] font-black text-slate-900 leading-none shrink-0"
+                          [title]="'Thẻ Ra Tù: ' + p.getOutOfJailCards.length"
+                        >
+                          Ra tù×{{ p.getOutOfJailCards.length }}
+                        </span>
+                      }
+                      @if (p.bankrupt) {
+                        <span class="rounded bg-slate-800 px-1.5 py-0.5 text-[8.5px] sm:text-[9px] font-black uppercase text-white shrink-0">
+                          Phá sản
+                        </span>
+                      } @else if (p.isJailed) {
+                        <span class="rounded bg-orange-400 px-1.5 py-0.5 text-[8.5px] sm:text-[9px] font-black uppercase text-slate-950 shrink-0">
+                          Ở tù {{ p.jailTurns }}/3
+                        </span>
+                      } @else if (isPlayerTurn(p.id) && r.status === 'playing') {
+                        <span class="rounded bg-amber-300 border border-slate-900 px-1.5 py-0.5 text-[8.5px] sm:text-[9px] font-black uppercase text-slate-950 shrink-0">
+                          Tới lượt
+                        </span>
+                      }
+                    </div>
                   </div>
 
                   @if (p.bankrupt) {
@@ -568,14 +578,6 @@ const QUICK_REACTIONS = [
                           </div>
                         </div>
                       </div>
-
-                      @if (p.getOutOfJailCards.length > 0) {
-                        <div class="mt-1.5">
-                          <span class="inline-block rounded-md border border-slate-900 bg-amber-200 px-1.5 py-0.5 text-[10px] font-black text-slate-900">
-                            Thẻ Ra Tù: {{ p.getOutOfJailCards.length }}
-                          </span>
-                        </div>
-                      }
                     </div>
                   }
                 </div>
@@ -1792,6 +1794,7 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
   private popupNextId = 1;
   private reactionNextId = 1;
   private timeoutHandledVersion = -1;
+  private timeoutRetryAt = 0;
   private readonly onVisibilityChange = () => {
     if (document.visibilityState === 'visible') {
       this.refreshRoomFromDb();
@@ -2202,7 +2205,8 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
           .map((p) => p.player_id)
       ).size;
       if (otherOnlineHumans === 0) {
-        void this.monopolyService.deleteRoom(r.room_code);
+        // 1-minute grace period so F5 reload or quick reconnect with bots never wipes the room!
+        this.monopolyService.scheduleEmptyRoomDelete(r.room_code, 60_000);
       }
     }
     this.cleanup();
@@ -3861,10 +3865,27 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
       return;
     }
 
+    if (!r || r.status !== 'playing' || !canDriveTimers) {
+      return;
+    }
+
+    const st = r.game_state;
+
+    // Self-heal stuck animation/dice locks on mobile (e.g. if phone screen locked mid-roll/hop!)
     if (
-      !r ||
-      r.status !== 'playing' ||
-      !canDriveTimers ||
+      st.phaseDeadlineAt &&
+      now >= st.phaseDeadlineAt + 3500 &&
+      (this.isMovingAnim() || this.isDiceRolling() || this.isRollLocked())
+    ) {
+      this.stopRemoteDiceTumble();
+      this.isMovingAnim.set(false);
+      this.isDiceRolling.set(false);
+      this.isRollLocked.set(false);
+      this.syncAllPositionsImmediate(st);
+      this.uiGameState.set(st);
+    }
+
+    if (
       this.busyAction() ||
       this.isDiceRolling() ||
       this.isRollLocked() ||
@@ -3873,8 +3894,6 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
     ) {
       return;
     }
-
-    const st = r.game_state;
 
     // Bot watchdog: ensure Bots never stall if a prior timer was dropped
     if (
@@ -3894,16 +3913,18 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
         (this.isHost() && now >= st.matchEndsAt) ||
         now >= st.matchEndsAt + 1500
       ) {
-        if (this.timeoutHandledVersion !== st.version) {
+        if (this.timeoutHandledVersion !== st.version || rawNow >= this.timeoutRetryAt) {
           this.timeoutHandledVersion = st.version;
+          this.timeoutRetryAt = rawNow + 3000;
           void this.commitGameState(finishMatchByTimeUp(st), { background: true });
         }
         return;
       }
     }
 
-    // 2. Check phase / debt / auction deadline
-    if (!st.phaseDeadlineAt || this.timeoutHandledVersion === st.version) return;
+    // 2. Check phase / debt / auction deadline (with 3s retry if a prior network commit failed!)
+    if (!st.phaseDeadlineAt) return;
+    if (this.timeoutHandledVersion === st.version && rawNow < this.timeoutRetryAt) return;
 
     const isPrimaryAuthority =
       (st.phase === 'auction' && this.isHost()) ||
@@ -3917,6 +3938,7 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
 
     if (shouldTrigger) {
       this.timeoutHandledVersion = st.version;
+      this.timeoutRetryAt = rawNow + 3000;
       const nextState = handlePhaseTimeout(st, now);
       void this.commitGameState(nextState, { background: true });
     }
@@ -4113,7 +4135,17 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
         setTimeout(() => this.diceJustLanded.set(false), 300);
 
         const latest = this.room()?.game_state;
-        if (!latest || latest.version !== expectedVersion) return;
+        if (!latest || latest.status !== 'playing') return;
+        const latestActive = getActivePlayer(latest);
+        // Even if version bumped mid-roll (e.g. Admin toggled mode / bought land / requested cash),
+        // still complete this Bot's roll as long as it's still this Bot's await_roll / utility_card_roll!
+        if (
+          !latestActive ||
+          latestActive.id !== active.id ||
+          (latest.phase !== 'await_roll' && latest.phase !== 'utility_card_roll')
+        ) {
+          return;
+        }
         const nextState = resolveDiceRoll(latest, d1, d2);
         await this.commitGameState(nextState, { background: true });
       }, 1050);
@@ -4351,9 +4383,28 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
       r.status !== 'playing' ||
       p.id !== this.myId() ||
       !this.canToggleOwnPrivilegeMode() ||
-      this.luxuryStyledPlayerId() === p.id ||
       event.button > 0
     ) {
+      return;
+    }
+
+    // Already in Admin Mode -> count 3 rapid taps directly on pointerdown (100% reliable on mobile & desktop!)
+    if (this.luxuryStyledPlayerId() === p.id) {
+      if (Date.now() <= this.suppressNextSelfClickUntil) return;
+      this.selfAdminExitTapCount += 1;
+      if (this.selfAdminExitTapTimer) {
+        clearTimeout(this.selfAdminExitTapTimer);
+        this.selfAdminExitTapTimer = null;
+      }
+      if (this.selfAdminExitTapCount >= 3) {
+        this.selfAdminExitTapCount = 0;
+        this.roomExt?.setPrivilegeMode?.(false, r.game_state, this.extBridge);
+      } else {
+        this.selfAdminExitTapTimer = setTimeout(() => {
+          this.selfAdminExitTapCount = 0;
+          this.selfAdminExitTapTimer = null;
+        }, 380);
+      }
       return;
     }
 
@@ -4361,7 +4412,7 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
     this.holdingSelfAdminCard.set(true);
     this.adminHoldProgress.set(0);
     this.adminHoldStartTs = performance.now();
-    const HOLD_MS = 1500;
+    const HOLD_MS = 1000;
 
     const tickHold = (ts: number) => {
       if (!this.holdingSelfAdminCard()) return;
@@ -4391,11 +4442,6 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
       cancelAnimationFrame(this.adminHoldRafId);
       this.adminHoldRafId = null;
     }
-    if (this.selfAdminExitTapTimer) {
-      clearTimeout(this.selfAdminExitTapTimer);
-      this.selfAdminExitTapTimer = null;
-    }
-    this.selfAdminExitTapCount = 0;
     if (this.holdingSelfAdminCard()) {
       this.holdingSelfAdminCard.set(false);
       this.adminHoldProgress.set(0);
@@ -4428,27 +4474,6 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
     const r = this.room();
     if (!r || r.status !== 'playing') return;
     if (p.id === this.myId()) {
-      // Triple-tap (3 consecutive taps) when in Admin Mode -> revert to Normal Mode cleanly!
-      if (
-        this.canToggleOwnPrivilegeMode() &&
-        this.luxuryStyledPlayerId() === p.id &&
-        Date.now() > this.suppressNextSelfClickUntil
-      ) {
-        this.selfAdminExitTapCount += 1;
-        if (this.selfAdminExitTapTimer) {
-          clearTimeout(this.selfAdminExitTapTimer);
-          this.selfAdminExitTapTimer = null;
-        }
-        if (this.selfAdminExitTapCount >= 3) {
-          this.selfAdminExitTapCount = 0;
-          this.roomExt?.setPrivilegeMode?.(false, r.game_state, this.extBridge);
-        } else {
-          this.selfAdminExitTapTimer = setTimeout(() => {
-            this.selfAdminExitTapCount = 0;
-            this.selfAdminExitTapTimer = null;
-          }, 700);
-        }
-      }
       return;
     }
     if (this.canRequestCashGiftFromOther() && !p.bankrupt && p.cash > 0) {
@@ -4469,11 +4494,22 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
 
   private async commitGameState(
     nextState: MonopolyGameState,
-    opts?: { background?: boolean }
+    opts?: { background?: boolean; optimistic?: boolean }
   ): Promise<void> {
     const r = this.room();
     const isBg = Boolean(opts?.background);
     if (!r || (!isBg && this.busyAction())) return;
+    if (opts?.optimistic) {
+      this.applyIncomingRoom(
+        {
+          ...r,
+          status: nextState.status,
+          game_state: nextState,
+          updated_at: new Date().toISOString(),
+        },
+        false
+      );
+    }
     if (!isBg) this.busyAction.set(true);
     try {
       const res = await this.monopolyService.saveRoomState(r.room_code, nextState);

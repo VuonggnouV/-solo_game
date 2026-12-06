@@ -110,7 +110,7 @@ export class MonopolyAdminExtension implements MonopolyRoomExtension {
     }
     void bridge.commitState(
       setAdminModeEnabled(state, bridge.getMyPlayerId(), enabled),
-      { background: true }
+      { background: true, optimistic: true }
     );
   }
 

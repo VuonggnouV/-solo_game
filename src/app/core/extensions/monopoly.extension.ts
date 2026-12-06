@@ -66,7 +66,10 @@ export interface MonopolyRoomBridge {
   isMovingAnim(): boolean;
   getPhaseCountdownSec(): number | null;
   getGameState(): MonopolyGameState | null;
-  commitState(nextState: MonopolyGameState, opts?: { background?: boolean }): Promise<void>;
+  commitState(
+    nextState: MonopolyGameState,
+    opts?: { background?: boolean; optimistic?: boolean }
+  ): Promise<void>;
   playClick(): void;
   setDisplayedDice(dice: [number, number]): void;
   triggerDiceLanded(): void;
