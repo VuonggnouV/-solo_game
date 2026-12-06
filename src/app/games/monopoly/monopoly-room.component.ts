@@ -1721,6 +1721,8 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
   private adminHoldRafId: number | null = null;
   private adminHoldStartTs = 0;
   private suppressNextSelfClickUntil = 0;
+  private selfAdminExitTapCount = 0;
+  private selfAdminExitTapTimer: ReturnType<typeof setTimeout> | null = null;
   readonly jailRollPromptDismissed = signal<boolean>(false);
   private lastFlyAnimSeq = 0;
   private flyAnimRafId: number | null = null;
@@ -2324,6 +2326,11 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
       cancelAnimationFrame(this.adminHoldRafId);
       this.adminHoldRafId = null;
     }
+    if (this.selfAdminExitTapTimer) {
+      clearTimeout(this.selfAdminExitTapTimer);
+      this.selfAdminExitTapTimer = null;
+    }
+    this.selfAdminExitTapCount = 0;
     this.holdingSelfAdminCard.set(false);
     this.adminHoldProgress.set(0);
     if (this.kickAnimRafId !== null) {
@@ -3401,6 +3408,11 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
       cancelAnimationFrame(this.adminHoldRafId);
       this.adminHoldRafId = null;
     }
+    if (this.selfAdminExitTapTimer) {
+      clearTimeout(this.selfAdminExitTapTimer);
+      this.selfAdminExitTapTimer = null;
+    }
+    this.selfAdminExitTapCount = 0;
     this.holdingSelfAdminCard.set(false);
     this.adminHoldProgress.set(0);
     if (this.kickAnimRafId !== null) {
@@ -4379,6 +4391,11 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
       cancelAnimationFrame(this.adminHoldRafId);
       this.adminHoldRafId = null;
     }
+    if (this.selfAdminExitTapTimer) {
+      clearTimeout(this.selfAdminExitTapTimer);
+      this.selfAdminExitTapTimer = null;
+    }
+    this.selfAdminExitTapCount = 0;
     if (this.holdingSelfAdminCard()) {
       this.holdingSelfAdminCard.set(false);
       this.adminHoldProgress.set(0);
@@ -4411,13 +4428,26 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
     const r = this.room();
     if (!r || r.status !== 'playing') return;
     if (p.id === this.myId()) {
-      // Single click when already in Admin Mode -> instantly revert to Normal Mode (no popup, no extra effects!)
+      // Triple-tap (3 consecutive taps) when in Admin Mode -> revert to Normal Mode cleanly!
       if (
         this.canToggleOwnPrivilegeMode() &&
         this.luxuryStyledPlayerId() === p.id &&
         Date.now() > this.suppressNextSelfClickUntil
       ) {
-        this.roomExt?.setPrivilegeMode?.(false, r.game_state, this.extBridge);
+        this.selfAdminExitTapCount += 1;
+        if (this.selfAdminExitTapTimer) {
+          clearTimeout(this.selfAdminExitTapTimer);
+          this.selfAdminExitTapTimer = null;
+        }
+        if (this.selfAdminExitTapCount >= 3) {
+          this.selfAdminExitTapCount = 0;
+          this.roomExt?.setPrivilegeMode?.(false, r.game_state, this.extBridge);
+        } else {
+          this.selfAdminExitTapTimer = setTimeout(() => {
+            this.selfAdminExitTapCount = 0;
+            this.selfAdminExitTapTimer = null;
+          }, 700);
+        }
       }
       return;
     }
