@@ -221,7 +221,7 @@ export class MonopolyAdminExtension implements MonopolyRoomExtension {
     tileId: number,
     state: MonopolyGameState,
     bridge: MonopolyRoomBridge,
-    punishOpts?: { fineAmount: number; reason?: string }
+    punishOpts?: { finesByPlayerId: Record<string, number>; reason?: string }
   ): void {
     this.pickTileMode.set(false);
     this.prisonPunishDraftOpen.set(false);
@@ -313,7 +313,7 @@ export class MonopolyAdminExtension implements MonopolyRoomExtension {
       closeCashGiftDraft: () => this.cashGiftDraftTargetId.set(null),
       prisonPunishDraftOpen: this.prisonPunishDraftOpen(),
       closePrisonPunishDraft: () => this.prisonPunishDraftOpen.set(false),
-      confirmPrisonTeleport: (punishOpts?: { fineAmount: number; reason?: string }) => {
+      confirmPrisonTeleport: (punishOpts?: { finesByPlayerId: Record<string, number>; reason?: string }) => {
         const st = bridge.getGameState();
         if (st) {
           this.executeTeleport(10, st, bridge, punishOpts);

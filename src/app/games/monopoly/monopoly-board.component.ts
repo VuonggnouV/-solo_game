@@ -1153,8 +1153,9 @@ function getTileCoords(tileId: number): { row: number; col: number } {
             </div>
           }
 
-          <!-- Center-Board Prison Punishment Beatdown Overlay -->
+          <!-- Center-Board Prison Punishment Beatdown Overlay (Dark black backdrop for crystal-clear visibility) -->
           @if (positionedPrisonPunishAnim(); as pp) {
+            <div class="pointer-events-none absolute inset-0 rounded-2xl bg-slate-950/88 backdrop-blur-[1px]"></div>
             <!-- Punished Prisoners at center (flung out -> shaken during 2s beatdown -> kicked 1 by 1 into Jail) -->
             @for (pr of pp.prisoners; track pr.playerId) {
               <div
@@ -1197,10 +1198,10 @@ function getTileCoords(tileId: number): { row: number; col: number } {
               </div>
             </div>
 
-            <!-- Rapid Punch / Kick / Claw / Scratch Effects -->
+            <!-- Rapid Heavy-Impact Punch / Kick / Claw / Scratch Effects -->
             @for (h of pp.hits; track h.key) {
               <div
-                class="pointer-events-none absolute select-none animate-mono-kick-impact text-2xl sm:text-4xl drop-shadow-[0_2px_4px_rgba(15,23,42,0.8)]"
+                class="pointer-events-none absolute select-none animate-mono-kick-impact text-3xl sm:text-5xl drop-shadow-[0_0_12px_rgba(249,115,22,0.95)]"
                 [style.left.%]="h.xPct"
                 [style.top.%]="h.yPct"
               >

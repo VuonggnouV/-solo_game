@@ -683,7 +683,7 @@ export function resolveAdminTeleport(
   state: MonopolyGameState,
   targetTileId: number,
   now = Date.now(),
-  punishOpts?: { fineAmount: number; reason?: string }
+  punishOpts?: { finesByPlayerId: Record<string, number>; reason?: string }
 ): MonopolyGameState {
   if (state.status !== 'playing' || state.phase !== 'await_roll') return state;
   const next = cloneState(state);
@@ -694,8 +694,18 @@ export function resolveAdminTeleport(
   const fromPos = player.position;
   const wasJailed = player.isJailed;
   const rawSteps = (target - fromPos + 40) % 40;
-  // If picking the exact tile currently standing on, fly 1 full 40-tile lap around the board (passing GO!)
-  const steps = rawSteps === 0 ? 40 : rawSteps;
+
+  // Snapshot existing jailed prisoners BEFORE visitors at tile 10 get blasted into jail
+  const existingPrisoners =
+    target === 10 && punishOpts
+      ? next.players.filter((p) => p.id !== player.id && !p.bankrupt && p.isJailed)
+      : [];
+
+  // If Admin is already at Tile 10 (jailed or visiting) and chooses to punish existing prisoners,
+  // skip the 40-tile tornado full-lap and go straight into the prison punishment beatdown!
+  const skipFullLapForPunish = rawSteps === 0 && existingPrisoners.length > 0 && Boolean(punishOpts);
+  const isFullLap = rawSteps === 0 && !skipFullLapForPunish;
+  const steps = skipFullLapForPunish ? 0 : rawSteps === 0 ? 40 : rawSteps;
   const path: number[] = [];
   for (let i = 1; i <= steps; i++) {
     path.push((fromPos + i) % 40);
@@ -734,13 +744,6 @@ export function resolveAdminTeleport(
     }
   }
 
-  // Snapshot existing jailed prisoners BEFORE visitors at tile 10 get blasted into jail
-  const existingPrisoners =
-    target === 10 && punishOpts
-      ? next.players.filter((p) => p.id !== player.id && !p.bankrupt && p.isJailed)
-      : [];
-
-  const isFullLap = rawSteps === 0;
   const flySeq = (next.lastFlyAnim?.seq ?? 0) + 1;
   next.lastFlyAnim = {
     seq: flySeq,
@@ -758,10 +761,12 @@ export function resolveAdminTeleport(
 
   // Prison punishment (ONLY for prisoners who were ALREADY in Jail before this arrival!)
   if (existingPrisoners.length > 0 && punishOpts) {
-    const fineReq = Math.max(0, Math.round(punishOpts.fineAmount));
     let totalCollected = 0;
+    const paidEntries: { name: string; amount: number }[] = [];
     for (const pris of existingPrisoners) {
-      const actualFine = Math.min(fineReq, Math.max(0, pris.cash));
+      const requested = Math.max(0, Math.round(punishOpts.finesByPlayerId[pris.id] ?? 0));
+      const actualFine = Math.min(requested, Math.max(0, pris.cash));
+      paidEntries.push({ name: pris.name, amount: actualFine });
       if (actualFine > 0) {
         pris.cash -= actualFine;
         totalCollected += actualFine;
@@ -781,12 +786,24 @@ export function resolveAdminTeleport(
       names.length === 1
         ? names[0]
         : `${names.slice(0, -1).join(', ')} và ${names[names.length - 1]}`;
-    const fineSuffix =
-      fineReq > 0
-        ? names.length > 1
-          ? ` và tịch thu mỗi người ${formatMonopolyMoney(fineReq)}`
-          : ` và tịch thu ${formatMonopolyMoney(fineReq)}`
-        : '';
+
+    let fineSuffix = '';
+    if (totalCollected > 0) {
+      if (paidEntries.length === 1) {
+        fineSuffix = ` và tịch thu ${formatMonopolyMoney(paidEntries[0].amount)}`;
+      } else {
+        const allSame = paidEntries.every((e) => e.amount === paidEntries[0].amount);
+        if (allSame) {
+          fineSuffix = ` và tịch thu mỗi người ${formatMonopolyMoney(paidEntries[0].amount)}`;
+        } else {
+          const detail = paidEntries
+            .map((e) => `${e.name}: ${e.amount === 0 ? '0đ' : formatMonopolyMoney(e.amount)}`)
+            .join(', ');
+          fineSuffix = ` và tịch thu tổng ${formatMonopolyMoney(totalCollected)} (${detail})`;
+        }
+      }
+    }
+
     pushEventLogLine(
       next,
       `${prisonerListText} đang ở tù bị ${player.name} lôi ra phạt vì ${reason}${fineSuffix}.`
@@ -798,7 +815,7 @@ export function resolveAdminTeleport(
         seq: prevSeq + 1,
         punisherId: player.id,
         prisonerIds: existingPrisoners.map((p) => p.id),
-        fineAmount: fineReq,
+        fineAmount: totalCollected,
       },
     });
   }

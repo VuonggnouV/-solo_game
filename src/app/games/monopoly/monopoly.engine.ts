@@ -950,6 +950,21 @@ export function confirmActiveCard(state: MonopolyGameState, now = Date.now()): M
       if (!alreadyLoggedCard) next.eventLog = [...(next.eventLog ?? []), combinedCardMsg];
       const target =
         TRANSPORT_TILE_IDS.find((id) => id > player.position) ?? TRANSPORT_TILE_IDS[0];
+      const targetProp = next.properties[target];
+      if (!targetProp) {
+        replaceLastCardLog(next, combinedCardMsg, `${combinedCardMsg} → Chưa có chủ (trả 0k).`);
+      } else if (targetProp.ownerId === player.id) {
+        replaceLastCardLog(next, combinedCardMsg, `${combinedCardMsg} → Đất của mình (trả 0k).`);
+      } else if (targetProp.mortgaged) {
+        replaceLastCardLog(next, combinedCardMsg, `${combinedCardMsg} → Đang thế chấp (trả 0k).`);
+      } else {
+        const expectedRent = calculateRent(next, target, diceSum, { doubleTransport: true });
+        replaceLastCardLog(
+          next,
+          combinedCardMsg,
+          `${combinedCardMsg} → Tiền thuê gấp đôi: ${formatMonopolyMoney(expectedRent)}.`
+        );
+      }
       const steps = (target - player.position + 40) % 40;
       const passedGo = target < player.position;
       const path = buildStepPath(player.position, steps);
@@ -976,6 +991,14 @@ export function confirmActiveCard(state: MonopolyGameState, now = Date.now()): M
       if (!alreadyLoggedCard) next.eventLog = [...(next.eventLog ?? []), combinedCardMsg];
       const target =
         SUPERMARKET_TILE_IDS.find((id) => id > player.position) ?? SUPERMARKET_TILE_IDS[0];
+      const targetProp = next.properties[target];
+      if (!targetProp) {
+        replaceLastCardLog(next, combinedCardMsg, `${combinedCardMsg} → Chưa có chủ (trả 0k).`);
+      } else if (targetProp.ownerId === player.id) {
+        replaceLastCardLog(next, combinedCardMsg, `${combinedCardMsg} → Đất của mình (trả 0k).`);
+      } else if (targetProp.mortgaged) {
+        replaceLastCardLog(next, combinedCardMsg, `${combinedCardMsg} → Đang thế chấp (trả 0k).`);
+      }
       const steps = (target - player.position + 40) % 40;
       const passedGo = target < player.position;
       const path = buildStepPath(player.position, steps);
@@ -1121,10 +1144,17 @@ export function skipPendingProperty(
   next.pendingBuyTileId = null;
   next.reopenedBuyActive = false;
   if (isAfkAuto) {
-    next.lastMessage = `${player.name} bỏ qua không mua ${tile.name}.`;
+    const skipMsg = `${player.name} bỏ qua không mua ${tile.name}.`;
+    pushEventLogLine(next, skipMsg);
+    next.lastMessage = skipMsg;
     next.skippedBuyTileId = null;
-    // AFK timeout on buy decision -> advance directly to next player without waiting for End Turn
-    advanceTurnInternal(next, now);
+    if (next.extraRollEarned) {
+      // Preserve earned extra roll (doubles / 1-6) even if buy decision timed out!
+      next.phase = 'await_roll';
+      next.phaseDeadlineAt = now + PHASE_TIMEOUT_MS;
+    } else {
+      advanceTurnInternal(next, now);
+    }
   } else {
     next.phase = next.extraRollEarned ? 'await_roll' : 'turn_end';
     if (next.phase === 'turn_end') {
@@ -1228,9 +1258,16 @@ export function skipPendingBuild(
   next.pendingBuyTileId = null;
   next.reopenedBuyActive = false;
   if (isAfkAuto) {
-    next.lastMessage = `${player.name} không xây thêm nhà tại ${tile.name}.`;
+    const skipMsg = `${player.name} không xây thêm nhà tại ${tile.name}.`;
+    pushEventLogLine(next, skipMsg);
+    next.lastMessage = skipMsg;
     next.skippedBuyTileId = null;
-    advanceTurnInternal(next, now);
+    if (next.extraRollEarned) {
+      next.phase = 'await_roll';
+      next.phaseDeadlineAt = now + PHASE_TIMEOUT_MS;
+    } else {
+      advanceTurnInternal(next, now);
+    }
   } else {
     next.phase = next.extraRollEarned ? 'await_roll' : 'turn_end';
     if (next.phase === 'turn_end') {

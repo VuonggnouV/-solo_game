@@ -2719,8 +2719,8 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
     }
     if (pp.prisonerIds.length === 0) return;
 
-    const jailPt = { x: 5.8, y: 94.0 };
-    const visitPt = this.tileCenterPct(10);
+    const jailPt = { x: 6.2, y: 93.6 }; // Exact center of barred inner TÙ cell
+    const visitPt = { x: 2.2, y: 98.0 }; // Outside THĂM TÙ strip at bottom-left of Tile 10
     const count = pp.prisonerIds.length;
     const centerTargets = pp.prisonerIds.map((_, idx) => {
       const offsetX = count === 1 ? 0 : (idx - (count - 1) / 2) * 11;
@@ -2736,10 +2736,11 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
     const RETURN_MS = 260;
     const TOTAL_MS = KICK_ALL_END + RETURN_MS;
 
-    const combatIcons = ['👊', '🦶', '💥', '💢', '⚡', '🐾'];
+    const combatIcons = ['👊', '🦶', '💥', '💢', '⚡', '🐾', '🔥'];
     const hits: { key: number; xPct: number; yPct: number; icon: string; bornAt: number }[] = [];
     let hitKey = 1;
-    let lastHitAt = -1;
+    // Independent staggered schedule per prisoner so EVERY prisoner receives equal, heavy, asynchronous hits!
+    const nextHitAt = pp.prisonerIds.map((_, idx) => GLOW_END + idx * 85);
     const kickedSounds = new Set<number>();
 
     const id = this.boardAnimNextId++;
@@ -2770,20 +2771,22 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
         punisherY = visitPt.y + (adminHoverPt.y - visitPt.y) * ease;
         punisherGlow = true;
       } else if (elapsed < BEAT_END) {
-        punisherX = adminHoverPt.x + Math.sin(elapsed * 0.04) * 2.5;
-        punisherY = adminHoverPt.y + Math.cos(elapsed * 0.05) * 1.5;
-        if (lastHitAt < 0 || elapsed - lastHitAt >= 135) {
-          lastHitAt = elapsed;
-          const targetIdx = Math.floor(Math.random() * count);
-          const tp = centerTargets[targetIdx];
-          hits.push({
-            key: hitKey++,
-            xPct: tp.x + (Math.random() - 0.5) * 9,
-            yPct: tp.y + (Math.random() - 0.5) * 8,
-            icon: combatIcons[hitKey % combatIcons.length],
-            bornAt: elapsed,
-          });
-          this.sound.playClick();
+        punisherX = adminHoverPt.x + Math.sin(elapsed * 0.05) * 3.0;
+        punisherY = adminHoverPt.y + Math.cos(elapsed * 0.06) * 2.0;
+        for (let pi = 0; pi < count; pi++) {
+          if (elapsed >= nextHitAt[pi]) {
+            // Asynchronous interval (~165-215ms) per prisoner so all prisoners get hammered evenly!
+            nextHitAt[pi] = elapsed + 165 + Math.floor(Math.random() * 50);
+            const tp = centerTargets[pi];
+            hits.push({
+              key: hitKey++,
+              xPct: tp.x + (Math.random() - 0.5) * 8.5,
+              yPct: tp.y + (Math.random() - 0.5) * 7.5,
+              icon: combatIcons[(hitKey + pi * 2) % combatIcons.length],
+              bornAt: elapsed,
+            });
+            this.sound.playClick();
+          }
         }
       } else if (elapsed < KICK_ALL_END) {
         const kickIdx = Math.min(count - 1, Math.floor((elapsed - BEAT_END) / KICK_EACH_MS));

@@ -1,7 +1,11 @@
 import { Component, computed, effect, input, signal, untracked } from '@angular/core';
 import { MonopolyRoomBridge } from '../../core/extensions/monopoly.extension';
 import { STREET_GROUP_COLORS, getTileById } from '../../games/monopoly/monopoly.data';
-import { MonopolyGameState, formatMonopolyMoney } from '../../games/monopoly/monopoly.models';
+import {
+  MonopolyGameState,
+  formatMonopolyMoney,
+  getTokenColorDef,
+} from '../../games/monopoly/monopoly.models';
 import { isHackerAdminPlayer } from '../core/admin-auth.config';
 import {
   JAIL_LIKE_TO_LEAVE_REASONS,
@@ -545,26 +549,57 @@ import {
 
           <div class="p-4 space-y-3 text-sm font-bold text-slate-800">
             <p class="text-xs sm:text-sm font-bold text-slate-700 leading-relaxed">
-              Hiện đang có <strong class="text-rose-600">{{ jailedPrisonerNames() }}</strong> ở trong tù. Bạn có muốn lôi ra giữa bàn cờ dạy dỗ & tịch thu tiền không?
+              Hiện đang có <strong class="text-rose-600">{{ jailedPrisonerNames() }}</strong> ở trong tù. Chọn số tiền tịch thu cho từng người (tối đa đúng tiền mặt hiện có):
             </p>
 
-            <div class="rounded-xl border-2 border-slate-900 bg-amber-50 p-3 space-y-1.5">
-              <label class="block text-[11px] font-black uppercase tracking-wide text-slate-700">
-                Số tiền tịch thu mỗi người (đơn vị: k)
-              </label>
-              <div class="flex items-center gap-2">
-                <input
-                  type="number"
-                  min="0"
-                  step="10"
-                  [value]="prisonFineInput()"
-                  (input)="onPrisonFineInput($event)"
-                  class="w-full rounded-xl border-2 border-slate-900 bg-white px-3 py-2 font-mono text-base font-black text-slate-950 focus:outline-none focus:ring-2 focus:ring-orange-400"
-                />
-                <span class="shrink-0 rounded-lg border-2 border-slate-900 bg-amber-300 px-2.5 py-2 font-mono text-sm font-black text-slate-950">
-                  {{ prisonFineInput() === 0 ? '0đ' : money(prisonFineInput()) }}
-                </span>
-              </div>
+            <div class="max-h-60 overflow-y-auto space-y-2.5 pr-0.5">
+              @for (pr of jailedPrisonerSliders(); track pr.id) {
+                <div class="rounded-xl border-2 border-slate-900 bg-amber-50/90 p-2.5 space-y-1.5">
+                  <div class="flex items-center justify-between gap-2 text-xs">
+                    <div class="flex items-center gap-1.5 min-w-0">
+                      <span
+                        class="h-3 w-3 shrink-0 rounded-full border border-slate-900"
+                        [style.background-color]="pr.colorHex"
+                      ></span>
+                      <span class="truncate font-black text-slate-950">{{ pr.name }}</span>
+                    </div>
+                    <span class="shrink-0 rounded-md border border-slate-900 bg-amber-200 px-1.5 py-0.5 font-mono text-[10px] font-black text-slate-950">
+                      Có: {{ money(pr.maxCash) }}
+                    </span>
+                  </div>
+
+                  <div class="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      (click)="adjustPrisonFine(pr.id, -10)"
+                      [disabled]="pr.fine <= 0"
+                      class="mono-candy-btn mono-candy-btn-sm h-7 w-7 shrink-0 !px-0 bg-orange-200 text-sm text-slate-950 disabled:opacity-40"
+                    >
+                      −
+                    </button>
+                    <input
+                      type="range"
+                      min="0"
+                      [max]="pr.maxCash"
+                      [step]="pr.maxCash >= 10 ? 10 : 1"
+                      [value]="pr.fine"
+                      (input)="onPrisonFineSliderInput(pr.id, $event)"
+                      class="h-2 w-full cursor-pointer accent-rose-500"
+                    />
+                    <button
+                      type="button"
+                      (click)="adjustPrisonFine(pr.id, 10)"
+                      [disabled]="pr.fine >= pr.maxCash"
+                      class="mono-candy-btn mono-candy-btn-sm h-7 w-7 shrink-0 !px-0 bg-orange-200 text-sm text-slate-950 disabled:opacity-40"
+                    >
+                      +
+                    </button>
+                    <span class="w-14 shrink-0 text-right font-mono text-xs font-black text-rose-600">
+                      {{ pr.fine === 0 ? '0đ' : money(pr.fine) }}
+                    </span>
+                  </div>
+                </div>
+              }
             </div>
 
             <div class="grid grid-cols-2 gap-2.5">
@@ -652,13 +687,16 @@ export class MonopolyAdminModalsComponent {
   readonly closeCashGiftDraft = input<(() => void) | null>(null);
   readonly prisonPunishDraftOpen = input<boolean>(false);
   readonly closePrisonPunishDraft = input<(() => void) | null>(null);
-  readonly confirmPrisonTeleport = input<((punishOpts?: { fineAmount: number; reason?: string }) => void) | null>(null);
+  readonly confirmPrisonTeleport = input<
+    ((punishOpts?: { finesByPlayerId: Record<string, number>; reason?: string }) => void) | null
+  >(null);
 
   readonly buyoutOfferPrice = signal<number>(0);
   readonly cashGiftAmount = signal<number>(0);
-  readonly prisonFineInput = signal<number>(100);
+  readonly prisonFinesMap = signal<Record<string, number>>({});
   private lastDraftTileId: number | null = null;
   private lastCashGiftTargetId: string | null = null;
+  private lastPrisonDraftOpen = false;
 
   constructor() {
     effect(() => {
@@ -689,6 +727,26 @@ export class MonopolyAdminModalsComponent {
           const minAmount = maxCash >= 10 ? 10 : Math.min(1, maxCash);
           const suggested = Math.max(minAmount, Math.min(maxCash, Math.round((maxCash * 0.5) / 10) * 10));
           this.cashGiftAmount.set(suggested);
+        });
+      }
+    });
+
+    effect(() => {
+      const open = this.prisonPunishDraftOpen();
+      if (open === this.lastPrisonDraftOpen) return;
+      this.lastPrisonDraftOpen = open;
+      if (open) {
+        untracked(() => {
+          const st = this.state();
+          const myId = this.bridge().getMyPlayerId();
+          const initMap: Record<string, number> = {};
+          for (const p of st?.players ?? []) {
+            if (p.id !== myId && !p.bankrupt && p.isJailed) {
+              const maxCash = Math.max(0, p.cash);
+              initMap[p.id] = Math.min(100, maxCash);
+            }
+          }
+          this.prisonFinesMap.set(initMap);
         });
       }
     });
@@ -793,6 +851,22 @@ export class MonopolyAdminModalsComponent {
     const names = this.jailedPrisonersList().map((p) => p.name);
     if (names.length <= 1) return names[0] ?? '';
     return `${names.slice(0, -1).join(', ')} và ${names[names.length - 1]}`;
+  });
+
+  readonly jailedPrisonerSliders = computed(() => {
+    const map = this.prisonFinesMap();
+    return this.jailedPrisonersList().map((p) => {
+      const maxCash = Math.max(0, p.cash);
+      const raw = map[p.id] ?? Math.min(100, maxCash);
+      const fine = Math.max(0, Math.min(maxCash, raw));
+      return {
+        id: p.id,
+        name: p.name,
+        colorHex: getTokenColorDef(p.tokenColor).hex,
+        maxCash,
+        fine,
+      };
+    });
   });
 
   private isMyAdminTurn(): boolean {
@@ -982,17 +1056,30 @@ export class MonopolyAdminModalsComponent {
     this.closePrisonPunishDraft()?.();
   }
 
-  onPrisonFineInput(event: Event): void {
-    const raw = Number((event.target as HTMLInputElement).value);
-    if (!Number.isNaN(raw)) {
-      this.prisonFineInput.set(Math.max(0, Math.round(raw)));
-    }
+  onPrisonFineSliderInput(playerId: string, event: Event): void {
+    const pr = this.jailedPrisonerSliders().find((x) => x.id === playerId);
+    const val = Number((event.target as HTMLInputElement).value);
+    if (!pr || Number.isNaN(val)) return;
+    const clamped = Math.max(0, Math.min(pr.maxCash, Math.round(val)));
+    this.prisonFinesMap.update((prev) => ({ ...prev, [playerId]: clamped }));
+  }
+
+  adjustPrisonFine(playerId: string, delta: number): void {
+    const pr = this.jailedPrisonerSliders().find((x) => x.id === playerId);
+    if (!pr) return;
+    this.bridge().playClick();
+    const clamped = Math.max(0, Math.min(pr.maxCash, pr.fine + delta));
+    this.prisonFinesMap.update((prev) => ({ ...prev, [playerId]: clamped }));
   }
 
   onConfirmPrisonPunish(shouldPunish: boolean): void {
     this.bridge().playClick();
     if (shouldPunish) {
-      this.confirmPrisonTeleport()?.({ fineAmount: this.prisonFineInput() });
+      const finesByPlayerId: Record<string, number> = {};
+      for (const pr of this.jailedPrisonerSliders()) {
+        finesByPlayerId[pr.id] = pr.fine;
+      }
+      this.confirmPrisonTeleport()?.({ finesByPlayerId });
     } else {
       this.confirmPrisonTeleport()?.();
     }
