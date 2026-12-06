@@ -39,13 +39,34 @@ export class MonopolyService {
     }
   }
 
+  async markRoomAbandoned(roomCode: string, gameState: MonopolyGameState): Promise<void> {
+    try {
+      const nextState: MonopolyGameState = {
+        ...gameState,
+        extData: {
+          ...(gameState.extData ?? {}),
+          abandonedAt: Date.now(),
+        },
+      };
+      await this.supabase.client
+        .from('monopoly_rooms')
+        .update({
+          game_state: nextState,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('room_code', roomCode.trim().toUpperCase());
+    } catch {
+      // Ignore
+    }
+  }
+
   /**
    * Wait 1 minute before deleting an empty / bot-only room so F5 reloads or quick reconnects never lose the match.
+   * Uses exact updated_at comparison (immune to clock skew) + marks abandoned_at in game_state for closed-tab cleanup.
    */
-  scheduleEmptyRoomDelete(roomCode: string, delayMs = 60_000): void {
+  scheduleEmptyRoomDelete(roomCode: string, lastKnownUpdatedAt?: string, delayMs = 60_000): void {
     const code = roomCode.trim().toUpperCase();
     this.cancelScheduledRoomDelete(code);
-    const scheduledAt = Date.now();
     const timer = setTimeout(async () => {
       this.pendingDeleteTimers.delete(code);
       try {
@@ -55,9 +76,10 @@ export class MonopolyService {
           .eq('room_code', code)
           .maybeSingle();
         if (!data) return;
-        const lastUpdated = data.updated_at ? Date.parse(String(data.updated_at)) : 0;
-        // Only delete if nobody touched/rejoined this room during the 1-minute grace period
-        if (lastUpdated <= scheduledAt + 3000) {
+        const dbUpdatedAt = String(data.updated_at ?? '');
+        const unchanged = lastKnownUpdatedAt ? dbUpdatedAt === lastKnownUpdatedAt : false;
+        const staleOver55s = dbUpdatedAt ? Date.now() - Date.parse(dbUpdatedAt) >= 55_000 : true;
+        if (unchanged || staleOver55s) {
           await this.deleteRoom(code);
         }
       } catch {
@@ -177,6 +199,42 @@ export class MonopolyService {
 
       const room = fetched.data;
       const state = room.game_state;
+
+      // 1. Check explicit abandonedAt flag (works for ALL rooms even if browser tab was closed!)
+      const abandonedAt = Number(state.extData?.['abandonedAt'] ?? 0);
+      if (abandonedAt > 0) {
+        if (Date.now() - abandonedAt >= 60_000) {
+          await this.deleteRoom(room.room_code);
+          return {
+            ok: false,
+            error: `Phòng "${room.room_code}" đã đóng do không còn người chơi quá 1 phút.`,
+          };
+        }
+        // Rejoined within 1 minute -> clear abandonedAt so room stays alive!
+        const nextExt = { ...(state.extData ?? {}) };
+        delete nextExt['abandonedAt'];
+        const revivedState: MonopolyGameState = { ...state, extData: nextExt };
+        const savedRevive = await this.saveRoomState(room.room_code, revivedState);
+        if (savedRevive.ok && savedRevive.data) {
+          if (savedRevive.data.game_state.players.some((p) => p.id === player.id)) {
+            return savedRevive;
+          }
+          continue;
+        }
+      }
+
+      // 2. Auto-expire abandoned solo-vs-bot playing rooms inactive for > 1 minute (even on hard tab close!)
+      if (room.status === 'playing' && room.updated_at) {
+        const humanPlayers = state.players.filter((p) => !p.isBot);
+        const idleMs = Date.now() - Date.parse(room.updated_at);
+        if (humanPlayers.length <= 1 && idleMs >= 60_000) {
+          await this.deleteRoom(room.room_code);
+          return {
+            ok: false,
+            error: `Phòng "${room.room_code}" đã đóng do không có người chơi quá 1 phút.`,
+          };
+        }
+      }
 
       // Already in players list?
       if (state.players.some((p) => p.id === player.id)) {

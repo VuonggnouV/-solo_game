@@ -2205,8 +2205,9 @@ export class MonopolyRoomComponent implements OnInit, OnDestroy {
           .map((p) => p.player_id)
       ).size;
       if (otherOnlineHumans === 0) {
-        // 1-minute grace period so F5 reload or quick reconnect with bots never wipes the room!
-        this.monopolyService.scheduleEmptyRoomDelete(r.room_code, 60_000);
+        // Mark abandonedAt in DB + 1-minute grace timer so F5/quick return survives, but > 1 min cleans up even on closed tab!
+        void this.monopolyService.markRoomAbandoned(r.room_code, r.game_state);
+        this.monopolyService.scheduleEmptyRoomDelete(r.room_code, undefined, 60_000);
       }
     }
     this.cleanup();
