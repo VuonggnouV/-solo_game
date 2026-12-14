@@ -66,7 +66,7 @@ const REACTION_EMOJIS = ['🔥', '🐷', '😂', '😱', '👏', '💀'] as cons
           </button>
 
           @if (room()) {
-            <span class="pb-pill-badge hidden sm:inline-flex">
+            <span class="pb-pill-badge hidden sm:inline-flex whitespace-nowrap">
               Ván #{{ room()!.game_state.roundNumber || 0 }}
             </span>
           }
@@ -196,7 +196,7 @@ const REACTION_EMOJIS = ['🔥', '🐷', '😂', '😱', '👏', '💀'] as cons
           </div>
 
           <!-- CENTER FELT AREA -->
-          <div class="tl-area-center flex flex-col items-center justify-center min-h-0 gap-2 overflow-hidden">
+          <div class="tl-area-center flex flex-col items-center justify-center min-h-0 gap-1.5 overflow-visible">
             @if (r.status === 'waiting') {
               <div class="tl-glass-card p-4 sm:p-5 text-center max-w-md w-full max-h-full overflow-y-auto space-y-2.5">
                 <div class="font-display text-base sm:text-xl font-extrabold text-white">
@@ -707,22 +707,29 @@ const REACTION_EMOJIS = ['🔥', '🐷', '😂', '😱', '👏', '💀'] as cons
          ====================================================================== */
       @media (max-height: 559px) and (orientation: landscape) {
         .tl-room-shell {
-          height: 100dvh;
-          min-height: 0;
-          overflow: hidden;
-          padding: 4px 10px;
+          height: 100lvh;
+          min-height: 100lvh;
+          overflow: visible;
+          padding: 3px 8px;
         }
 
         .tl-top-hud {
-          margin-bottom: 4px;
-          padding: 4px 10px;
+          margin-bottom: 3px;
+          padding: 3px 8px;
           border-radius: 0.85rem;
         }
 
+        .tl-top-hud .arena-btn {
+          min-height: 30px !important;
+          padding-top: 2px;
+          padding-bottom: 2px;
+          font-size: 11px;
+        }
+
         .tl-felt-arena {
-          border-radius: 1.15rem;
-          padding: 6px 10px;
-          gap: 4px 10px;
+          border-radius: 1rem;
+          padding: 4px 8px 6px;
+          gap: 3px 8px;
           grid-template-columns: auto 1fr auto;
           grid-template-rows: auto 1fr auto auto;
           grid-template-areas:
@@ -737,10 +744,15 @@ const REACTION_EMOJIS = ['🔥', '🐷', '😂', '😱', '👏', '💀'] as cons
         }
 
         .tl-seat-box {
-          min-width: 84px;
-          max-width: 128px;
-          padding: 4px 7px;
-          border-radius: 0.8rem;
+          min-width: 78px;
+          max-width: 132px;
+          padding: 3px 7px;
+          border-radius: 0.75rem;
+        }
+
+        .tl-area-top .tl-seat-box > div {
+          flex-direction: row;
+          gap: 6px;
         }
 
         .tl-area-myinfo {
@@ -749,7 +761,7 @@ const REACTION_EMOJIS = ['🔥', '🐷', '😂', '😱', '👏', '💀'] as cons
         }
 
         .tl-myinfo-pill {
-          padding: 4px 10px;
+          padding: 3px 8px;
         }
 
         .tl-area-controls {
@@ -758,29 +770,29 @@ const REACTION_EMOJIS = ['🔥', '🐷', '😂', '😱', '👏', '💀'] as cons
         }
 
         .tl-controls-bar {
-          padding: 3px 6px;
+          padding: 2px 5px;
           border-radius: 9999px;
           gap: 4px;
         }
 
         .tl-action-btn {
-          min-height: 36px;
-          padding: 0 10px;
+          min-height: 30px;
+          padding: 0 9px;
           font-size: 11px;
         }
 
         .tl-area-hand {
-          padding: 14px 4px 0;
+          padding: 12px 4px 2px;
           overflow-x: auto;
           overflow-y: visible;
         }
 
         .tl-hand-fan {
-          padding-left: 12px;
+          padding-left: 10px;
         }
 
         .tl-hand-card-slot {
-          margin-left: -18px;
+          margin-left: -14px;
         }
       }
 
@@ -819,14 +831,14 @@ const REACTION_EMOJIS = ['🔥', '🐷', '😂', '😱', '👏', '💀'] as cons
         }
 
         .tl-felt-arena.tl-has-hand {
-          grid-template-columns: 84px 1fr;
+          grid-template-columns: 78px 1fr;
           grid-template-rows: auto 1fr auto auto;
           grid-template-areas:
             'hand opponents'
             'hand center'
             'hand myinfo'
             'hand controls';
-          gap: 8px 6px;
+          gap: 6px;
         }
 
         .tl-opponents-group {
@@ -840,17 +852,19 @@ const REACTION_EMOJIS = ['🔥', '🐷', '😂', '😱', '👏', '💀'] as cons
         .tl-area-left,
         .tl-area-top,
         .tl-area-right {
+          grid-area: auto;
           display: flex;
           justify-content: stretch;
           align-items: stretch;
+          min-width: 0;
         }
 
         .tl-seat-box {
           width: 100%;
           min-width: 0;
           max-width: none;
-          padding: 5px 4px;
-          border-radius: 0.75rem;
+          padding: 4px 3px;
+          border-radius: 0.7rem;
         }
 
         .tl-area-hand {
@@ -872,7 +886,7 @@ const REACTION_EMOJIS = ['🔥', '🐷', '😂', '😱', '👏', '💀'] as cons
 
         .tl-area-hand .tl-hand-card-slot {
           margin-left: 0;
-          margin-top: -48px;
+          margin-top: -42px;
         }
 
         .tl-area-hand .tl-hand-card-slot:first-child {
@@ -883,31 +897,31 @@ const REACTION_EMOJIS = ['🔥', '🐷', '😂', '😱', '👏', '💀'] as cons
           display: grid;
           grid-template-columns: repeat(2, minmax(0, 1fr));
           width: 100%;
-          gap: 6px;
-          padding: 6px;
-          border-radius: 1rem;
+          gap: 5px;
+          padding: 5px;
+          border-radius: 0.9rem;
         }
 
         .tl-action-btn {
-          min-height: 44px;
+          min-height: 40px;
           width: 100%;
-          padding: 0 8px;
+          padding: 0 6px;
           font-size: 12px;
         }
 
         .tl-myinfo-pill {
           width: 100%;
           justify-content: center;
-          padding: 5px 10px;
+          padding: 4px 8px;
         }
       }
 
       @media (max-width: 767px) and (max-height: 700px) and (orientation: portrait) {
         .tl-felt-arena.tl-has-hand {
-          grid-template-columns: 76px 1fr;
+          grid-template-columns: 72px 1fr;
         }
         .tl-area-hand .tl-hand-card-slot {
-          margin-top: -44px;
+          margin-top: -38px;
         }
       }
 

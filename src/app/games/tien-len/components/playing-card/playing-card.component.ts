@@ -105,49 +105,55 @@ import { getCardRank, getCardSuit, isRedSuit } from '../../engine/tien-len.rules
         }
       }
 
-      /* Mobile landscape compact card sizing so whole table fits in 1 screen */
-      @media (max-height: 540px) and (orientation: landscape) {
+      /* Mobile landscape compact card sizing so whole table fits in 1 screen without clipping */
+      @media (max-height: 559px) and (orientation: landscape) {
         .tl-card-md {
-          width: 50px;
-          height: 70px;
+          width: 42px;
+          height: 58px;
           padding: 3px 4px;
-          border-radius: 0.5rem;
+          border-radius: 0.45rem;
         }
         .tl-card-md .tl-rank {
-          font-size: 13px;
+          font-size: 12px;
+        }
+        .tl-card-md .tl-suit-sm {
+          font-size: 10px;
         }
         .tl-card-md .tl-suit-center {
-          font-size: 22px;
+          font-size: 18px;
         }
         .tl-card-lg {
-          width: 54px;
-          height: 76px;
-          padding: 4px 5px;
-          border-radius: 0.52rem;
+          width: 46px;
+          height: 64px;
+          padding: 3px 4px;
+          border-radius: 0.48rem;
         }
         .tl-card-lg .tl-rank {
-          font-size: 15px;
+          font-size: 14px;
         }
         .tl-card-lg .tl-suit-sm {
           font-size: 11px;
         }
         .tl-card-lg .tl-suit-center {
-          font-size: 24px;
+          font-size: 20px;
+        }
+        .tl-card-selected {
+          transform: translateY(-12px) !important;
         }
       }
 
       /* Mobile portrait vertical-stack cards (rank + suit side-by-side at top strip) */
       .tl-card-vertical {
-        width: 64px !important;
-        height: 78px !important;
+        width: 60px !important;
+        height: 68px !important;
         padding: 4px 6px !important;
-        border-radius: 0.58rem !important;
+        border-radius: 0.55rem !important;
       }
 
       @media (max-height: 700px) and (orientation: portrait) {
         .tl-card-vertical {
-          width: 58px !important;
-          height: 70px !important;
+          width: 56px !important;
+          height: 62px !important;
         }
       }
 
