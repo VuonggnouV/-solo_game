@@ -421,3 +421,118 @@ export function sortHand(rawHand: readonly CardId[], mode: 'rank' | 'grouped'): 
   const leftovers = Array.from(remaining).sort((a, b) => a - b);
   return [...grouped, ...leftovers];
 }
+
+/**
+ * Xử lý chọn bài thông minh khi click 1 lá bài:
+ * - Bàn đánh lẻ (không phải 2): bấm lá mới tự thay lá cũ (thả lá cũ xuống).
+ * - Bàn đánh Đôi / Sám / Tứ quý: bấm 1 lá trong bộ hợp lệ tự nhấc cả bộ lên; bấm lại thì hạ cả bộ xuống.
+ */
+export function computeSmartSelection(
+  card: CardId,
+  currentSelected: readonly CardId[],
+  rawHand: readonly CardId[],
+  table: TablePlay | null,
+  isMyTurn: boolean
+): CardId[] {
+  const hand = normalizeCards(rawHand);
+  if (!hand.includes(card)) {
+    return [...currentSelected];
+  }
+
+  const toggleSingle = (): CardId[] =>
+    currentSelected.includes(card)
+      ? currentSelected.filter((c) => c !== card)
+      : [...currentSelected, card];
+
+  if (!isMyTurn || !table) {
+    return toggleSingle();
+  }
+
+  const rank = getCardRank(card);
+  const sameRank = hand.filter((c) => getCardRank(c) === rank);
+
+  if (table.type === 'single') {
+    if (currentSelected.includes(card)) {
+      return currentSelected.filter((c) => c !== card);
+    }
+    if (table.highRank < 12) {
+      return [card];
+    }
+    // Bàn đang là Heo (2): nếu bấm lá 2 khác hoặc lá rời rạc không thể ghép hàng -> thay thế luôn
+    if (rank === 12 || currentSelected.length === 0) {
+      return [card];
+    }
+    const ranks = currentSelected.map(getCardRank);
+    const minR = Math.min(...ranks, rank);
+    const maxR = Math.max(...ranks, rank);
+    if (maxR - minR > 3 || ranks.includes(12)) {
+      return [card];
+    }
+    return [...currentSelected, card];
+  }
+
+  if (table.type === 'pair') {
+    if (currentSelected.includes(card)) {
+      if (
+        (currentSelected.length === 2 && analyzeCombo(currentSelected).type === 'pair') ||
+        (currentSelected.length === 4 && analyzeCombo(currentSelected).type === 'four_of_a_kind')
+      ) {
+        return [];
+      }
+      return currentSelected.filter((c) => c !== card);
+    }
+
+    if (sameRank.length >= 2) {
+      const others = sameRank.filter((c) => c !== card);
+      for (const partner of others) {
+        const pair = [card, partner].sort((a, b) => a - b);
+        if (canBeat(analyzeCombo(pair), table)) {
+          return pair;
+        }
+      }
+    }
+
+    // Chặt đôi Heo bằng Tứ quý cùng rank
+    if (table.highRank === 12 && sameRank.length === 4 && canBeat(analyzeCombo(sameRank), table)) {
+      return sameRank;
+    }
+
+    return [card];
+  }
+
+  if (table.type === 'triple') {
+    if (currentSelected.includes(card)) {
+      if (currentSelected.length === 3 && analyzeCombo(currentSelected).type === 'triple') {
+        return [];
+      }
+      return currentSelected.filter((c) => c !== card);
+    }
+
+    if (sameRank.length >= 3) {
+      const others = sameRank.filter((c) => c !== card);
+      const triple = [card, others[0], others[1]].sort((a, b) => a - b);
+      if (canBeat(analyzeCombo(triple), table)) {
+        return triple;
+      }
+    }
+
+    return [card];
+  }
+
+  if (table.type === 'four_of_a_kind') {
+    if (currentSelected.includes(card)) {
+      if (currentSelected.length === 4 && analyzeCombo(currentSelected).type === 'four_of_a_kind') {
+        return [];
+      }
+      return currentSelected.filter((c) => c !== card);
+    }
+
+    if (sameRank.length === 4 && canBeat(analyzeCombo(sameRank), table)) {
+      return sameRank;
+    }
+
+    return [card];
+  }
+
+  return toggleSingle();
+}

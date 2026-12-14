@@ -23,6 +23,7 @@ import { getCardRank, getCardSuit, isRedSuit } from '../../engine/tien-len.rules
         [class.tl-card-sm]="size() === 'sm'"
         [class.tl-card-md]="size() === 'md'"
         [class.tl-card-lg]="size() === 'lg'"
+        [class.tl-card-vertical]="vertical()"
         [class.tl-card-selected]="selected()"
         [class.tl-card-interactive]="interactive()"
         [class.tl-card-red]="isRed()"
@@ -43,7 +44,7 @@ import { getCardRank, getCardSuit, isRedSuit } from '../../engine/tien-len.rules
         <span class="tl-suit-center" aria-hidden="true">{{ suitSymbol() }}</span>
 
         <!-- Bottom-right inverted corner -->
-        @if (size() !== 'sm') {
+        @if (size() !== 'sm' && !vertical()) {
           <span class="tl-corner-bottom" aria-hidden="true">
             <span class="tl-rank">{{ rankLabel() }}</span>
             <span class="tl-suit-sm">{{ suitSymbol() }}</span>
@@ -104,6 +105,76 @@ import { getCardRank, getCardSuit, isRedSuit } from '../../engine/tien-len.rules
         }
       }
 
+      /* Mobile landscape compact card sizing so whole table fits in 1 screen */
+      @media (max-height: 540px) and (orientation: landscape) {
+        .tl-card-md {
+          width: 50px;
+          height: 70px;
+          padding: 3px 4px;
+          border-radius: 0.5rem;
+        }
+        .tl-card-md .tl-rank {
+          font-size: 13px;
+        }
+        .tl-card-md .tl-suit-center {
+          font-size: 22px;
+        }
+        .tl-card-lg {
+          width: 54px;
+          height: 76px;
+          padding: 4px 5px;
+          border-radius: 0.52rem;
+        }
+        .tl-card-lg .tl-rank {
+          font-size: 15px;
+        }
+        .tl-card-lg .tl-suit-sm {
+          font-size: 11px;
+        }
+        .tl-card-lg .tl-suit-center {
+          font-size: 24px;
+        }
+      }
+
+      /* Mobile portrait vertical-stack cards (rank + suit side-by-side at top strip) */
+      .tl-card-vertical {
+        width: 64px !important;
+        height: 78px !important;
+        padding: 4px 6px !important;
+        border-radius: 0.58rem !important;
+      }
+
+      @media (max-height: 700px) and (orientation: portrait) {
+        .tl-card-vertical {
+          width: 58px !important;
+          height: 70px !important;
+        }
+      }
+
+      .tl-card-vertical .tl-corner-top {
+        flex-direction: row;
+        align-items: baseline;
+        gap: 3px;
+      }
+
+      .tl-card-vertical .tl-rank {
+        font-size: 16px !important;
+      }
+
+      .tl-card-vertical .tl-suit-sm {
+        font-size: 14px !important;
+        margin-top: 0;
+      }
+
+      .tl-card-vertical .tl-suit-center {
+        top: 18px;
+        font-size: 26px !important;
+      }
+
+      .tl-card-vertical.tl-card-selected {
+        transform: translateX(16px) !important;
+      }
+
       .tl-card-face {
         background: linear-gradient(180deg, #ffffff 0%, #faf7f0 100%);
         border: 1.5px solid rgba(15, 23, 42, 0.16);
@@ -128,9 +199,11 @@ import { getCardRank, getCardSuit, isRedSuit } from '../../engine/tien-len.rules
         cursor: pointer;
       }
 
-      .tl-card-interactive:hover:not(:disabled) {
-        transform: translateY(-8px);
-        box-shadow: 0 10px 22px rgba(2, 6, 23, 0.38);
+      @media (hover: hover) and (pointer: fine) {
+        .tl-card-interactive:hover:not(:disabled):not(.tl-card-selected) {
+          border-color: rgba(56, 189, 248, 0.7);
+          box-shadow: 0 8px 18px rgba(2, 6, 23, 0.34);
+        }
       }
 
       .tl-card-interactive:focus-visible {
@@ -229,6 +302,7 @@ export class PlayingCardComponent {
   readonly selected = input<boolean>(false);
   readonly interactive = input<boolean>(false);
   readonly size = input<'sm' | 'md' | 'lg'>('lg');
+  readonly vertical = input<boolean>(false);
 
   readonly toggle = output<CardId>();
 

@@ -1,6 +1,7 @@
 import {
   analyzeCombo,
   canBeat,
+  computeSmartSelection,
   findHints,
   sortHand,
   validateSelection,
@@ -140,5 +141,56 @@ describe('Tiến Lên Miền Nam Rules Engine', () => {
     const grouped = sortHand(hand, 'grouped');
     expect(grouped.length).toBe(hand.length);
     expect(new Set(grouped).size).toBe(hand.length);
+  });
+
+  it('chọn bài thông minh: tự thay lá lẻ, tự nhấc/hạ đôi và sám cô', () => {
+    const hand = [
+      card(3, 0), // 6♠
+      card(7, 2), // 10♦
+      card(9, 0), // Q♠
+      card(9, 1), // Q♣
+      card(9, 3), // Q♥
+    ];
+
+    const tableSeven: TablePlay = {
+      seatIndex: 1,
+      cards: [card(4, 0)],
+      type: 'single',
+      length: 1,
+      highCard: card(4, 0),
+      highRank: 4,
+    };
+
+    // Đang chọn 6♠, bấm 10♦ -> tự thả 6♠ xuống và chọn [10♦]
+    const replaced = computeSmartSelection(card(7, 2), [card(3, 0)], hand, tableSeven, true);
+    expect(replaced).toEqual([card(7, 2)]);
+
+    // Bàn đánh 333 -> bấm 1 con Q tự lên cả 3 con Q; bấm lại 1 con Q tự xuống hết
+    const tableTriple: TablePlay = {
+      seatIndex: 1,
+      cards: [card(0, 0), card(0, 1), card(0, 2)],
+      type: 'triple',
+      length: 3,
+      highCard: card(0, 2),
+      highRank: 0,
+    };
+    const upTriple = computeSmartSelection(card(9, 0), [], hand, tableTriple, true);
+    expect(upTriple).toEqual([card(9, 0), card(9, 1), card(9, 3)]);
+    const downTriple = computeSmartSelection(card(9, 3), upTriple, hand, tableTriple, true);
+    expect(downTriple).toEqual([]);
+
+    // Bàn đánh đôi 5 -> bấm 1 con Q tự lên đôi Q; bấm lại tự xuống hết
+    const tablePair: TablePlay = {
+      seatIndex: 1,
+      cards: [card(2, 0), card(2, 1)],
+      type: 'pair',
+      length: 2,
+      highCard: card(2, 1),
+      highRank: 2,
+    };
+    const upPair = computeSmartSelection(card(9, 0), [], hand, tablePair, true);
+    expect(upPair).toEqual([card(9, 0), card(9, 1)]);
+    const downPair = computeSmartSelection(card(9, 1), upPair, hand, tablePair, true);
+    expect(downPair).toEqual([]);
   });
 });

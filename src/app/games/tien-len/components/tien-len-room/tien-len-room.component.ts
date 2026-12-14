@@ -15,6 +15,7 @@ import { SoundService } from '../../../../core/services/sound.service';
 import { ToastService } from '../../../../core/services/toast.service';
 import { VoiceChatService } from '../../../../core/services/voice-chat.service';
 import {
+  computeSmartSelection,
   findHints,
   sortHand,
   validateSelection,
@@ -41,14 +42,14 @@ const REACTION_EMOJIS = ['🔥', '🐷', '😂', '😱', '👏', '💀'] as cons
   standalone: true,
   imports: [NgTemplateOutlet, RouterLink, PlayingCardComponent, TienLenGuideModalComponent],
   template: `
-    <div class="mx-auto w-full max-w-6xl px-2 py-2 pb-5 sm:px-5 sm:py-4">
+    <div class="tl-room-shell mx-auto w-full max-w-6xl px-2 py-2 sm:px-5 sm:py-3 flex flex-col">
       <!-- Pro Match HUD Top Bar (Unified with Chess & Xiangqi) -->
-      <header class="pb-match-bar mb-3 px-3 py-2 sm:px-4 flex flex-wrap items-center justify-between gap-2">
-        <div class="flex items-center gap-2">
+      <header class="pb-match-bar tl-top-hud mb-2 sm:mb-3 px-2.5 py-1.5 sm:px-4 sm:py-2 flex items-center justify-between gap-1.5 shrink-0">
+        <div class="flex items-center gap-1.5 sm:gap-2 min-w-0">
           <button
             type="button"
             (click)="leaveRoom()"
-            class="arena-btn arena-btn-sm arena-btn-secondary px-3 text-xs sm:text-sm"
+            class="arena-btn arena-btn-sm arena-btn-secondary !min-h-[36px] px-2.5 sm:px-3 text-xs sm:text-sm shrink-0"
           >
             <span>←</span>
             <span class="hidden sm:inline">Rời bàn</span>
@@ -57,7 +58,7 @@ const REACTION_EMOJIS = ['🔥', '🐷', '😂', '😱', '👏', '💀'] as cons
           <button
             type="button"
             (click)="copyRoomCode()"
-            class="arena-btn arena-btn-sm arena-btn-secondary px-3 text-xs sm:text-sm"
+            class="arena-btn arena-btn-sm arena-btn-secondary !min-h-[36px] px-2.5 sm:px-3 text-xs sm:text-sm shrink-0"
             title="Sao chép mã phòng"
           >
             <span class="font-mono font-bold tracking-wider text-sky-500">{{ roomCode() }}</span>
@@ -71,12 +72,22 @@ const REACTION_EMOJIS = ['🔥', '🐷', '😂', '😱', '👏', '💀'] as cons
           }
         </div>
 
-        <div class="flex items-center gap-2">
+        <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <!-- Sound Toggle (since global header is hidden in full-viewport room) -->
+          <button
+            type="button"
+            (click)="sound.toggle()"
+            class="arena-btn arena-btn-sm arena-btn-secondary !min-h-[36px] !w-9 !px-0 text-xs"
+            [attr.aria-label]="sound.enabled() ? 'Tắt âm thanh' : 'Bật âm thanh'"
+          >
+            {{ sound.enabled() ? '🔊' : '🔇' }}
+          </button>
+
           <!-- Voice Controls -->
           <button
             type="button"
             (click)="toggleMic()"
-            class="arena-btn arena-btn-sm px-3 text-xs"
+            class="arena-btn arena-btn-sm !min-h-[36px] px-2.5 sm:px-3 text-xs"
             [class]="
               voice.micEnabled()
                 ? '!border-emerald-500/60 !bg-emerald-500/20 !text-emerald-400'
@@ -91,12 +102,12 @@ const REACTION_EMOJIS = ['🔥', '🐷', '😂', '😱', '👏', '💀'] as cons
           <button
             type="button"
             (click)="showGuide.set(true); sound.playClick()"
-            class="arena-btn arena-btn-sm arena-btn-secondary px-3 text-xs"
+            class="arena-btn arena-btn-sm arena-btn-secondary !min-h-[36px] px-2.5 sm:px-3 text-xs"
           >
             Luật
           </button>
 
-          <span class="pb-pill-badge">
+          <span class="pb-pill-badge !py-1 !px-2 text-xs">
             <span>👁️</span>
             <span class="font-mono font-bold">{{ onlineCount() }}</span>
           </span>
@@ -117,10 +128,13 @@ const REACTION_EMOJIS = ['🔥', '🐷', '😂', '😱', '👏', '💀'] as cons
           </a>
         </div>
       } @else if (room(); as r) {
-        <!-- Pro Card Table Container -->
-        <main class="tl-felt-arena relative flex flex-col justify-between px-3 py-4 sm:px-6 sm:py-5 overflow-hidden">
+        <!-- Pro Card Table Container (Adaptive 1-screen Desktop / Landscape / Portrait Left-Hand) -->
+        <main
+          class="tl-felt-arena relative overflow-hidden"
+          [class.tl-has-hand]="r.status === 'playing' && mySeatIndex() !== null && displayedHand().length > 0"
+        >
           <!-- Floating Reactions -->
-          <div class="pointer-events-none fixed right-4 top-20 z-30 flex flex-col gap-1.5 items-end">
+          <div class="pointer-events-none fixed right-4 top-16 z-30 flex flex-col gap-1.5 items-end">
             @for (ev of reactions(); track ev.id) {
               <div class="tl-reaction-pill">
                 <span class="text-lg">{{ ev.emoji }}</span>
@@ -131,36 +145,23 @@ const REACTION_EMOJIS = ['🔥', '🐷', '😂', '😱', '👏', '💀'] as cons
 
           <!-- Highlight Banner (Chặt Heo / Tới Trắng / Về Nhất) -->
           @if (activeBanner(); as b) {
-            <div class="pointer-events-none fixed inset-x-0 top-20 z-30 flex justify-center px-4">
+            <div class="pointer-events-none fixed inset-x-0 top-16 z-30 flex justify-center px-4">
               <div
-                class="tl-event-banner px-5 py-3 text-center"
+                class="tl-event-banner px-4 py-2.5 text-center"
                 [class.tl-banner-chop]="b.type === 'chop'"
                 [class.tl-banner-win]="b.type !== 'chop'"
               >
-                <div class="font-display text-base sm:text-xl font-black tracking-wide text-white">
+                <div class="font-display text-sm sm:text-xl font-black tracking-wide text-white">
                   {{ b.title }}
                 </div>
-                <div class="text-xs sm:text-sm font-semibold text-white/90">{{ b.subtitle }}</div>
+                <div class="text-[11px] sm:text-sm font-semibold text-white/90">{{ b.subtitle }}</div>
               </div>
             </div>
           }
 
-          <!-- TOP SEAT (Opposite) -->
-          <div class="flex justify-center">
-            @if (topSeat(); as seat) {
-              <div class="tl-seat-box" [class.tl-seat-turn]="isSeatTurn(seat.seatIndex)">
-                <ng-container
-                  [ngTemplateOutlet]="seatCardTpl"
-                  [ngTemplateOutletContext]="{ seat: seat, position: 'top' }"
-                />
-              </div>
-            }
-          </div>
-
-          <!-- MIDDLE ROW: LEFT SEAT + CENTER TABLE + RIGHT SEAT -->
-          <div class="flex-1 grid grid-cols-[minmax(84px,160px)_1fr_minmax(84px,160px)] items-center gap-2 sm:gap-4 my-2">
-            <!-- LEFT SEAT -->
-            <div class="flex justify-start">
+          <!-- 3 OPPONENT SEATS (display:contents on Desktop/Landscape; 3-col top row on Portrait) -->
+          <div class="tl-opponents-group">
+            <div class="tl-area-left flex items-center justify-start">
               @if (leftSeat(); as seat) {
                 <div class="tl-seat-box" [class.tl-seat-turn]="isSeatTurn(seat.seatIndex)">
                   <ng-container
@@ -171,179 +172,18 @@ const REACTION_EMOJIS = ['🔥', '🐷', '😂', '😱', '👏', '💀'] as cons
               }
             </div>
 
-            <!-- CENTER FELT AREA -->
-            <div class="flex flex-col items-center justify-center min-h-[170px] sm:min-h-[210px] gap-3">
-              @if (r.status === 'waiting') {
-                <div class="tl-glass-card p-5 text-center max-w-md w-full space-y-3">
-                  <div class="font-display text-lg sm:text-xl font-extrabold text-white">
-                    Phòng chờ ({{ occupiedCount() }}/4 người)
-                  </div>
-                  <p class="text-xs sm:text-sm text-slate-200/85">
-                    Chia sẻ mã <span class="font-mono font-extrabold text-emerald-300">{{ roomCode() }}</span> cho bạn bè hoặc thêm Bot AI vào ghế trống.
-                  </p>
-                  @if (isHost()) {
-                    <div class="flex flex-wrap items-center justify-center gap-2 pt-1">
-                      <button
-                        type="button"
-                        [disabled]="busy() || occupiedCount() < 2"
-                        (click)="startRound()"
-                        class="arena-btn arena-btn-primary min-h-[46px] px-6 font-extrabold"
-                      >
-                        {{ busy() ? 'Đang chia bài...' : '▶ Bắt đầu ván' }}
-                      </button>
-                      @if (occupiedCount() < 4) {
-                        <button
-                          type="button"
-                          [disabled]="busy()"
-                          (click)="addNextBot()"
-                          class="min-h-[46px] rounded-xl bg-amber-300 px-4 text-xs sm:text-sm font-extrabold text-slate-950 transition hover:bg-amber-200 disabled:opacity-40"
-                        >
-                          + Thêm Bot
-                        </button>
-                      }
-                    </div>
-                  } @else {
-                    <div class="text-xs font-semibold text-emerald-300">
-                      Đang chờ chủ phòng bắt đầu ván...
-                    </div>
-                  }
-
-                  <!-- Danh sách người chơi & Bot trong phòng chờ (giống Cờ Tỉ Phú) -->
-                  <div class="pt-2 space-y-1.5 text-left">
-                    @for (s of occupiedSeats(); track s.seatIndex) {
-                      <div class="flex items-center justify-between gap-2 rounded-xl bg-white/8 border border-white/10 px-3 py-2">
-                        <div class="flex items-center gap-2 min-w-0">
-                          <span class="text-sm">{{ s.isBot ? '🤖' : '👤' }}</span>
-                          <span class="text-xs sm:text-sm font-bold text-white truncate">
-                            {{ s.name }}
-                            @if (s.playerId === r.host_id) {
-                              <span class="ml-1 text-[10px] font-extrabold text-amber-300 uppercase">Chủ phòng</span>
-                            }
-                          </span>
-                        </div>
-                        @if (s.isBot && isHost()) {
-                          <button
-                            type="button"
-                            [disabled]="busy()"
-                            (click)="removeBot(s.seatIndex)"
-                            class="rounded-lg bg-rose-400/90 px-2.5 py-1 text-xs font-extrabold text-slate-950 hover:bg-rose-300"
-                          >
-                            Xóa
-                          </button>
-                        }
-                      </div>
-                    }
-                  </div>
-                </div>
-              } @else if (r.status === 'playing') {
-                <!-- Current Table Play -->
-                @if (r.game_state.tablePlay; as tp) {
-                  <div class="flex flex-col items-center gap-2">
-                    <div class="flex items-center justify-center -space-x-6 sm:-space-x-5">
-                      @for (c of tp.cards; track c) {
-                        <app-playing-card [card]="c" size="md" />
-                      }
-                    </div>
-                    <div class="tl-table-pill text-xs font-bold text-white/95">
-                      <span>{{ getSeatName(tp.seatIndex) }}</span>
-                      <span class="mx-1.5 text-emerald-300">•</span>
-                      <span class="text-amber-300">{{ comboLabel(tp.type, tp.length) }}</span>
-                    </div>
-                  </div>
-                } @else {
-                  <div class="tl-table-pill px-4 py-2 text-xs sm:text-sm font-bold text-emerald-200">
-                    @if (r.game_state.mustInclude3S) {
-                      Lượt đầu ván 1 — Phải đánh có 3♠
-                    } @else {
-                      Vòng mới — {{ getSeatName(r.game_state.turnSeat) }} đi tự do
-                    }
-                  </div>
-                }
-
-                <!-- Compact Action Log -->
-                @if (latestLog()) {
-                  <div class="text-[11px] sm:text-xs font-medium text-white/75 text-center max-w-sm truncate">
-                    {{ latestLog() }}
-                  </div>
-                }
-              } @else if (r.status === 'finished') {
-                <!-- Round Summary Card -->
-                <div class="tl-glass-card p-4 sm:p-5 w-full max-w-lg space-y-3">
-                  <div class="flex items-center justify-between">
-                    <h2 class="font-display text-lg sm:text-xl font-extrabold text-white">
-                      🏆 Tổng kết Ván #{{ r.game_state.roundNumber }}
-                    </h2>
-                    @if (isHost()) {
-                      <button
-                        type="button"
-                        [disabled]="busy()"
-                        (click)="startRound()"
-                        class="arena-btn arena-btn-primary min-h-[42px] px-4 text-xs sm:text-sm font-extrabold"
-                      >
-                        {{ busy() ? 'Đang chia...' : '🔄 Ván tiếp theo' }}
-                      </button>
-                    }
-                  </div>
-
-                  <div class="space-y-2">
-                    @for (s of sortedFinishedSeats(); track s.seatIndex) {
-                      <div class="rounded-xl bg-slate-950/50 border border-white/10 px-3 py-2">
-                        <div class="flex items-center justify-between gap-2">
-                          <div class="flex items-center gap-2 min-w-0">
-                            <span
-                              class="rounded-md px-2 py-0.5 text-[11px] font-black"
-                              [class.bg-amber-400]="s.finishRank === 1"
-                              [class.text-slate-950]="s.finishRank === 1"
-                              [class.bg-cyan-400/20]="s.finishRank === 2"
-                              [class.text-cyan-200]="s.finishRank === 2"
-                              [class.bg-white/15]="(s.finishRank || 4) >= 3"
-                              [class.text-white]="(s.finishRank || 4) >= 3"
-                            >
-                              {{ rankBadge(s.finishRank) }}
-                            </span>
-                            <span class="font-bold text-sm text-white truncate">
-                              {{ s.name }}
-                            </span>
-                          </div>
-                          <div class="flex items-center gap-3 shrink-0 font-mono text-xs sm:text-sm">
-                            <span
-                              class="font-extrabold"
-                              [class.text-emerald-400]="s.lastDelta > 0"
-                              [class.text-red-400]="s.lastDelta < 0"
-                              [class.text-slate-300]="s.lastDelta === 0"
-                            >
-                              {{ s.lastDelta > 0 ? '+' + s.lastDelta : s.lastDelta }}
-                            </span>
-                            <span class="text-white/75">Tổng: <strong class="text-white">{{ s.score }}</strong></span>
-                          </div>
-                        </div>
-
-                        @if (s.penaltyNotes.length > 0) {
-                          <div class="mt-1 flex flex-wrap gap-1">
-                            @for (note of s.penaltyNotes; track note) {
-                              <span class="rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-bold text-amber-200">
-                                {{ note }}
-                              </span>
-                            }
-                          </div>
-                        }
-
-                        @if (revealedHandFor(s.seatIndex).length > 0) {
-                          <div class="mt-2 flex flex-wrap gap-1">
-                            @for (c of revealedHandFor(s.seatIndex); track c) {
-                              <app-playing-card [card]="c" size="sm" />
-                            }
-                          </div>
-                        }
-                      </div>
-                    }
-                  </div>
+            <div class="tl-area-top flex items-start justify-center">
+              @if (topSeat(); as seat) {
+                <div class="tl-seat-box" [class.tl-seat-turn]="isSeatTurn(seat.seatIndex)">
+                  <ng-container
+                    [ngTemplateOutlet]="seatCardTpl"
+                    [ngTemplateOutletContext]="{ seat: seat, position: 'top' }"
+                  />
                 </div>
               }
             </div>
 
-            <!-- RIGHT SEAT -->
-            <div class="flex justify-end">
+            <div class="tl-area-right flex items-center justify-end">
               @if (rightSeat(); as seat) {
                 <div class="tl-seat-box" [class.tl-seat-turn]="isSeatTurn(seat.seatIndex)">
                   <ng-container
@@ -355,19 +195,189 @@ const REACTION_EMOJIS = ['🔥', '🐷', '😂', '😱', '👏', '💀'] as cons
             </div>
           </div>
 
-          <!-- BOTTOM PLAYER AREA (MY HAND + ACTION BAR) -->
-          <section class="mt-auto pt-2 flex flex-col items-center gap-2.5">
-            <!-- Action Bar (Only when playing & seated) -->
-            @if (r.status === 'playing' && mySeatIndex() !== null) {
-              <div class="tl-glass-bar rounded-2xl px-2.5 py-2 flex flex-wrap items-center justify-center gap-2 max-w-full">
+          <!-- CENTER FELT AREA -->
+          <div class="tl-area-center flex flex-col items-center justify-center min-h-0 gap-2 overflow-hidden">
+            @if (r.status === 'waiting') {
+              <div class="tl-glass-card p-4 sm:p-5 text-center max-w-md w-full max-h-full overflow-y-auto space-y-2.5">
+                <div class="font-display text-base sm:text-xl font-extrabold text-white">
+                  Phòng chờ ({{ occupiedCount() }}/4 người)
+                </div>
+                <p class="text-xs sm:text-sm text-slate-200/85">
+                  Mã <span class="font-mono font-extrabold text-emerald-300">{{ roomCode() }}</span> — mời bạn bè hoặc bấm <strong>+ Thêm Bot</strong>.
+                </p>
+                @if (isHost()) {
+                  <div class="flex flex-wrap items-center justify-center gap-2 pt-0.5">
+                    <button
+                      type="button"
+                      [disabled]="busy() || occupiedCount() < 2"
+                      (click)="startRound()"
+                      class="arena-btn arena-btn-primary min-h-[42px] px-5 text-xs sm:text-sm font-extrabold"
+                    >
+                      {{ busy() ? 'Đang chia bài...' : '▶ Bắt đầu ván' }}
+                    </button>
+                    @if (occupiedCount() < 4) {
+                      <button
+                        type="button"
+                        [disabled]="busy()"
+                        (click)="addNextBot()"
+                        class="min-h-[42px] rounded-full bg-amber-300 px-4 text-xs sm:text-sm font-extrabold text-slate-950 transition hover:bg-amber-200 disabled:opacity-40"
+                      >
+                        + Thêm Bot
+                      </button>
+                    }
+                  </div>
+                } @else {
+                  <div class="text-xs font-semibold text-emerald-300">
+                    Đang chờ chủ phòng bắt đầu ván...
+                  </div>
+                }
+
+                <!-- Danh sách người chơi & Bot trong phòng chờ -->
+                <div class="pt-1 space-y-1.5 text-left">
+                  @for (s of occupiedSeats(); track s.seatIndex) {
+                    <div class="flex items-center justify-between gap-2 rounded-xl bg-white/8 border border-white/10 px-3 py-1.5">
+                      <div class="flex items-center gap-2 min-w-0">
+                        <span class="text-sm">{{ s.isBot ? '🤖' : '👤' }}</span>
+                        <span class="text-xs sm:text-sm font-bold text-white truncate">
+                          {{ s.name }}
+                          @if (s.playerId === r.host_id) {
+                            <span class="ml-1 text-[10px] font-extrabold text-amber-300 uppercase">Chủ phòng</span>
+                          }
+                        </span>
+                      </div>
+                      @if (s.isBot && isHost()) {
+                        <button
+                          type="button"
+                          [disabled]="busy()"
+                          (click)="removeBot(s.seatIndex)"
+                          class="rounded-lg bg-rose-400/90 px-2.5 py-1 text-xs font-extrabold text-slate-950 hover:bg-rose-300"
+                        >
+                          Xóa
+                        </button>
+                      }
+                    </div>
+                  }
+                </div>
+              </div>
+            } @else if (r.status === 'playing') {
+              <!-- Current Table Play -->
+              @if (r.game_state.tablePlay; as tp) {
+                <div class="flex flex-col items-center gap-1.5">
+                  <div class="flex items-center justify-center -space-x-6 sm:-space-x-5">
+                    @for (c of tp.cards; track c) {
+                      <app-playing-card [card]="c" size="md" />
+                    }
+                  </div>
+                  <div class="tl-table-pill text-[11px] sm:text-xs font-bold text-white/95">
+                    <span>{{ getSeatName(tp.seatIndex) }}</span>
+                    <span class="mx-1.5 text-emerald-300">•</span>
+                    <span class="text-amber-300">{{ comboLabel(tp.type, tp.length) }}</span>
+                  </div>
+                </div>
+              } @else {
+                <div class="tl-table-pill px-3.5 py-1.5 text-xs sm:text-sm font-bold text-emerald-200 text-center">
+                  @if (r.game_state.mustInclude3S) {
+                    Ván 1 — Phải đánh có 3♠
+                  } @else {
+                    Vòng mới — {{ getSeatName(r.game_state.turnSeat) }} đi tự do
+                  }
+                </div>
+              }
+
+              <!-- Compact Action Log -->
+              @if (latestLog()) {
+                <div class="text-[11px] sm:text-xs font-medium text-white/75 text-center max-w-full px-2 truncate">
+                  {{ latestLog() }}
+                </div>
+              }
+            } @else if (r.status === 'finished') {
+              <!-- Round Summary Card -->
+              <div class="tl-glass-card p-3.5 sm:p-5 w-full max-w-lg max-h-full overflow-y-auto space-y-2.5">
+                <div class="flex items-center justify-between gap-2">
+                  <h2 class="font-display text-base sm:text-xl font-extrabold text-white">
+                    🏆 Tổng kết Ván #{{ r.game_state.roundNumber }}
+                  </h2>
+                  @if (isHost()) {
+                    <button
+                      type="button"
+                      [disabled]="busy()"
+                      (click)="startRound()"
+                      class="arena-btn arena-btn-primary !min-h-[40px] px-4 text-xs sm:text-sm font-extrabold shrink-0"
+                    >
+                      {{ busy() ? 'Đang chia...' : '🔄 Ván tiếp theo' }}
+                    </button>
+                  }
+                </div>
+
+                <div class="space-y-1.5">
+                  @for (s of sortedFinishedSeats(); track s.seatIndex) {
+                    <div class="rounded-xl bg-slate-950/50 border border-white/10 px-3 py-1.5">
+                      <div class="flex items-center justify-between gap-2">
+                        <div class="flex items-center gap-2 min-w-0">
+                          <span
+                            class="rounded-md px-2 py-0.5 text-[10px] sm:text-[11px] font-black"
+                            [class.bg-amber-400]="s.finishRank === 1"
+                            [class.text-slate-950]="s.finishRank === 1"
+                            [class.bg-cyan-400/20]="s.finishRank === 2"
+                            [class.text-cyan-200]="s.finishRank === 2"
+                            [class.bg-white/15]="(s.finishRank || 4) >= 3"
+                            [class.text-white]="(s.finishRank || 4) >= 3"
+                          >
+                            {{ rankBadge(s.finishRank) }}
+                          </span>
+                          <span class="font-bold text-xs sm:text-sm text-white truncate">
+                            {{ s.name }}
+                          </span>
+                        </div>
+                        <div class="flex items-center gap-2.5 shrink-0 font-mono text-xs sm:text-sm">
+                          <span
+                            class="font-extrabold"
+                            [class.text-emerald-400]="s.lastDelta > 0"
+                            [class.text-red-400]="s.lastDelta < 0"
+                            [class.text-slate-300]="s.lastDelta === 0"
+                          >
+                            {{ s.lastDelta > 0 ? '+' + s.lastDelta : s.lastDelta }}
+                          </span>
+                          <span class="text-white/75">Tổng: <strong class="text-white">{{ s.score }}</strong></span>
+                        </div>
+                      </div>
+
+                      @if (s.penaltyNotes.length > 0) {
+                        <div class="mt-1 flex flex-wrap gap-1">
+                          @for (note of s.penaltyNotes; track note) {
+                            <span class="rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-bold text-amber-200">
+                              {{ note }}
+                            </span>
+                          }
+                        </div>
+                      }
+
+                      @if (revealedHandFor(s.seatIndex).length > 0) {
+                        <div class="mt-1.5 flex flex-wrap gap-1">
+                          @for (c of revealedHandFor(s.seatIndex); track c) {
+                            <app-playing-card [card]="c" size="sm" />
+                          }
+                        </div>
+                      }
+                    </div>
+                  }
+                </div>
+              </div>
+            }
+          </div>
+
+          <!-- MY ACTION BAR -->
+          @if (r.status === 'playing' && mySeatIndex() !== null) {
+            <div class="tl-area-controls flex justify-center">
+              <div class="tl-glass-bar tl-controls-bar rounded-2xl px-2 py-1.5 flex items-center justify-center gap-1.5 sm:gap-2">
                 <!-- Sort -->
                 <button
                   type="button"
                   (click)="toggleSortMode()"
-                  class="tl-hud-btn min-h-[44px] px-3 text-xs sm:text-sm font-bold"
+                  class="tl-hud-btn tl-action-btn px-2.5 sm:px-3 text-xs font-bold"
                   title="Xếp bài (phím S)"
                 >
-                  {{ sortMode() === 'rank' ? '⇅ Xếp theo bộ' : '⇅ Xếp 3→2' }}
+                  {{ sortMode() === 'rank' ? '⇅ Bộ' : '⇅ 3→2' }}
                 </button>
 
                 <!-- Hint -->
@@ -375,7 +385,7 @@ const REACTION_EMOJIS = ['🔥', '🐷', '😂', '😱', '👏', '💀'] as cons
                   type="button"
                   [disabled]="!isMyTurn() || busy()"
                   (click)="applyHint()"
-                  class="tl-hud-btn min-h-[44px] px-3 text-xs sm:text-sm font-bold disabled:opacity-40"
+                  class="tl-hud-btn tl-action-btn px-2.5 sm:px-3 text-xs font-bold disabled:opacity-40"
                   title="Gợi ý bài chặn (phím H)"
                 >
                   💡 Gợi ý
@@ -386,7 +396,7 @@ const REACTION_EMOJIS = ['🔥', '🐷', '😂', '😱', '👏', '💀'] as cons
                   type="button"
                   [disabled]="!canPass() || busy()"
                   (click)="passTurn()"
-                  class="min-h-[44px] rounded-xl border border-red-400/50 bg-red-500/20 px-4 text-xs sm:text-sm font-extrabold text-red-100 transition hover:bg-red-500/35 disabled:opacity-35"
+                  class="tl-action-btn rounded-full border border-red-400/50 bg-red-500/20 px-3 sm:px-4 text-xs font-extrabold text-red-100 transition hover:bg-red-500/35 disabled:opacity-35"
                   title="Bỏ lượt (phím Space)"
                 >
                   Bỏ lượt
@@ -397,19 +407,19 @@ const REACTION_EMOJIS = ['🔥', '🐷', '😂', '😱', '👏', '💀'] as cons
                   type="button"
                   [disabled]="!canPlaySelection() || busy()"
                   (click)="playSelected()"
-                  class="min-h-[44px] rounded-xl bg-emerald-400 px-5 text-xs sm:text-sm font-black text-slate-950 shadow-lg shadow-emerald-500/25 transition hover:bg-emerald-300 disabled:opacity-35 disabled:cursor-not-allowed"
+                  class="tl-action-btn rounded-full bg-emerald-400 px-3.5 sm:px-5 text-xs font-black text-slate-950 shadow-lg shadow-emerald-500/25 transition hover:bg-emerald-300 disabled:opacity-35 disabled:cursor-not-allowed"
                   title="Đánh bài (phím Enter)"
                 >
                   {{ playButtonLabel() }}
                 </button>
 
-                <!-- Quick Reactions -->
-                <div class="hidden md:flex items-center gap-1 pl-2 border-l border-white/15">
+                <!-- Quick Reactions (Desktop) -->
+                <div class="hidden lg:flex items-center gap-1 pl-2 border-l border-white/15">
                   @for (em of reactionEmojis; track em) {
                     <button
                       type="button"
                       (click)="sendReaction(em)"
-                      class="h-9 w-9 rounded-lg hover:bg-white/15 text-base transition"
+                      class="h-8 w-8 rounded-full hover:bg-white/15 text-base transition"
                       [attr.aria-label]="'Thả cảm xúc ' + em"
                     >
                       {{ em }}
@@ -417,63 +427,63 @@ const REACTION_EMOJIS = ['🔥', '🐷', '😂', '😱', '👏', '💀'] as cons
                   }
                 </div>
               </div>
-            }
+            </div>
+          }
 
-            <!-- My Fan of Cards -->
-            @if (mySeatIndex() !== null && displayedHand().length > 0 && r.status === 'playing') {
-              <div class="w-full flex justify-center overflow-x-auto pb-1 pt-5 px-2">
-                <div class="flex items-end justify-center tl-hand-fan">
-                  @for (card of displayedHand(); track card) {
-                    <app-playing-card
-                      class="tl-hand-card-slot"
-                      [card]="card"
-                      size="lg"
-                      [interactive]="true"
-                      [selected]="selectedSet().has(card)"
-                      (toggle)="toggleCard($event)"
-                    />
-                  }
-                </div>
+          <!-- MY HAND (Left edge vertical spread on Mobile Portrait; Bottom horizontal fan on Desktop/Landscape) -->
+          @if (mySeatIndex() !== null && displayedHand().length > 0 && r.status === 'playing') {
+            <div class="tl-area-hand">
+              <div class="tl-hand-fan">
+                @for (card of displayedHand(); track card) {
+                  <app-playing-card
+                    class="tl-hand-card-slot"
+                    [card]="card"
+                    size="lg"
+                    [vertical]="isPortraitMobile()"
+                    [interactive]="true"
+                    [selected]="selectedSet().has(card)"
+                    (toggle)="toggleCard($event)"
+                  />
+                }
               </div>
-            }
+            </div>
+          }
 
-            <!-- Bottom Seat Info Strip -->
-            @if (bottomSeat(); as seat) {
+          <!-- MY SEAT INFO STRIP -->
+          @if (bottomSeat(); as seat) {
+            <div class="tl-area-myinfo flex justify-center">
               <div
-                class="tl-glass-bar rounded-2xl px-4 py-2 flex items-center gap-3 border"
+                class="tl-glass-bar tl-myinfo-pill rounded-full px-3.5 py-1.5 flex items-center gap-2.5 border"
                 [class.border-emerald-400]="isSeatTurn(seat.seatIndex)"
                 [class.border-white/15]="!isSeatTurn(seat.seatIndex)"
               >
-                <div class="flex items-center gap-2">
-                  <span class="h-2.5 w-2.5 rounded-full" [class.bg-emerald-400]="isSeatTurn(seat.seatIndex)" [class.bg-slate-400]="!isSeatTurn(seat.seatIndex)"></span>
-                  <span class="font-display font-extrabold text-sm text-white">
+                <div class="flex items-center gap-1.5 min-w-0">
+                  <span class="h-2 w-2 rounded-full shrink-0" [class.bg-emerald-400]="isSeatTurn(seat.seatIndex)" [class.bg-slate-400]="!isSeatTurn(seat.seatIndex)"></span>
+                  <span class="font-display font-bold text-xs sm:text-sm text-white truncate max-w-[110px]">
                     {{ seat.name || 'Ghế trống' }}
-                    @if (seat.seatIndex === mySeatIndex()) {
-                      <span class="text-emerald-300 font-semibold">(Bạn)</span>
-                    }
                   </span>
                 </div>
-                <span class="font-mono text-xs font-bold text-amber-300">
-                  {{ seat.score }} điểm
+                <span class="font-mono text-[11px] sm:text-xs font-bold text-amber-300 shrink-0">
+                  {{ seat.score }}đ
                 </span>
                 @if (isSeatTurn(seat.seatIndex) && r.status === 'playing') {
-                  <span class="rounded-md bg-emerald-400/20 px-2 py-0.5 font-mono text-xs font-black text-emerald-300">
+                  <span class="rounded-full bg-emerald-400/20 px-2 py-0.5 font-mono text-[11px] font-black text-emerald-300 shrink-0">
                     ⏱ {{ remainingSeconds() }}s
                   </span>
                 }
                 @if (seat.finishRank) {
-                  <span class="rounded-md bg-amber-400 px-2 py-0.5 text-[11px] font-black text-slate-950">
+                  <span class="rounded-full bg-amber-400 px-2 py-0.5 text-[10px] font-black text-slate-950 shrink-0">
                     {{ rankBadge(seat.finishRank) }}
                   </span>
                 }
                 @if (mySeatIndex() === null) {
-                  <span class="rounded-md bg-cyan-500/20 px-2 py-0.5 text-[11px] font-bold text-cyan-200">
+                  <span class="rounded-full bg-cyan-500/20 px-2 py-0.5 text-[10px] font-bold text-cyan-200 shrink-0">
                     Khán giả
                   </span>
                 }
               </div>
-            }
-          </section>
+            </div>
+          }
         </main>
 
         <!-- Reusable Seat Template for Top/Left/Right -->
@@ -544,8 +554,24 @@ const REACTION_EMOJIS = ['🔥', '🐷', '😂', '😱', '👏', '💀'] as cons
   `,
   styles: [
     `
+      .tl-room-shell {
+        min-height: 100dvh;
+      }
+
       .tl-felt-arena {
-        min-height: calc(100vh - 150px);
+        flex: 1;
+        min-height: 0;
+        display: grid;
+        grid-template-columns: auto 1fr auto;
+        grid-template-rows: auto 1fr auto auto auto;
+        grid-template-areas:
+          '.        top      .'
+          'left     center   right'
+          'controls controls controls'
+          'hand     hand     hand'
+          'myinfo   myinfo   myinfo';
+        gap: 0.75rem;
+        padding: 1rem 1.5rem;
         border-radius: 1.75rem;
         border: 1px solid rgba(255, 255, 255, 0.14);
         background:
@@ -554,6 +580,39 @@ const REACTION_EMOJIS = ['🔥', '🐷', '😂', '😱', '👏', '💀'] as cons
           0 24px 56px rgba(0, 0, 0, 0.42),
           inset 0 1px 0 rgba(255, 255, 255, 0.18),
           inset 0 0 0 8px rgba(0, 0, 0, 0.16);
+      }
+
+      .tl-opponents-group {
+        display: contents;
+      }
+      .tl-area-left {
+        grid-area: left;
+      }
+      .tl-area-top {
+        grid-area: top;
+      }
+      .tl-area-right {
+        grid-area: right;
+      }
+      .tl-area-center {
+        grid-area: center;
+      }
+      .tl-area-controls {
+        grid-area: controls;
+      }
+      .tl-area-myinfo {
+        grid-area: myinfo;
+      }
+      .tl-area-hand {
+        grid-area: hand;
+        display: flex;
+        justify-content: center;
+        overflow-x: auto;
+        padding: 1.35rem 0.5rem 0.25rem;
+      }
+
+      .tl-action-btn {
+        min-height: 44px;
       }
 
       .tl-glass-bar {
@@ -623,6 +682,9 @@ const REACTION_EMOJIS = ['🔥', '🐷', '😂', '😱', '👏', '💀'] as cons
       }
 
       .tl-hand-fan {
+        display: flex;
+        align-items: flex-end;
+        justify-content: center;
         padding-left: 18px;
       }
 
@@ -638,6 +700,215 @@ const REACTION_EMOJIS = ['🔥', '🐷', '😂', '😱', '👏', '💀'] as cons
 
       .tl-hand-card-slot:first-child {
         margin-left: 0;
+      }
+
+      /* ======================================================================
+         1. MOBILE LANDSCAPE: 1 màn hình chuẩn (100dvh), không kéo lên xuống
+         ====================================================================== */
+      @media (max-height: 559px) and (orientation: landscape) {
+        .tl-room-shell {
+          height: 100dvh;
+          min-height: 0;
+          overflow: hidden;
+          padding: 4px 10px;
+        }
+
+        .tl-top-hud {
+          margin-bottom: 4px;
+          padding: 4px 10px;
+          border-radius: 0.85rem;
+        }
+
+        .tl-felt-arena {
+          border-radius: 1.15rem;
+          padding: 6px 10px;
+          gap: 4px 10px;
+          grid-template-columns: auto 1fr auto;
+          grid-template-rows: auto 1fr auto auto;
+          grid-template-areas:
+            '.      top      .'
+            'left   center   right'
+            'myinfo controls controls'
+            'hand   hand     hand';
+          box-shadow:
+            0 12px 30px rgba(0, 0, 0, 0.4),
+            inset 0 1px 0 rgba(255, 255, 255, 0.16),
+            inset 0 0 0 4px rgba(0, 0, 0, 0.16);
+        }
+
+        .tl-seat-box {
+          min-width: 84px;
+          max-width: 128px;
+          padding: 4px 7px;
+          border-radius: 0.8rem;
+        }
+
+        .tl-area-myinfo {
+          justify-content: flex-start;
+          align-items: center;
+        }
+
+        .tl-myinfo-pill {
+          padding: 4px 10px;
+        }
+
+        .tl-area-controls {
+          justify-content: flex-end;
+          align-items: center;
+        }
+
+        .tl-controls-bar {
+          padding: 3px 6px;
+          border-radius: 9999px;
+          gap: 4px;
+        }
+
+        .tl-action-btn {
+          min-height: 36px;
+          padding: 0 10px;
+          font-size: 11px;
+        }
+
+        .tl-area-hand {
+          padding: 14px 4px 0;
+          overflow-x: auto;
+          overflow-y: visible;
+        }
+
+        .tl-hand-fan {
+          padding-left: 12px;
+        }
+
+        .tl-hand-card-slot {
+          margin-left: -18px;
+        }
+      }
+
+      /* ======================================================================
+         2. MOBILE PORTRAIT: Người chơi ở cạnh bên TRÁI, bài trải dọc, 1 màn hình
+         ====================================================================== */
+      @media (max-width: 767px) and (orientation: portrait) {
+        .tl-room-shell {
+          height: 100dvh;
+          min-height: 0;
+          overflow: hidden;
+          padding: 6px;
+        }
+
+        .tl-top-hud {
+          margin-bottom: 6px;
+          padding: 5px 8px;
+          border-radius: 0.9rem;
+        }
+
+        .tl-felt-arena {
+          border-radius: 1.25rem;
+          padding: 8px;
+          gap: 8px;
+          grid-template-columns: 1fr;
+          grid-template-rows: auto 1fr auto auto;
+          grid-template-areas:
+            'opponents'
+            'center'
+            'myinfo'
+            'controls';
+          box-shadow:
+            0 14px 34px rgba(0, 0, 0, 0.4),
+            inset 0 1px 0 rgba(255, 255, 255, 0.16),
+            inset 0 0 0 4px rgba(0, 0, 0, 0.16);
+        }
+
+        .tl-felt-arena.tl-has-hand {
+          grid-template-columns: 84px 1fr;
+          grid-template-rows: auto 1fr auto auto;
+          grid-template-areas:
+            'hand opponents'
+            'hand center'
+            'hand myinfo'
+            'hand controls';
+          gap: 8px 6px;
+        }
+
+        .tl-opponents-group {
+          grid-area: opponents;
+          display: grid;
+          grid-template-columns: repeat(3, minmax(0, 1fr));
+          gap: 4px;
+          align-items: stretch;
+        }
+
+        .tl-area-left,
+        .tl-area-top,
+        .tl-area-right {
+          display: flex;
+          justify-content: stretch;
+          align-items: stretch;
+        }
+
+        .tl-seat-box {
+          width: 100%;
+          min-width: 0;
+          max-width: none;
+          padding: 5px 4px;
+          border-radius: 0.75rem;
+        }
+
+        .tl-area-hand {
+          grid-area: hand;
+          display: flex;
+          flex-direction: column;
+          justify-content: center;
+          align-items: flex-start;
+          padding: 2px 0;
+          overflow: visible;
+        }
+
+        .tl-area-hand .tl-hand-fan {
+          display: flex;
+          flex-direction: column;
+          align-items: flex-start;
+          padding-left: 0;
+        }
+
+        .tl-area-hand .tl-hand-card-slot {
+          margin-left: 0;
+          margin-top: -48px;
+        }
+
+        .tl-area-hand .tl-hand-card-slot:first-child {
+          margin-top: 0;
+        }
+
+        .tl-controls-bar {
+          display: grid;
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+          width: 100%;
+          gap: 6px;
+          padding: 6px;
+          border-radius: 1rem;
+        }
+
+        .tl-action-btn {
+          min-height: 44px;
+          width: 100%;
+          padding: 0 8px;
+          font-size: 12px;
+        }
+
+        .tl-myinfo-pill {
+          width: 100%;
+          justify-content: center;
+          padding: 5px 10px;
+        }
+      }
+
+      @media (max-width: 767px) and (max-height: 700px) and (orientation: portrait) {
+        .tl-felt-arena.tl-has-hand {
+          grid-template-columns: 76px 1fr;
+        }
+        .tl-area-hand .tl-hand-card-slot {
+          margin-top: -44px;
+        }
       }
 
       .tl-event-banner {
@@ -696,6 +967,7 @@ export class TienLenRoomComponent implements OnInit, OnDestroy {
   readonly reactions = signal<TienLenReactionEvent[]>([]);
   readonly activeBanner = signal<TienLenBanner | null>(null);
   readonly remainingSeconds = signal<number>(0);
+  readonly isPortraitMobile = signal<boolean>(false);
 
   private seatSecret: string | null = null;
   private channel: RealtimeChannel | null = null;
@@ -705,6 +977,10 @@ export class TienLenRoomComponent implements OnInit, OnDestroy {
   private bannerTimer: ReturnType<typeof setTimeout> | null = null;
   private hintCycleIndex = 0;
   private lastRoundFetched = -1;
+  private portraitMq: MediaQueryList | null = null;
+  private readonly onPortraitMqChange = (ev: MediaQueryListEvent) => {
+    this.isPortraitMobile.set(ev.matches);
+  };
 
   readonly onlineCount = computed(() => Math.max(1, this.onlineUsers().length));
 
@@ -781,6 +1057,12 @@ export class TienLenRoomComponent implements OnInit, OnDestroy {
   });
 
   ngOnInit(): void {
+    if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+      this.portraitMq = window.matchMedia('(max-width: 767px) and (orientation: portrait)');
+      this.isPortraitMobile.set(this.portraitMq.matches);
+      this.portraitMq.addEventListener('change', this.onPortraitMqChange);
+    }
+
     const code = (this.route.snapshot.paramMap.get('roomCode') || '').trim().toUpperCase();
     if (!code) {
       void this.router.navigate(['/tien-len']);
@@ -793,6 +1075,7 @@ export class TienLenRoomComponent implements OnInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
+    this.portraitMq?.removeEventListener('change', this.onPortraitMqChange);
     if (this.tickerId) clearInterval(this.tickerId);
     if (this.bannerTimer) clearTimeout(this.bannerTimer);
     void this.tlService.unsubscribe(this.channel);
@@ -1021,12 +1304,15 @@ export class TienLenRoomComponent implements OnInit, OnDestroy {
 
   toggleCard(card: CardId): void {
     this.sound.playClick();
-    const cur = this.selectedCards();
-    if (cur.includes(card)) {
-      this.selectedCards.set(cur.filter((c) => c !== card));
-    } else {
-      this.selectedCards.set([...cur, card]);
-    }
+    const table = this.room()?.game_state.tablePlay ?? null;
+    const next = computeSmartSelection(
+      card,
+      this.selectedCards(),
+      this.myHand(),
+      table,
+      this.isMyTurn()
+    );
+    this.selectedCards.set(next);
   }
 
   toggleSortMode(): void {

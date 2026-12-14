@@ -24,18 +24,18 @@ import { ToastContainerComponent } from './shared/components/toast-container/toa
 })
 export class App {
   private readonly router = inject(Router);
-  readonly hideGlobalHeader = signal<boolean>(this.isMonopolyUrl(this.router.url));
+  readonly hideGlobalHeader = signal<boolean>(this.isFullViewportRoom(this.router.url));
 
   constructor() {
     this.router.events
       .pipe(filter((e): e is NavigationEnd => e instanceof NavigationEnd))
       .subscribe((e) => {
-        this.hideGlobalHeader.set(this.isMonopolyUrl(e.urlAfterRedirects));
+        this.hideGlobalHeader.set(this.isFullViewportRoom(e.urlAfterRedirects));
       });
   }
 
-  private isMonopolyUrl(url: string): boolean {
+  private isFullViewportRoom(url: string): boolean {
     const clean = url.split('?')[0].split('#')[0];
-    return /^\/monopoly\/.+/.test(clean);
+    return /^\/(monopoly|tien-len)\/.+/.test(clean);
   }
 }
