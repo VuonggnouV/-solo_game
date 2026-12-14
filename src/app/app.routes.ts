@@ -72,6 +72,22 @@ export const routes: Routes = [
     title: 'Phòng Cờ Tỉ Phú Quy Nhơn | PlayBox',
   },
   {
+    path: 'tien-len',
+    loadComponent: () =>
+      import('./games/tien-len/components/tien-len-lobby/tien-len-lobby.component').then(
+        (m) => m.TienLenLobbyComponent
+      ),
+    title: 'Tiến Lên Miền Nam — Sảnh phòng | PlayBox',
+  },
+  {
+    path: 'tien-len/:roomCode',
+    loadComponent: () =>
+      import('./games/tien-len/components/tien-len-room/tien-len-room.component').then(
+        (m) => m.TienLenRoomComponent
+      ),
+    title: 'Bàn Tiến Lên Miền Nam | PlayBox',
+  },
+  {
     path: '**',
     redirectTo: '',
   },

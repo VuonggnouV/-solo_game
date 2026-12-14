@@ -46,6 +46,20 @@ export const GAMES_REGISTRY: readonly GameEntry[] = [
     status: 'active',
   },
   {
+    id: 'tien-len',
+    name: 'Tiến Lên Miền Nam',
+    subtitle: 'Card Arena • Anti-Cheat',
+    description:
+      'Đánh bài Tiến Lên Miền Nam 2–4 người chế độ Nhất–Nhì–Ba–Bét, hỗ trợ Bot AI, Voice Chat và chống soi bài trên Server.',
+    route: '/tien-len',
+    icon: '🃏',
+    playersLabel: '2–4 người + Bot AI',
+    durationLabel: '~5 phút/ván',
+    accentBg: 'arena-banner-chess',
+    badgeText: 'ONLINE • MULTIPLAYER',
+    status: 'active',
+  },
+  {
     id: 'caro',
     name: 'Cờ Caro',
     subtitle: 'Gomoku 5-in-a-row',

@@ -79,16 +79,16 @@ interface XiangqiSlotVM {
           </div>
         </div>
       } @else if (room(); as r) {
-        <!-- Compact Match HUD Top Bar -->
+        <!-- Pro Match HUD Top Bar -->
         <div
-          class="arena-panel mb-2.5 flex flex-wrap items-center justify-between gap-1.5 sm:gap-2 px-2.5 py-1.5 sm:px-3.5 sm:py-2"
+          class="pb-match-bar mb-3 flex flex-wrap items-center justify-between gap-2 px-3 py-2 sm:px-4"
         >
-          <div class="flex items-center gap-1.5 sm:gap-2">
+          <div class="flex items-center gap-2">
             <a
               routerLink="/xiangqi"
               (click)="sound.playClick()"
               aria-label="Quay lại sảnh Cờ Tướng"
-              class="arena-btn arena-btn-sm arena-btn-secondary px-2.5 text-xs sm:text-sm"
+              class="arena-btn arena-btn-sm arena-btn-secondary px-3 text-xs sm:text-sm"
             >
               <span>←</span>
               <span class="hidden sm:inline">Sảnh</span>
@@ -97,28 +97,18 @@ interface XiangqiSlotVM {
             <button
               type="button"
               (click)="copyInviteLink()"
-              class="arena-btn arena-btn-sm border-cyan-500/50 bg-cyan-500/15 text-cyan-500 hover:bg-cyan-500/25 px-2.5 text-xs sm:text-sm"
+              class="arena-btn arena-btn-sm arena-btn-secondary px-3 text-xs sm:text-sm"
               title="Bấm để copy link mời"
             >
-              <span class="font-mono font-extrabold tracking-wider">{{ r.room_code }}</span>
-              <span class="text-xs">🔗</span>
-              <span class="hidden sm:inline text-xs font-bold">Copy link</span>
+              <span class="font-mono font-bold tracking-wider text-sky-500">{{ r.room_code }}</span>
+              <span class="hidden sm:inline text-xs text-muted">Copy link</span>
             </button>
           </div>
 
-          <div class="flex items-center gap-1.5 sm:gap-2">
-            <span
-              class="inline-flex items-center gap-1 rounded-lg border-2 px-2 py-1 text-[11px] sm:text-xs font-extrabold"
-              [class]="
-                role() === 'spectator'
-                  ? 'border-cyan-500/50 bg-cyan-500/15 text-cyan-500'
-                  : role() === 'red'
-                    ? 'border-red-500/50 bg-red-500/15 text-red-500'
-                    : 'border-violet-500/50 bg-violet-500/15 text-violet-500'
-              "
-            >
+          <div class="flex items-center gap-2">
+            <span class="pb-pill-badge">
               @if (role() === 'red') {
-                <span>帥 Đỏ</span>
+                <span class="text-rose-500">帥 Đỏ</span>
               } @else if (role() === 'black') {
                 <span>將 Đen</span>
               } @else {
@@ -132,10 +122,10 @@ interface XiangqiSlotVM {
                 type="button"
                 (click)="voice.toggleMic()"
                 [disabled]="voice.connecting()"
-                class="arena-btn arena-btn-sm px-2.5 text-[11px] sm:text-xs"
+                class="arena-btn arena-btn-sm px-3 text-xs"
                 [class]="
                   voice.micEnabled()
-                    ? 'border-emerald-500 bg-emerald-500/20 text-emerald-500'
+                    ? '!border-emerald-500/60 !bg-emerald-500/20 !text-emerald-400'
                     : 'arena-btn-secondary'
                 "
                 [title]="voice.micEnabled() ? 'Bấm để tắt Mic' : 'Bấm để bật Mic nói chuyện'"
@@ -145,10 +135,9 @@ interface XiangqiSlotVM {
               </button>
             }
 
-            <span class="arena-chip inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] sm:text-xs font-bold">
+            <span class="pb-pill-badge">
               <span>👁️</span>
-              <span class="font-mono text-cyan-500 font-extrabold">{{ spectatorCount() }}</span>
-              <span class="hidden sm:inline text-muted">khán giả</span>
+              <span class="font-mono font-bold">{{ spectatorCount() }}</span>
             </span>
           </div>
         </div>
@@ -156,26 +145,25 @@ interface XiangqiSlotVM {
         <!-- Waiting Opponent Banner -->
         @if (r.status === 'waiting') {
           <div
-            class="mb-2.5 flex flex-col sm:flex-row items-center justify-between gap-2.5 rounded-xl border-2 border-amber-500/60 bg-amber-500/12 px-3.5 py-2.5"
+            class="pb-alert-banner mb-3 flex flex-col sm:flex-row items-center justify-between gap-3 border-l-4 border-l-amber-400 px-4 py-3"
           >
-            <div class="flex items-center gap-2.5 text-center sm:text-left">
-              <span class="text-xl animate-pulse">⏳</span>
+            <div class="flex items-center gap-3 text-center sm:text-left">
+              <span class="text-lg">⏳</span>
               <div>
-                <p class="text-xs sm:text-sm font-extrabold text-amber-500">
-                  Đang chờ đối thủ vào phòng Cờ Tướng...
+                <p class="text-xs sm:text-sm font-semibold text-main">
+                  Đang chờ đối thủ vào phòng Cờ Tướng
                 </p>
-                <p class="text-[11px] sm:text-xs font-medium text-sub">
-                  Gửi mã <span class="font-mono font-extrabold text-amber-500">{{ r.room_code }}</span> hoặc copy link mời bạn bè!
+                <p class="text-xs text-muted">
+                  Gửi mã <span class="font-mono font-bold text-amber-400">{{ r.room_code }}</span> hoặc sao chép liên kết mời bạn bè
                 </p>
               </div>
             </div>
             <button
               type="button"
               (click)="copyInviteLink()"
-              class="arena-btn arena-btn-sm arena-btn-gold text-xs sm:text-sm shrink-0 w-full sm:w-auto"
+              class="arena-btn arena-btn-sm arena-btn-primary text-xs sm:text-sm shrink-0 w-full sm:w-auto"
             >
-              <span>📋</span>
-              <span>Copy link mời ngay</span>
+              <span>Sao chép link mời</span>
             </button>
           </div>
         }
@@ -183,10 +171,10 @@ interface XiangqiSlotVM {
         <!-- Persistent Disconnect Banner -->
         @if (showWaitingReconnectBanner()) {
           <div
-            class="mb-2.5 flex flex-col sm:flex-row items-center justify-between gap-2 rounded-xl border-2 border-red-500/60 bg-red-500/15 px-3.5 py-2.5 animate-pop-in"
+            class="pb-alert-banner mb-3 flex flex-col sm:flex-row items-center justify-between gap-3 border-l-4 border-l-red-500 px-4 py-3 animate-pop-in"
           >
-            <p class="text-xs sm:text-sm font-bold text-red-500 text-center sm:text-left">
-              📡 Đối thủ đang mất kết nối / rời phòng.
+            <p class="text-xs sm:text-sm font-semibold text-main text-center sm:text-left">
+              📡 Đối thủ đang mất kết nối hoặc đã rời phòng.
             </p>
             <button
               type="button"
@@ -194,7 +182,7 @@ interface XiangqiSlotVM {
               [disabled]="busyAction()"
               class="arena-btn arena-btn-sm arena-btn-gold text-xs sm:text-sm shrink-0 w-full sm:w-auto"
             >
-              🏆 Đối thủ chưa quay lại? Nhận thắng luôn
+              Nhận thắng luôn
             </button>
           </div>
         }
@@ -202,10 +190,10 @@ interface XiangqiSlotVM {
         <!-- Incoming Draw Offer Banner -->
         @if (incomingDrawOffer()) {
           <div
-            class="mb-2.5 flex flex-col sm:flex-row items-center justify-between gap-2 rounded-xl border-2 border-violet-500/60 bg-violet-500/15 px-3.5 py-2.5 animate-pop-in"
+            class="pb-alert-banner mb-3 flex flex-col sm:flex-row items-center justify-between gap-3 border-l-4 border-l-sky-500 px-4 py-3 animate-pop-in"
           >
-            <p class="text-xs sm:text-sm font-bold text-main">
-              🤝 Đối thủ đang đề nghị hòa ván cờ này!
+            <p class="text-xs sm:text-sm font-semibold text-main">
+              🤝 Đối thủ đề nghị hòa ván cờ này.
             </p>
             <div class="flex items-center gap-2 w-full sm:w-auto">
               <button
@@ -214,7 +202,7 @@ interface XiangqiSlotVM {
                 [disabled]="busyAction()"
                 class="arena-btn arena-btn-sm arena-btn-primary flex-1 sm:flex-none text-xs sm:text-sm"
               >
-                ✓ Đồng ý hòa
+                Đồng ý hòa
               </button>
               <button
                 type="button"
@@ -222,7 +210,7 @@ interface XiangqiSlotVM {
                 [disabled]="busyAction()"
                 class="arena-btn arena-btn-sm arena-btn-secondary flex-1 sm:flex-none text-xs sm:text-sm"
               >
-                ✕ Từ chối
+                Từ chối
               </button>
             </div>
           </div>

@@ -115,4 +115,23 @@ export class SoundService {
   playEmoji(): void {
     this.playTone(580, 0.08, 'sine', 0.1, 0, 880);
   }
+
+  playCardSlide(): void {
+    this.playTone(420, 0.055, 'triangle', 0.1, 0, 260);
+  }
+
+  playCardSlam(): void {
+    this.playTone(260, 0.08, 'triangle', 0.18, 0, 110);
+    this.playTone(540, 0.05, 'sine', 0.09, 0.015, 360);
+  }
+
+  playChopEffect(): void {
+    this.playTone(220, 0.12, 'sawtooth', 0.18, 0, 95);
+    this.playTone(660, 0.12, 'square', 0.14, 0.06, 880);
+    this.playTone(990, 0.22, 'triangle', 0.16, 0.16, 1320);
+  }
+
+  playPassSoft(): void {
+    this.playTone(300, 0.07, 'sine', 0.08, 0, 210);
+  }
 }

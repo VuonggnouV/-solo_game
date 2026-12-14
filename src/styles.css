@@ -1,65 +1,80 @@
 @import 'tailwindcss';
 
 @theme {
-  --font-sans: 'Lexend', 'Space Grotesk', system-ui, -apple-system, sans-serif;
-  --font-display: 'Space Grotesk', 'Lexend', system-ui, sans-serif;
-  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+  --font-sans: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Lexend', system-ui, sans-serif;
+  --font-display: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Space Grotesk', 'Lexend', system-ui, sans-serif;
+  --font-mono: 'SF Mono', 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
 }
 
 /* ============================================================================
-   Dual Theme Tokens: Dark Esports Arena (default) & Crisp Light Tactical
+   Apple Liquid Glass Dual Theme Tokens: Dark & Light
+   Grounded in Apple HIG Materials & Liquid Glass (2-layer hierarchy)
    ============================================================================ */
 :root,
 [data-theme='dark'] {
-  --bg-app: #090D16;
-  --bg-grid: rgba(148, 163, 184, 0.055);
-  --bg-glow-top: rgba(6, 182, 212, 0.14);
-  --bg-glow-bottom: rgba(139, 92, 246, 0.1);
-  --bg-header: rgba(11, 17, 32, 0.96);
-  --bg-panel: #111827;
-  --bg-subpanel: #0B1120;
-  --bg-inset: #060911;
-  --bg-btn-sec: #172033;
-  --bg-btn-sec-hover: #1E293B;
-  --border-panel: #243045;
-  --border-strong: #334155;
-  --text-main: #F8FAFC;
-  --text-sub: #CBD5E1;
-  --text-muted: #94A3B8;
-  --shadow-panel: 0 10px 26px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.04);
-  --shadow-btn-hard: 0 3px 0 rgba(0, 0, 0, 0.55);
-  --hero-bg: linear-gradient(135deg, #131D33 0%, #0E1526 55%, #090D16 100%);
-  --banner-chess: linear-gradient(135deg, rgba(6, 182, 212, 0.24) 0%, #111827 55%, #0B1328 100%);
-  --banner-xiangqi: linear-gradient(135deg, rgba(239, 68, 68, 0.24) 0%, #17121E 55%, #111827 100%);
-  --banner-locked: linear-gradient(135deg, #131B2B 0%, #0D1320 100%);
-  --clock-idle-text: #94A3B8;
-  --clock-idle-border: #243045;
+  --bg-app: #07090f;
+  --bg-glow-top: rgba(56, 189, 248, 0.22);
+  --bg-glow-mid: rgba(99, 102, 241, 0.16);
+  --bg-glow-bottom: rgba(16, 185, 129, 0.14);
+  --bg-header: rgba(20, 24, 34, 0.62);
+  --bg-panel: rgba(24, 29, 41, 0.68);
+  --bg-subpanel: rgba(255, 255, 255, 0.055);
+  --bg-inset: rgba(0, 0, 0, 0.36);
+  --bg-btn-sec: rgba(255, 255, 255, 0.09);
+  --bg-btn-sec-hover: rgba(255, 255, 255, 0.16);
+  --border-panel: rgba(255, 255, 255, 0.13);
+  --border-strong: rgba(255, 255, 255, 0.2);
+  --specular-top: rgba(255, 255, 255, 0.22);
+  --text-main: #f8fafc;
+  --text-sub: rgba(241, 245, 249, 0.82);
+  --text-muted: rgba(203, 213, 225, 0.62);
+  --shadow-panel:
+    0 18px 44px rgba(0, 0, 0, 0.44),
+    0 2px 8px rgba(0, 0, 0, 0.25),
+    inset 0 1px 0 var(--specular-top);
+  --shadow-glass:
+    0 12px 34px rgba(0, 0, 0, 0.36),
+    inset 0 1px 0 rgba(255, 255, 255, 0.26),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.05);
+  --hero-bg: linear-gradient(145deg, rgba(30, 38, 56, 0.72) 0%, rgba(18, 22, 34, 0.66) 100%);
+  --banner-chess: linear-gradient(135deg, rgba(14, 165, 233, 0.22) 0%, rgba(30, 41, 59, 0.45) 100%);
+  --banner-xiangqi: linear-gradient(135deg, rgba(244, 63, 94, 0.22) 0%, rgba(30, 27, 42, 0.45) 100%);
+  --banner-locked: linear-gradient(135deg, rgba(148, 163, 184, 0.08) 0%, rgba(15, 23, 42, 0.35) 100%);
+  --clock-idle-text: #cbd5e1;
+  --clock-idle-border: rgba(255, 255, 255, 0.16);
 }
 
 [data-theme='light'] {
-  --bg-app: #EEF2F7;
-  --bg-grid: rgba(15, 23, 42, 0.055);
-  --bg-glow-top: rgba(6, 182, 212, 0.12);
-  --bg-glow-bottom: rgba(245, 158, 11, 0.09);
-  --bg-header: rgba(255, 255, 255, 0.96);
-  --bg-panel: #FFFFFF;
-  --bg-subpanel: #F8FAFC;
-  --bg-inset: #E2E8F0;
-  --bg-btn-sec: #F1F5F9;
-  --bg-btn-sec-hover: #E2E8F0;
-  --border-panel: #CBD5E1;
-  --border-strong: #94A3B8;
-  --text-main: #0F172A;
-  --text-sub: #334155;
-  --text-muted: #64748B;
-  --shadow-panel: 0 6px 18px rgba(15, 23, 42, 0.08), 0 2px 0 rgba(15, 23, 42, 0.07);
-  --shadow-btn-hard: 0 3px 0 rgba(15, 23, 42, 0.18);
-  --hero-bg: linear-gradient(135deg, #FFFFFF 0%, #F1F5F9 60%, #E0F2FE 100%);
-  --banner-chess: linear-gradient(135deg, #ECFEFF 0%, #F8FAFC 55%, #E0E7FF 100%);
-  --banner-xiangqi: linear-gradient(135deg, #FEF2F2 0%, #FFF7ED 55%, #FEF3C7 100%);
-  --banner-locked: linear-gradient(135deg, #F1F5F9 0%, #E2E8F0 100%);
+  --bg-app: #f2f5fa;
+  --bg-glow-top: rgba(56, 189, 248, 0.24);
+  --bg-glow-mid: rgba(167, 139, 250, 0.16);
+  --bg-glow-bottom: rgba(52, 211, 153, 0.18);
+  --bg-header: rgba(255, 255, 255, 0.68);
+  --bg-panel: rgba(255, 255, 255, 0.74);
+  --bg-subpanel: rgba(15, 23, 42, 0.045);
+  --bg-inset: rgba(15, 23, 42, 0.07);
+  --bg-btn-sec: rgba(255, 255, 255, 0.72);
+  --bg-btn-sec-hover: rgba(255, 255, 255, 0.94);
+  --border-panel: rgba(15, 23, 42, 0.09);
+  --border-strong: rgba(15, 23, 42, 0.15);
+  --specular-top: rgba(255, 255, 255, 0.92);
+  --text-main: #0f172a;
+  --text-sub: rgba(15, 23, 42, 0.78);
+  --text-muted: rgba(51, 65, 85, 0.68);
+  --shadow-panel:
+    0 16px 38px rgba(15, 23, 42, 0.08),
+    0 2px 6px rgba(15, 23, 42, 0.04),
+    inset 0 1px 0 var(--specular-top);
+  --shadow-glass:
+    0 10px 30px rgba(15, 23, 42, 0.09),
+    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    inset 0 -1px 0 rgba(15, 23, 42, 0.04);
+  --hero-bg: linear-gradient(145deg, rgba(255, 255, 255, 0.82) 0%, rgba(241, 245, 249, 0.68) 100%);
+  --banner-chess: linear-gradient(135deg, rgba(14, 165, 233, 0.14) 0%, rgba(255, 255, 255, 0.55) 100%);
+  --banner-xiangqi: linear-gradient(135deg, rgba(244, 63, 94, 0.13) 0%, rgba(255, 247, 237, 0.6) 100%);
+  --banner-locked: linear-gradient(135deg, rgba(226, 232, 240, 0.65) 0%, rgba(241, 245, 249, 0.55) 100%);
   --clock-idle-text: #334155;
-  --clock-idle-border: #94A3B8;
+  --clock-idle-border: rgba(15, 23, 42, 0.16);
 }
 
 @layer base {
@@ -69,17 +84,17 @@
     background-color: var(--bg-app);
     color: var(--text-main);
     overflow-x: hidden;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
     -webkit-tap-highlight-color: transparent;
-    transition: background-color 0.2s ease, color 0.2s ease;
+    transition: background-color 0.25s ease, color 0.25s ease;
   }
 
   body {
     background-image:
-      radial-gradient(ellipse 80% 50% at 50% -10%, var(--bg-glow-top), transparent 65%),
-      radial-gradient(ellipse 60% 45% at 90% 100%, var(--bg-glow-bottom), transparent 65%),
-      linear-gradient(var(--bg-grid) 1px, transparent 1px),
-      linear-gradient(90deg, var(--bg-grid) 1px, transparent 1px);
-    background-size: 100% 100%, 100% 100%, 34px 34px, 34px 34px;
+      radial-gradient(ellipse 70% 50% at 15% -5%, var(--bg-glow-top), transparent 60%),
+      radial-gradient(ellipse 55% 45% at 88% 12%, var(--bg-glow-mid), transparent 58%),
+      radial-gradient(ellipse 65% 50% at 50% 105%, var(--bg-glow-bottom), transparent 62%);
     background-attachment: fixed;
   }
 }
@@ -95,29 +110,37 @@
   color: var(--text-muted);
 }
 
+/* Functional Layer: Floating Liquid Glass Header */
 .arena-header {
   background-color: var(--bg-header);
-  border-bottom: 2px solid var(--border-panel);
-  backdrop-filter: blur(10px);
+  border-bottom: 1px solid var(--border-panel);
+  backdrop-filter: blur(28px) saturate(1.55);
+  -webkit-backdrop-filter: blur(28px) saturate(1.55);
+  box-shadow: var(--shadow-glass);
 }
 
+/* Content Layer: Standard Elevated Frosted Materials */
 .arena-panel {
   background-color: var(--bg-panel);
-  border: 1.5px solid var(--border-panel);
-  border-radius: 0.75rem;
+  border: 1px solid var(--border-panel);
+  border-radius: 1.35rem;
+  backdrop-filter: blur(20px) saturate(1.35);
+  -webkit-backdrop-filter: blur(20px) saturate(1.35);
   box-shadow: var(--shadow-panel);
 }
 
 .arena-subpanel {
   background-color: var(--bg-subpanel);
-  border: 1.5px solid var(--border-panel);
-  border-radius: 0.75rem;
+  border: 1px solid var(--border-panel);
+  border-radius: 1rem;
 }
 
 .arena-hero {
   background: var(--hero-bg);
-  border: 2px solid var(--border-panel);
-  border-radius: 1rem;
+  border: 1px solid var(--border-panel);
+  border-radius: 1.75rem;
+  backdrop-filter: blur(24px) saturate(1.45);
+  -webkit-backdrop-filter: blur(24px) saturate(1.45);
   box-shadow: var(--shadow-panel);
 }
 
@@ -133,101 +156,113 @@
 
 .arena-chip {
   background-color: var(--bg-subpanel);
-  border: 1.5px solid var(--border-panel);
+  border: 1px solid var(--border-panel);
   color: var(--text-sub);
 }
 
-/* Crisp, Solid Tactical Buttons */
+/* Apple-style Pill / Squircle Glass & Prominent Buttons */
 .arena-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 0.45rem;
   min-height: 44px;
-  padding: 0.5rem 1rem;
-  font-weight: 700;
-  border-radius: 0.625rem;
-  border: 1.5px solid var(--border-strong);
-  box-shadow: var(--shadow-btn-hard);
-  transition: transform 0.1s ease, box-shadow 0.1s ease, border-color 0.15s ease, background-color 0.15s ease, filter 0.15s ease;
+  padding: 0.55rem 1.15rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  border-radius: 9999px;
+  border: 1px solid var(--border-strong);
+  box-shadow: inset 0 1px 0 var(--specular-top), 0 4px 14px rgba(0, 0, 0, 0.12);
+  transition:
+    transform 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 180ms ease,
+    border-color 180ms ease,
+    background-color 180ms ease,
+    filter 180ms ease;
   cursor: pointer;
   user-select: none;
 }
 
 .arena-btn:active:not(:disabled) {
-  transform: translateY(2px);
-  box-shadow: 0 1px 0 rgba(0, 0, 0, 0.3);
+  transform: scale(0.97);
 }
 
 .arena-btn:disabled {
-  opacity: 0.45;
+  opacity: 0.42;
   cursor: not-allowed;
   box-shadow: none;
 }
 
 .arena-btn-sm {
-  min-height: 36px;
-  padding: 0.35rem 0.75rem;
-  box-shadow: 0 2px 0 rgba(0, 0, 0, 0.3);
+  min-height: 38px;
+  padding: 0.35rem 0.9rem;
 }
 
 .arena-btn-primary {
-  background-image: linear-gradient(135deg, #06B6D4 0%, #10B981 100%);
-  color: #041019;
-  border-color: #0891B2;
-  box-shadow: 0 3px 0 #0E7490, 0 0 18px rgba(6, 182, 212, 0.28);
+  background-image: linear-gradient(180deg, #1b9dff 0%, #007aff 100%);
+  color: #ffffff;
+  border-color: rgba(255, 255, 255, 0.28);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.42),
+    0 8px 22px rgba(0, 122, 255, 0.32);
 }
 
 .arena-btn-primary:hover:not(:disabled) {
-  filter: brightness(1.06);
+  filter: brightness(1.07);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.5),
+    0 10px 26px rgba(0, 122, 255, 0.4);
 }
 
 .arena-btn-secondary {
   background-color: var(--bg-btn-sec);
   color: var(--text-main);
-  border-color: var(--border-strong);
+  border-color: var(--border-panel);
+  backdrop-filter: blur(16px) saturate(1.4);
+  -webkit-backdrop-filter: blur(16px) saturate(1.4);
 }
 
 .arena-btn-secondary:hover:not(:disabled) {
   background-color: var(--bg-btn-sec-hover);
-  border-color: #06B6D4;
+  border-color: var(--border-strong);
 }
 
 .arena-btn-gold {
-  background-image: linear-gradient(135deg, #F59E0B 0%, #F97316 100%);
-  color: #0F172A;
-  border-color: #D97706;
-  box-shadow: 0 3px 0 #B45309, 0 0 16px rgba(245, 158, 11, 0.25);
+  background-image: linear-gradient(180deg, #ffab2e 0%, #f59e0b 100%);
+  color: #111827;
+  border-color: rgba(255, 255, 255, 0.35);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.5),
+    0 8px 20px rgba(245, 158, 11, 0.28);
 }
 
 .arena-btn-gold:hover:not(:disabled) {
-  filter: brightness(1.06);
+  filter: brightness(1.05);
 }
 
 .arena-btn-danger {
-  background-color: rgba(239, 68, 68, 0.14);
-  color: #EF4444;
-  border-color: rgba(239, 68, 68, 0.6);
-  box-shadow: 0 3px 0 rgba(185, 28, 28, 0.35);
+  background-color: rgba(255, 59, 48, 0.14);
+  color: #ff453a;
+  border-color: rgba(255, 59, 48, 0.38);
 }
 
 .arena-btn-danger:hover:not(:disabled) {
-  background-color: #EF4444;
-  color: #FFFFFF;
-  border-color: #DC2626;
+  background-color: #ff3b30;
+  color: #ffffff;
+  border-color: #ff3b30;
 }
 
 .arena-input {
   width: 100%;
-  min-height: 44px;
-  padding: 0.55rem 0.9rem;
+  min-height: 46px;
+  padding: 0.6rem 1rem;
   background-color: var(--bg-subpanel);
   color: var(--text-main);
   font-weight: 600;
-  border: 1.5px solid var(--border-strong);
-  border-radius: 0.625rem;
+  border: 1px solid var(--border-strong);
+  border-radius: 0.9rem;
   outline: none;
-  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  transition: border-color 0.18s ease, box-shadow 0.18s ease, background-color 0.18s ease;
 }
 
 .arena-input::placeholder {
@@ -235,16 +270,74 @@
 }
 
 .arena-input:focus {
-  border-color: #06B6D4;
-  box-shadow: 0 0 0 3px rgba(6, 182, 212, 0.2);
+  border-color: #007aff;
+  box-shadow: 0 0 0 4px rgba(0, 122, 255, 0.2);
 }
 
 .arena-clock {
   background-color: var(--bg-inset);
-  border: 1.5px solid var(--clock-idle-border);
+  border: 1px solid var(--clock-idle-border);
   color: var(--clock-idle-text);
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
+}
+
+/* Unified Pro Room HUD Components (Chess, Xiangqi, Tiến Lên) */
+.pb-match-bar {
+  background-color: var(--bg-panel);
+  border: 1px solid var(--border-panel);
+  border-radius: 1.15rem;
+  backdrop-filter: blur(20px) saturate(1.4);
+  -webkit-backdrop-filter: blur(20px) saturate(1.4);
+  box-shadow: var(--shadow-panel);
+}
+
+.pb-pill-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  border-radius: 9999px;
+  border: 1px solid var(--border-panel);
+  background-color: var(--bg-subpanel);
+  padding: 0.3rem 0.75rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--text-main);
+}
+
+.pb-alert-banner {
+  border-radius: 1.1rem;
+  border: 1px solid var(--border-panel);
+  background-color: var(--bg-panel);
+  backdrop-filter: blur(18px) saturate(1.35);
+  -webkit-backdrop-filter: blur(18px) saturate(1.35);
+  box-shadow: var(--shadow-panel);
+}
+
+/* Apple Accessibility Fallbacks: Reduce Transparency & Motion */
+@media (prefers-reduced-transparency: reduce) {
+  .arena-header,
+  .arena-panel,
+  .arena-hero,
+  .arena-btn-secondary {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+  }
+  :root,
+  [data-theme='dark'] {
+    --bg-header: #141822;
+    --bg-panel: #181d29;
+  }
+  [data-theme='light'] {
+    --bg-header: #ffffff;
+    --bg-panel: #ffffff;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .arena-btn {
+    transition: none;
+  }
 }
 
 /* Keyframes */

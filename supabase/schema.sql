@@ -198,5 +198,28 @@ grant execute on function public.cleanup_old_chess_rooms() to anon, authenticate
 grant execute on function public.cleanup_old_xiangqi_rooms() to anon, authenticated;
 grant execute on function public.cleanup_old_monopoly_rooms() to anon, authenticated;
 
+
+-- 6b. Bảng health giữ Supabase Free luôn hoạt động (chỉ 1 dòng id = 1)
+create table if not exists public.health (
+  id int primary key,
+  last_ping timestamptz not null default now()
+);
+
+insert into public.health (id, last_ping) values (1, now())
+on conflict (id) do nothing;
+
+alter table public.health enable row level security;
+
+drop policy if exists "allow_health_select" on public.health;
+create policy "allow_health_select" on public.health
+  for select to anon, authenticated using (id = 1);
+
+drop policy if exists "allow_health_update" on public.health;
+create policy "allow_health_update" on public.health
+  for update to anon, authenticated using (id = 1) with check (id = 1);
+
+revoke all on table public.health from anon, authenticated;
+grant select, update (last_ping) on table public.health to anon, authenticated;
+
 -- 7. Ép Supabase API nạp lại schema & quyền mới ngay lập tức
 notify pgrst, 'reload schema';
