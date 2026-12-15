@@ -16,7 +16,6 @@ import { ToastService } from '../../../../core/services/toast.service';
 import { VoiceChatService } from '../../../../core/services/voice-chat.service';
 import {
   computeSmartSelection,
-  findHints,
   sortHand,
   validateSelection,
 } from '../../engine/tien-len.rules';
@@ -43,6 +42,7 @@ const REACTION_EMOJIS = ['🔥', '🐷', '😂', '😱', '👏', '💀'] as cons
   imports: [NgTemplateOutlet, RouterLink, PlayingCardComponent, TienLenGuideModalComponent],
   template: `
     <div class="tl-room-shell mx-auto w-full max-w-6xl px-2 py-2 sm:px-5 sm:py-3 flex flex-col">
+      <div class="tl-sticky-viewport flex flex-col flex-1 min-h-0">
       <!-- Pro Match HUD Top Bar (Unified with Chess & Xiangqi) -->
       <header class="pb-match-bar tl-top-hud mb-2 sm:mb-3 px-2.5 py-1.5 sm:px-4 sm:py-2 flex items-center justify-between gap-1.5 shrink-0">
         <div class="flex items-center gap-1.5 sm:gap-2 min-w-0">
@@ -130,8 +130,9 @@ const REACTION_EMOJIS = ['🔥', '🐷', '😂', '😱', '👏', '💀'] as cons
       } @else if (room(); as r) {
         <!-- Pro Card Table Container (Adaptive 1-screen Desktop / Landscape / Portrait Left-Hand) -->
         <main
-          class="tl-felt-arena relative overflow-hidden"
+          class="tl-felt-arena relative overflow-x-clip"
           [class.tl-has-hand]="r.status === 'playing' && mySeatIndex() !== null && displayedHand().length > 0"
+          [class.tl-is-finished]="r.status === 'finished'"
         >
           <!-- Floating Reactions -->
           <div class="pointer-events-none fixed right-4 top-16 z-30 flex flex-col gap-1.5 items-end">
@@ -163,33 +164,48 @@ const REACTION_EMOJIS = ['🔥', '🐷', '😂', '😱', '👏', '💀'] as cons
           <div class="tl-opponents-group">
             <div class="tl-area-left flex items-center justify-start">
               @if (leftSeat(); as seat) {
-                <div class="tl-seat-box" [class.tl-seat-turn]="isSeatTurn(seat.seatIndex)">
-                  <ng-container
-                    [ngTemplateOutlet]="seatCardTpl"
-                    [ngTemplateOutletContext]="{ seat: seat, position: 'left' }"
-                  />
+                <div class="tl-seat-slot">
+                  <div class="tl-seat-box" [class.tl-seat-turn]="isSeatTurn(seat.seatIndex)">
+                    <ng-container
+                      [ngTemplateOutlet]="seatCardTpl"
+                      [ngTemplateOutletContext]="{ seat: seat, position: 'left' }"
+                    />
+                  </div>
+                  @if (isSeatTurn(seat.seatIndex) && r.status === 'playing') {
+                    <div class="tl-turn-timer">⏱ {{ remainingSeconds() }}s</div>
+                  }
                 </div>
               }
             </div>
 
             <div class="tl-area-top flex items-start justify-center">
               @if (topSeat(); as seat) {
-                <div class="tl-seat-box" [class.tl-seat-turn]="isSeatTurn(seat.seatIndex)">
-                  <ng-container
-                    [ngTemplateOutlet]="seatCardTpl"
-                    [ngTemplateOutletContext]="{ seat: seat, position: 'top' }"
-                  />
+                <div class="tl-seat-slot">
+                  <div class="tl-seat-box" [class.tl-seat-turn]="isSeatTurn(seat.seatIndex)">
+                    <ng-container
+                      [ngTemplateOutlet]="seatCardTpl"
+                      [ngTemplateOutletContext]="{ seat: seat, position: 'top' }"
+                    />
+                  </div>
+                  @if (isSeatTurn(seat.seatIndex) && r.status === 'playing') {
+                    <div class="tl-turn-timer">⏱ {{ remainingSeconds() }}s</div>
+                  }
                 </div>
               }
             </div>
 
             <div class="tl-area-right flex items-center justify-end">
               @if (rightSeat(); as seat) {
-                <div class="tl-seat-box" [class.tl-seat-turn]="isSeatTurn(seat.seatIndex)">
-                  <ng-container
-                    [ngTemplateOutlet]="seatCardTpl"
-                    [ngTemplateOutletContext]="{ seat: seat, position: 'right' }"
-                  />
+                <div class="tl-seat-slot">
+                  <div class="tl-seat-box" [class.tl-seat-turn]="isSeatTurn(seat.seatIndex)">
+                    <ng-container
+                      [ngTemplateOutlet]="seatCardTpl"
+                      [ngTemplateOutletContext]="{ seat: seat, position: 'right' }"
+                    />
+                  </div>
+                  @if (isSeatTurn(seat.seatIndex) && r.status === 'playing') {
+                    <div class="tl-turn-timer">⏱ {{ remainingSeconds() }}s</div>
+                  }
                 </div>
               }
             </div>
@@ -290,9 +306,33 @@ const REACTION_EMOJIS = ['🔥', '🐷', '😂', '😱', '👏', '💀'] as cons
                   {{ latestLog() }}
                 </div>
               }
+
+              <!-- Turn Actions (Only visible when it's my turn, between table play and my hand) -->
+              <div class="tl-turn-actions-slot flex items-center justify-center gap-2 shrink-0">
+                @if (isMyTurn()) {
+                  <button
+                    type="button"
+                    [disabled]="!canPass() || busy()"
+                    (click)="passTurn()"
+                    class="tl-turn-btn rounded-full border border-red-400/55 bg-red-500/25 px-4 text-xs sm:text-sm font-extrabold text-red-100 shadow-md transition hover:bg-red-500/40 disabled:opacity-35"
+                    title="Bỏ lượt (phím Space)"
+                  >
+                    Bỏ lượt
+                  </button>
+                  <button
+                    type="button"
+                    [disabled]="!canPlaySelection() || busy()"
+                    (click)="playSelected()"
+                    class="tl-turn-btn rounded-full bg-emerald-400 px-5 text-xs sm:text-sm font-black text-slate-950 shadow-lg shadow-emerald-500/30 transition hover:bg-emerald-300 disabled:opacity-35 disabled:cursor-not-allowed"
+                    title="Đánh bài (phím Enter)"
+                  >
+                    {{ playButtonLabel() }}
+                  </button>
+                }
+              </div>
             } @else if (r.status === 'finished') {
-              <!-- Round Summary Card -->
-              <div class="tl-glass-card p-3.5 sm:p-5 w-full max-w-lg max-h-full overflow-y-auto space-y-2.5">
+              <!-- Round Summary Card (Centered) -->
+              <div class="tl-glass-card p-3 sm:p-5 w-full max-w-xl my-auto max-h-full overflow-y-auto space-y-2.5">
                 <div class="flex items-center justify-between gap-2">
                   <h2 class="font-display text-base sm:text-xl font-extrabold text-white">
                     🏆 Tổng kết Ván #{{ r.game_state.roundNumber }}
@@ -366,51 +406,18 @@ const REACTION_EMOJIS = ['🔥', '🐷', '😂', '😱', '👏', '💀'] as cons
             }
           </div>
 
-          <!-- MY ACTION BAR -->
+          <!-- SORT & REACTIONS BAR (Only Sort button here; Play/Pass appear in center on turn) -->
           @if (r.status === 'playing' && mySeatIndex() !== null) {
             <div class="tl-area-controls flex justify-center">
-              <div class="tl-glass-bar tl-controls-bar rounded-2xl px-2 py-1.5 flex items-center justify-center gap-1.5 sm:gap-2">
+              <div class="tl-glass-bar tl-controls-bar rounded-full px-2 py-1 flex items-center justify-center gap-1.5 sm:gap-2">
                 <!-- Sort -->
                 <button
                   type="button"
                   (click)="toggleSortMode()"
-                  class="tl-hud-btn tl-action-btn px-2.5 sm:px-3 text-xs font-bold"
+                  class="tl-hud-btn tl-action-btn px-3.5 text-xs font-bold whitespace-nowrap"
                   title="Xếp bài (phím S)"
                 >
-                  {{ sortMode() === 'rank' ? '⇅ Bộ' : '⇅ 3→2' }}
-                </button>
-
-                <!-- Hint -->
-                <button
-                  type="button"
-                  [disabled]="!isMyTurn() || busy()"
-                  (click)="applyHint()"
-                  class="tl-hud-btn tl-action-btn px-2.5 sm:px-3 text-xs font-bold disabled:opacity-40"
-                  title="Gợi ý bài chặn (phím H)"
-                >
-                  💡 Gợi ý
-                </button>
-
-                <!-- Pass -->
-                <button
-                  type="button"
-                  [disabled]="!canPass() || busy()"
-                  (click)="passTurn()"
-                  class="tl-action-btn rounded-full border border-red-400/50 bg-red-500/20 px-3 sm:px-4 text-xs font-extrabold text-red-100 transition hover:bg-red-500/35 disabled:opacity-35"
-                  title="Bỏ lượt (phím Space)"
-                >
-                  Bỏ lượt
-                </button>
-
-                <!-- Play -->
-                <button
-                  type="button"
-                  [disabled]="!canPlaySelection() || busy()"
-                  (click)="playSelected()"
-                  class="tl-action-btn rounded-full bg-emerald-400 px-3.5 sm:px-5 text-xs font-black text-slate-950 shadow-lg shadow-emerald-500/25 transition hover:bg-emerald-300 disabled:opacity-35 disabled:cursor-not-allowed"
-                  title="Đánh bài (phím Enter)"
-                >
-                  {{ playButtonLabel() }}
+                  {{ sortMode() === 'rank' ? '⇅ Theo bộ' : '⇅ Tăng dần' }}
                 </button>
 
                 <!-- Quick Reactions (Desktop) -->
@@ -449,28 +456,23 @@ const REACTION_EMOJIS = ['🔥', '🐷', '😂', '😱', '👏', '💀'] as cons
             </div>
           }
 
-          <!-- MY SEAT INFO STRIP -->
+          <!-- MY SEAT INFO STRIP (Fixed size + Separate Timer Pill) -->
           @if (bottomSeat(); as seat) {
-            <div class="tl-area-myinfo flex justify-center">
+            <div class="tl-area-myinfo flex items-center justify-center gap-2">
               <div
-                class="tl-glass-bar tl-myinfo-pill rounded-full px-3.5 py-1.5 flex items-center gap-2.5 border"
+                class="tl-glass-bar tl-myinfo-pill rounded-full px-3.5 py-1.5 flex items-center gap-2 border"
                 [class.border-emerald-400]="isSeatTurn(seat.seatIndex)"
                 [class.border-white/15]="!isSeatTurn(seat.seatIndex)"
               >
                 <div class="flex items-center gap-1.5 min-w-0">
                   <span class="h-2 w-2 rounded-full shrink-0" [class.bg-emerald-400]="isSeatTurn(seat.seatIndex)" [class.bg-slate-400]="!isSeatTurn(seat.seatIndex)"></span>
-                  <span class="font-display font-bold text-xs sm:text-sm text-white truncate max-w-[110px]">
+                  <span class="font-display font-bold text-xs sm:text-sm text-white truncate max-w-[100px]">
                     {{ seat.name || 'Ghế trống' }}
                   </span>
                 </div>
                 <span class="font-mono text-[11px] sm:text-xs font-bold text-amber-300 shrink-0">
                   {{ seat.score }}đ
                 </span>
-                @if (isSeatTurn(seat.seatIndex) && r.status === 'playing') {
-                  <span class="rounded-full bg-emerald-400/20 px-2 py-0.5 font-mono text-[11px] font-black text-emerald-300 shrink-0">
-                    ⏱ {{ remainingSeconds() }}s
-                  </span>
-                }
                 @if (seat.finishRank) {
                   <span class="rounded-full bg-amber-400 px-2 py-0.5 text-[10px] font-black text-slate-950 shrink-0">
                     {{ rankBadge(seat.finishRank) }}
@@ -482,23 +484,37 @@ const REACTION_EMOJIS = ['🔥', '🐷', '😂', '😱', '👏', '💀'] as cons
                   </span>
                 }
               </div>
+
+              <!-- Separate Fixed-Slot Countdown Timer (never resizes player box) -->
+              @if (r.status === 'playing') {
+                <div
+                  class="tl-my-timer-slot font-mono text-[11px] font-black"
+                  [class.tl-my-timer-active]="isSeatTurn(seat.seatIndex)"
+                >
+                  @if (isSeatTurn(seat.seatIndex)) {
+                    <span>⏱ {{ remainingSeconds() }}s</span>
+                  } @else {
+                    <span class="opacity-0">⏱ 00s</span>
+                  }
+                </div>
+              }
             </div>
           }
         </main>
 
-        <!-- Reusable Seat Template for Top/Left/Right -->
+        <!-- Reusable Seat Template for Top/Left/Right (Fixed Height, No Timer Inside) -->
         <ng-template #seatCardTpl let-seat="seat">
           @if (seat.playerId) {
-            <div class="flex flex-col items-center gap-1.5 text-center">
-              <div class="flex items-center gap-1.5">
-                <span class="text-xs font-extrabold text-white truncate max-w-[110px]">
+            <div class="flex flex-col items-center justify-center gap-0.5 text-center h-full">
+              <div class="flex items-center gap-1 max-w-full">
+                <span class="text-[11px] sm:text-xs font-extrabold text-white truncate max-w-[96px]">
                   {{ seat.isBot ? '🤖 ' : '' }}{{ seat.name }}
                 </span>
                 @if (seat.isBot && isHost() && r.status !== 'playing') {
                   <button
                     type="button"
                     (click)="removeBot(seat.seatIndex)"
-                    class="rounded bg-red-500/25 px-1.5 py-0.5 text-[10px] font-bold text-red-200 hover:bg-red-500/45"
+                    class="rounded bg-red-500/25 px-1 py-0.5 text-[10px] font-bold text-red-200 hover:bg-red-500/45 shrink-0"
                     title="Gỡ Bot"
                   >
                     ✕
@@ -506,25 +522,21 @@ const REACTION_EMOJIS = ['🔥', '🐷', '😂', '😱', '👏', '💀'] as cons
                 }
               </div>
 
-              <div class="flex items-center gap-1.5 text-[11px] font-mono">
+              <div class="flex items-center gap-1.5 text-[10px] sm:text-[11px] font-mono">
                 <span class="text-amber-300 font-bold">{{ seat.score }}đ</span>
                 @if (r.status === 'playing' && seat.finishRank === null) {
-                  <span class="rounded bg-white/15 px-1.5 py-0.5 text-white font-extrabold">
+                  <span class="rounded bg-white/15 px-1.5 py-0.2 text-white font-extrabold">
                     🂠 {{ seat.cardCount }}
                   </span>
                 }
               </div>
 
-              @if (isSeatTurn(seat.seatIndex) && r.status === 'playing') {
-                <div class="rounded-full bg-emerald-400/20 border border-emerald-400/60 px-2 py-0.5 font-mono text-[11px] font-black text-emerald-300">
-                  ⏱ {{ remainingSeconds() }}s
-                </div>
-              } @else if (seat.finishRank) {
-                <div class="rounded-md bg-amber-400 px-2 py-0.5 text-[10px] font-black text-slate-950">
+              @if (seat.finishRank) {
+                <div class="rounded bg-amber-400 px-1.5 py-0.2 text-[9px] font-black text-slate-950">
                   {{ rankBadge(seat.finishRank) }}
                 </div>
               } @else if (seat.hasPassed && r.status === 'playing') {
-                <div class="rounded-md bg-red-500/25 px-2 py-0.5 text-[10px] font-extrabold text-red-200">
+                <div class="rounded bg-red-500/30 px-1.5 py-0.2 text-[9px] font-extrabold text-red-200">
                   Bỏ lượt
                 </div>
               }
@@ -546,6 +558,7 @@ const REACTION_EMOJIS = ['🔥', '🐷', '😂', '😱', '👏', '💀'] as cons
           }
         </ng-template>
       }
+      </div>
     </div>
 
     @if (showGuide()) {
@@ -555,23 +568,24 @@ const REACTION_EMOJIS = ['🔥', '🐷', '😂', '😱', '👏', '💀'] as cons
   styles: [
     `
       .tl-room-shell {
-        min-height: 100dvh;
+        height: 100dvh;
+        overflow: hidden;
       }
 
       .tl-felt-arena {
         flex: 1;
         min-height: 0;
         display: grid;
-        grid-template-columns: auto 1fr auto;
-        grid-template-rows: auto 1fr auto auto auto;
+        grid-template-columns: 164px 1fr 164px;
+        grid-template-rows: 78px 1fr 56px 146px 46px;
         grid-template-areas:
           '.        top      .'
           'left     center   right'
           'controls controls controls'
           'hand     hand     hand'
           'myinfo   myinfo   myinfo';
-        gap: 0.75rem;
-        padding: 1rem 1.5rem;
+        gap: 0.5rem;
+        padding: 0.85rem 1.25rem;
         border-radius: 1.75rem;
         border: 1px solid rgba(255, 255, 255, 0.14);
         background:
@@ -580,6 +594,14 @@ const REACTION_EMOJIS = ['🔥', '🐷', '😂', '😱', '👏', '💀'] as cons
           0 24px 56px rgba(0, 0, 0, 0.42),
           inset 0 1px 0 rgba(255, 255, 255, 0.18),
           inset 0 0 0 8px rgba(0, 0, 0, 0.16);
+      }
+
+      .tl-felt-arena.tl-is-finished {
+        grid-template-rows: 70px 1fr 46px;
+        grid-template-areas:
+          '.      top    .'
+          'left   center right'
+          'myinfo myinfo myinfo';
       }
 
       .tl-opponents-group {
@@ -653,22 +675,76 @@ const REACTION_EMOJIS = ['🔥', '🐷', '😂', '😱', '👏', '💀'] as cons
         transform: scale(0.97);
       }
 
+      .tl-seat-slot {
+        position: relative;
+        display: inline-flex;
+        flex-direction: column;
+        align-items: center;
+      }
+
       .tl-seat-box {
-        min-width: 102px;
-        max-width: 162px;
-        padding: 0.6rem 0.8rem;
-        border-radius: 1.1rem;
+        width: 146px;
+        height: 62px;
+        padding: 0.4rem 0.65rem;
+        border-radius: 1rem;
         background: rgba(11, 18, 26, 0.72);
         border: 1px solid rgba(255, 255, 255, 0.15);
         backdrop-filter: blur(16px) saturate(1.35);
         -webkit-backdrop-filter: blur(16px) saturate(1.35);
         box-shadow: 0 8px 20px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.14);
         transition: border-color 200ms ease, box-shadow 200ms ease;
+        overflow: hidden;
       }
 
       .tl-seat-turn {
         border-color: #34d399;
         box-shadow: 0 0 0 3px rgba(52, 211, 153, 0.28), 0 10px 24px rgba(0, 0, 0, 0.38);
+      }
+
+      .tl-turn-timer {
+        position: absolute;
+        bottom: -10px;
+        left: 50%;
+        transform: translateX(-50%);
+        z-index: 5;
+        white-space: nowrap;
+        border-radius: 9999px;
+        background: #064e3b;
+        border: 1px solid #34d399;
+        padding: 1px 7px;
+        font-family: var(--font-mono);
+        font-size: 10px;
+        font-weight: 800;
+        color: #6ee7b7;
+        box-shadow: 0 4px 10px rgba(0, 0, 0, 0.4);
+      }
+
+      .tl-turn-actions-slot {
+        height: 44px;
+      }
+
+      .tl-turn-btn {
+        min-height: 40px;
+      }
+
+      .tl-my-timer-slot {
+        min-width: 68px;
+        height: 30px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        white-space: nowrap;
+        flex-shrink: 0;
+        border-radius: 9999px;
+        padding: 0 10px;
+        border: 1px solid transparent;
+      }
+
+      .tl-my-timer-active {
+        background: rgba(6, 78, 59, 0.85);
+        border-color: #34d399;
+        color: #6ee7b7;
+        box-shadow: 0 4px 12px rgba(16, 185, 129, 0.25);
       }
 
       .tl-table-pill {
@@ -703,18 +779,26 @@ const REACTION_EMOJIS = ['🔥', '🐷', '😂', '😱', '👏', '💀'] as cons
       }
 
       /* ======================================================================
-         1. MOBILE LANDSCAPE: 1 màn hình chuẩn (100dvh), không kéo lên xuống
+         1. MOBILE LANDSCAPE: Khoảng trống trên HUD để kéo ẩn URL,
+            bàn bài bên dưới dùng full chiều cao lvh để không bị đè ghế đối diện
          ====================================================================== */
       @media (max-height: 559px) and (orientation: landscape) {
         .tl-room-shell {
-          height: 100lvh;
-          min-height: 100lvh;
+          height: auto;
+          min-height: 0;
           overflow: visible;
-          padding: 3px 8px;
+          padding: 6px 10px 8px;
+        }
+
+        .tl-sticky-viewport {
+          flex: none;
+          display: flex;
+          flex-direction: column;
+          min-height: 0;
         }
 
         .tl-top-hud {
-          margin-bottom: 3px;
+          margin-bottom: 4px;
           padding: 3px 8px;
           border-radius: 0.85rem;
         }
@@ -727,11 +811,14 @@ const REACTION_EMOJIS = ['🔥', '🐷', '😂', '😱', '👏', '💀'] as cons
         }
 
         .tl-felt-arena {
+          flex: none;
+          height: calc(100lvh - 12px);
+          min-height: 352px;
           border-radius: 1rem;
-          padding: 4px 8px 6px;
-          gap: 3px 8px;
-          grid-template-columns: auto 1fr auto;
-          grid-template-rows: auto 1fr auto auto;
+          padding: 6px 8px 8px;
+          gap: 4px 8px;
+          grid-template-columns: 120px 1fr 120px;
+          grid-template-rows: 40px minmax(124px, 1fr) 34px 82px;
           grid-template-areas:
             '.      top      .'
             'left   center   right'
@@ -743,11 +830,33 @@ const REACTION_EMOJIS = ['🔥', '🐷', '😂', '😱', '👏', '💀'] as cons
             inset 0 0 0 4px rgba(0, 0, 0, 0.16);
         }
 
+        .tl-felt-arena.tl-is-finished {
+          grid-template-rows: 40px 1fr;
+          grid-template-areas:
+            '.    top    .'
+            'left center right';
+        }
+
+        .tl-turn-actions-slot {
+          height: 34px;
+        }
+
+        .tl-turn-btn {
+          min-height: 32px;
+          padding: 0 14px;
+          font-size: 11px;
+        }
+
         .tl-seat-box {
-          min-width: 78px;
-          max-width: 132px;
-          padding: 3px 7px;
+          width: 116px;
+          height: 46px;
+          padding: 3px 6px;
           border-radius: 0.75rem;
+        }
+
+        .tl-area-top .tl-seat-box {
+          width: 170px;
+          height: 38px;
         }
 
         .tl-area-top .tl-seat-box > div {
@@ -782,9 +891,8 @@ const REACTION_EMOJIS = ['🔥', '🐷', '😂', '😱', '👏', '💀'] as cons
         }
 
         .tl-area-hand {
-          padding: 12px 4px 2px;
-          overflow-x: auto;
-          overflow-y: visible;
+          padding: 16px 4px 6px;
+          overflow: visible;
         }
 
         .tl-hand-fan {
@@ -816,9 +924,9 @@ const REACTION_EMOJIS = ['🔥', '🐷', '😂', '😱', '👏', '💀'] as cons
         .tl-felt-arena {
           border-radius: 1.25rem;
           padding: 8px;
-          gap: 8px;
+          gap: 6px;
           grid-template-columns: 1fr;
-          grid-template-rows: auto 1fr auto auto;
+          grid-template-rows: 58px 1fr 34px 48px;
           grid-template-areas:
             'opponents'
             'center'
@@ -832,13 +940,21 @@ const REACTION_EMOJIS = ['🔥', '🐷', '😂', '😱', '👏', '💀'] as cons
 
         .tl-felt-arena.tl-has-hand {
           grid-template-columns: 78px 1fr;
-          grid-template-rows: auto 1fr auto auto;
+          grid-template-rows: 58px 1fr 34px 48px;
           grid-template-areas:
             'hand opponents'
             'hand center'
             'hand myinfo'
             'hand controls';
           gap: 6px;
+        }
+
+        .tl-felt-arena.tl-is-finished {
+          grid-template-rows: 58px 1fr 34px;
+          grid-template-areas:
+            'opponents'
+            'center'
+            'myinfo';
         }
 
         .tl-opponents-group {
@@ -859,11 +975,17 @@ const REACTION_EMOJIS = ['🔥', '🐷', '😂', '😱', '👏', '💀'] as cons
           min-width: 0;
         }
 
+        .tl-seat-slot {
+          width: 100%;
+          height: 100%;
+        }
+
         .tl-seat-box {
           width: 100%;
+          height: 100%;
           min-width: 0;
           max-width: none;
-          padding: 4px 3px;
+          padding: 3px 3px;
           border-radius: 0.7rem;
         }
 
@@ -894,18 +1016,16 @@ const REACTION_EMOJIS = ['🔥', '🐷', '😂', '😱', '👏', '💀'] as cons
         }
 
         .tl-controls-bar {
-          display: grid;
-          grid-template-columns: repeat(2, minmax(0, 1fr));
+          display: flex;
           width: 100%;
-          gap: 5px;
-          padding: 5px;
-          border-radius: 0.9rem;
+          padding: 4px;
+          border-radius: 9999px;
         }
 
         .tl-action-btn {
-          min-height: 40px;
+          min-height: 38px;
           width: 100%;
-          padding: 0 6px;
+          padding: 0 10px;
           font-size: 12px;
         }
 
@@ -1112,9 +1232,6 @@ export class TienLenRoomComponent implements OnInit, OnDestroy {
     } else if (ev.key === ' ' && this.canPass() && !this.busy()) {
       ev.preventDefault();
       void this.passTurn();
-    } else if (ev.key.toLowerCase() === 'h' && this.isMyTurn()) {
-      ev.preventDefault();
-      this.applyHint();
     } else if (ev.key.toLowerCase() === 's') {
       ev.preventDefault();
       this.toggleSortMode();
@@ -1318,13 +1435,14 @@ export class TienLenRoomComponent implements OnInit, OnDestroy {
 
   toggleCard(card: CardId): void {
     this.sound.playClick();
-    const table = this.room()?.game_state.tablePlay ?? null;
+    const gs = this.room()?.game_state;
     const next = computeSmartSelection(
       card,
       this.selectedCards(),
       this.myHand(),
-      table,
-      this.isMyTurn()
+      gs?.tablePlay ?? null,
+      this.isMyTurn(),
+      gs?.mustInclude3S ?? false
     );
     this.selectedCards.set(next);
   }
@@ -1332,24 +1450,6 @@ export class TienLenRoomComponent implements OnInit, OnDestroy {
   toggleSortMode(): void {
     this.sound.playClick();
     this.sortMode.set(this.sortMode() === 'rank' ? 'grouped' : 'rank');
-  }
-
-  applyHint(): void {
-    const r = this.room();
-    if (!r || !this.isMyTurn()) return;
-    const hints = findHints(
-      this.myHand(),
-      r.game_state.tablePlay,
-      r.game_state.mustInclude3S
-    );
-    if (hints.length === 0) {
-      this.toast.show('Không có tổ hợp nào chặn được — bạn nên Bỏ lượt.', 'info');
-      return;
-    }
-    const pick = hints[this.hintCycleIndex % hints.length];
-    this.hintCycleIndex++;
-    this.selectedCards.set(pick);
-    this.sound.playClick();
   }
 
   private async refreshRoom(): Promise<void> {

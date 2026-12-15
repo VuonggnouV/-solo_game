@@ -48,6 +48,9 @@ export class TienLenService {
   }
 
   private formatError(message?: string, code?: string): string {
+    if (message && message.toLowerCase().includes('failed to fetch')) {
+      return 'Không thể kết nối tới Supabase (mạng/VPN/Proxy đang chặn hoặc vừa đổi mạng). Hãy thử tắt VPN, đổi DNS 1.1.1.1 hoặc F5 tải lại trang.';
+    }
     if (
       code === 'PGRST202' ||
       code === 'PGRST205' ||

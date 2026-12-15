@@ -10,7 +10,7 @@ import { ToastContainerComponent } from './shared/components/toast-container/toa
   standalone: true,
   imports: [RouterOutlet, HeaderComponent, IdentityModalComponent, ToastContainerComponent],
   template: `
-    <div class="flex min-h-dvh flex-col overflow-x-hidden">
+    <div class="flex min-h-dvh flex-col overflow-x-clip">
       @if (!hideGlobalHeader()) {
         <app-header />
       }

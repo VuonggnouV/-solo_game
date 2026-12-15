@@ -81,7 +81,6 @@ import { Component, output } from '@angular/core';
             <p class="text-xs text-muted">
               <kbd class="arena-chip px-1.5 py-0.5 font-mono">Enter</kbd> Đánh bài •
               <kbd class="arena-chip px-1.5 py-0.5 font-mono">Space</kbd> Bỏ lượt •
-              <kbd class="arena-chip px-1.5 py-0.5 font-mono">H</kbd> Gợi ý •
               <kbd class="arena-chip px-1.5 py-0.5 font-mono">S</kbd> Xếp bài •
               <kbd class="arena-chip px-1.5 py-0.5 font-mono">Esc</kbd> Bỏ chọn
             </p>

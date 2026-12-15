@@ -422,17 +422,243 @@ export function sortHand(rawHand: readonly CardId[], mode: 'rank' | 'grouped'): 
   return [...grouped, ...leftovers];
 }
 
+function groupByRank(hand: readonly CardId[]): Map<number, CardId[]> {
+  const map = new Map<number, CardId[]>();
+  for (const c of hand) {
+    const r = getCardRank(c);
+    const arr = map.get(r) ?? [];
+    arr.push(c);
+    map.set(r, arr);
+  }
+  return map;
+}
+
+function findWinningStraightWithCard(
+  card: CardId,
+  byRank: Map<number, CardId[]>,
+  table: TablePlay
+): CardId[] | null {
+  const rank = getCardRank(card);
+  const len = table.length;
+  if (rank >= 12 || len < 3) return null;
+
+  // Ưu tiên sảnh bắt đầu từ `card`, sau đó mới thử các vị trí dịch trái
+  const maxStart = Math.min(rank, 12 - len);
+  const minStart = Math.max(0, rank - len + 1);
+  const candidateStarts: number[] = [];
+  if (maxStart >= minStart && maxStart === rank) {
+    candidateStarts.push(rank);
+  }
+  for (let s = minStart; s <= maxStart; s++) {
+    if (s !== rank) candidateStarts.push(s);
+  }
+
+  for (const start of candidateStarts) {
+    const end = start + len - 1;
+    if (end < table.highRank) continue;
+
+    const run: CardId[] = [];
+    let ok = true;
+    for (let r = start; r <= end; r++) {
+      if (r === rank) {
+        run.push(card);
+        continue;
+      }
+      const g = byRank.get(r);
+      if (!g || g.length === 0) {
+        ok = false;
+        break;
+      }
+      if (r === end && end === table.highRank) {
+        const higher = g.find((c) => c > table.highCard);
+        if (higher === undefined) {
+          ok = false;
+          break;
+        }
+        run.push(higher);
+      } else {
+        run.push(g[0]);
+      }
+    }
+
+    if (ok) {
+      const sorted = run.sort((a, b) => a - b);
+      if (canBeat(analyzeCombo(sorted), table)) {
+        return sorted;
+      }
+    }
+  }
+
+  return null;
+}
+
+function findPairStraightWithCard(
+  card: CardId,
+  byRank: Map<number, CardId[]>,
+  pairCount: 3 | 4,
+  table: TablePlay
+): CardId[] | null {
+  const rank = getCardRank(card);
+  if (rank >= 12) return null;
+
+  const maxStart = Math.min(rank, 12 - pairCount);
+  const minStart = Math.max(0, rank - pairCount + 1);
+
+  for (let start = maxStart; start >= minStart; start--) {
+    const end = start + pairCount - 1;
+    const cand: CardId[] = [];
+    let ok = true;
+
+    for (let r = start; r <= end; r++) {
+      const g = byRank.get(r);
+      if (!g || g.length < 2) {
+        ok = false;
+        break;
+      }
+      if (r === rank) {
+        const partner =
+          r === end && table.type === (pairCount === 3 ? 'three_pair_straight' : 'four_pair_straight')
+            ? g.find((c) => c !== card && Math.max(c, card) > table.highCard) ?? g.find((c) => c !== card)
+            : g.find((c) => c !== card);
+        if (partner === undefined) {
+          ok = false;
+          break;
+        }
+        cand.push(card, partner);
+      } else if (
+        r === end &&
+        table.type === (pairCount === 3 ? 'three_pair_straight' : 'four_pair_straight') &&
+        r === table.highRank
+      ) {
+        const higher = g.find((c) => c > table.highCard);
+        const lower = g.find((c) => c !== higher);
+        if (higher === undefined || lower === undefined) {
+          ok = false;
+          break;
+        }
+        cand.push(lower, higher);
+      } else {
+        cand.push(g[0], g[1]);
+      }
+    }
+
+    if (ok) {
+      const sorted = cand.sort((a, b) => a - b);
+      if (canBeat(analyzeCombo(sorted), table)) {
+        return sorted;
+      }
+    }
+  }
+
+  return null;
+}
+
+function findWinningChopWithCard(
+  card: CardId,
+  byRank: Map<number, CardId[]>,
+  table: TablePlay
+): CardId[] | null {
+  const rank = getCardRank(card);
+  const sameRank = byRank.get(rank) ?? [];
+
+  // Ưu tiên từ hàng nhỏ đến lớn: 3 đôi thông -> Tứ quý -> 4 đôi thông
+  const threePairs = findPairStraightWithCard(card, byRank, 3, table);
+  if (threePairs) return threePairs;
+
+  if (sameRank.length === 4 && canBeat(analyzeCombo(sameRank), table)) {
+    return [...sameRank];
+  }
+
+  const fourPairs = findPairStraightWithCard(card, byRank, 4, table);
+  if (fourPairs) return fourPairs;
+
+  return null;
+}
+
+function findFreeTurnComboWithCard(
+  card: CardId,
+  currentSelected: readonly CardId[],
+  byRank: Map<number, CardId[]>,
+  mustInclude3S: boolean
+): CardId[] {
+  const rank = getCardRank(card);
+  const sameRank = byRank.get(rank) ?? [];
+
+  if (mustInclude3S) {
+    // Bắt buộc chứa 3♠ (card 0)
+    if (rank < 12 && byRank.get(0)?.includes(0)) {
+      const run: CardId[] = [0];
+      for (let r = 1; r <= 11; r++) {
+        if (r === rank) {
+          run.push(card);
+          continue;
+        }
+        const g = byRank.get(r);
+        if (g && g.length > 0) run.push(g[0]);
+        else break;
+      }
+      if (run.length >= 3 && run.includes(card)) {
+        return run.sort((a, b) => a - b);
+      }
+    }
+    if (rank === 0 && sameRank.length >= 2) {
+      return [...sameRank];
+    }
+    return [card];
+  }
+
+  // 1. Ưu tiên Sảnh (>= 3 lá, không chứa 2)
+  if (rank < 12) {
+    // Ưu tiên sảnh bắt đầu từ `card`
+    const forward: CardId[] = [card];
+    for (let r = rank + 1; r <= 11; r++) {
+      const g = byRank.get(r);
+      if (g && g.length > 0) forward.push(g[0]);
+      else break;
+    }
+    if (forward.length >= 3) {
+      return forward.sort((a, b) => a - b);
+    }
+
+    // Nếu bấm vào lá giữa/cuối của sảnh -> gom cả dãy liên tiếp chứa `card`
+    let start = rank;
+    while (start > 0 && (byRank.get(start - 1)?.length ?? 0) > 0) {
+      start--;
+    }
+    let end = rank;
+    while (end < 11 && (byRank.get(end + 1)?.length ?? 0) > 0) {
+      end++;
+    }
+    if (end - start + 1 >= 3) {
+      const fullRun: CardId[] = [];
+      for (let r = start; r <= end; r++) {
+        fullRun.push(r === rank ? card : byRank.get(r)![0]);
+      }
+      return fullRun.sort((a, b) => a - b);
+    }
+  }
+
+  // 2. Sau đó gom tất cả lá cùng số (Tứ quý -> Sám cô -> Đôi)
+  if (sameRank.length >= 2) {
+    return [...sameRank];
+  }
+
+  return [card];
+}
+
 /**
  * Xử lý chọn bài thông minh khi click 1 lá bài:
- * - Bàn đánh lẻ (không phải 2): bấm lá mới tự thay lá cũ (thả lá cũ xuống).
- * - Bàn đánh Đôi / Sám / Tứ quý: bấm 1 lá trong bộ hợp lệ tự nhấc cả bộ lên; bấm lại thì hạ cả bộ xuống.
+ * - Đi đầu / đi vòng mới (table === null): chạm 1 phát ưu tiên Sảnh -> Đôi -> Rác; bấm lại hạ cả bộ.
+ * - Bàn đánh lẻ (không phải 2): bấm lá mới tự thay lá cũ; bàn là 2 thì hỗ trợ nhấc cả bộ chặt (3/4 đôi thông, Tứ quý).
+ * - Bàn đánh Đôi / Sám / Sảnh / 3-4 đôi thông / Tứ quý: bấm 1 lá trong bộ hợp lệ tự nhấc cả bộ lên; bấm lại thì hạ cả bộ xuống.
  */
 export function computeSmartSelection(
   card: CardId,
   currentSelected: readonly CardId[],
   rawHand: readonly CardId[],
   table: TablePlay | null,
-  isMyTurn: boolean
+  isMyTurn: boolean,
+  mustInclude3S = false
 ): CardId[] {
   const hand = normalizeCards(rawHand);
   if (!hand.includes(card)) {
@@ -444,44 +670,33 @@ export function computeSmartSelection(
       ? currentSelected.filter((c) => c !== card)
       : [...currentSelected, card];
 
-  if (!isMyTurn || !table) {
+  if (!isMyTurn) {
     return toggleSingle();
   }
 
+  const byRank = groupByRank(hand);
   const rank = getCardRank(card);
-  const sameRank = hand.filter((c) => getCardRank(c) === rank);
+  const sameRank = byRank.get(rank) ?? [];
+
+  // Khi click vào lá ĐÃ ĐƯỢC CHỌN -> chỉ hạ riêng lá đó xuống (không hạ cả cụm)
+  if (currentSelected.includes(card)) {
+    return currentSelected.filter((c) => c !== card);
+  }
+
+  if (!table) {
+    return findFreeTurnComboWithCard(card, currentSelected, byRank, mustInclude3S);
+  }
 
   if (table.type === 'single') {
-    if (currentSelected.includes(card)) {
-      return currentSelected.filter((c) => c !== card);
+    // Nếu bàn là Heo (2) và bấm vào lá không phải 2 nằm trong bộ chặt -> nhấc cả bộ chặt
+    if (table.highRank === 12 && rank < 12) {
+      const chop = findWinningChopWithCard(card, byRank, table);
+      if (chop) return chop;
     }
-    if (table.highRank < 12) {
-      return [card];
-    }
-    // Bàn đang là Heo (2): nếu bấm lá 2 khác hoặc lá rời rạc không thể ghép hàng -> thay thế luôn
-    if (rank === 12 || currentSelected.length === 0) {
-      return [card];
-    }
-    const ranks = currentSelected.map(getCardRank);
-    const minR = Math.min(...ranks, rank);
-    const maxR = Math.max(...ranks, rank);
-    if (maxR - minR > 3 || ranks.includes(12)) {
-      return [card];
-    }
-    return [...currentSelected, card];
+    return [card];
   }
 
   if (table.type === 'pair') {
-    if (currentSelected.includes(card)) {
-      if (
-        (currentSelected.length === 2 && analyzeCombo(currentSelected).type === 'pair') ||
-        (currentSelected.length === 4 && analyzeCombo(currentSelected).type === 'four_of_a_kind')
-      ) {
-        return [];
-      }
-      return currentSelected.filter((c) => c !== card);
-    }
-
     if (sameRank.length >= 2) {
       const others = sameRank.filter((c) => c !== card);
       for (const partner of others) {
@@ -492,22 +707,15 @@ export function computeSmartSelection(
       }
     }
 
-    // Chặt đôi Heo bằng Tứ quý cùng rank
-    if (table.highRank === 12 && sameRank.length === 4 && canBeat(analyzeCombo(sameRank), table)) {
-      return sameRank;
+    if (table.highRank === 12) {
+      const chop = findWinningChopWithCard(card, byRank, table);
+      if (chop) return chop;
     }
 
     return [card];
   }
 
   if (table.type === 'triple') {
-    if (currentSelected.includes(card)) {
-      if (currentSelected.length === 3 && analyzeCombo(currentSelected).type === 'triple') {
-        return [];
-      }
-      return currentSelected.filter((c) => c !== card);
-    }
-
     if (sameRank.length >= 3) {
       const others = sameRank.filter((c) => c !== card);
       const triple = [card, others[0], others[1]].sort((a, b) => a - b);
@@ -515,22 +723,22 @@ export function computeSmartSelection(
         return triple;
       }
     }
-
     return [card];
   }
 
-  if (table.type === 'four_of_a_kind') {
-    if (currentSelected.includes(card)) {
-      if (currentSelected.length === 4 && analyzeCombo(currentSelected).type === 'four_of_a_kind') {
-        return [];
-      }
-      return currentSelected.filter((c) => c !== card);
-    }
+  if (table.type === 'straight') {
+    const straight = findWinningStraightWithCard(card, byRank, table);
+    if (straight) return straight;
+    return [card];
+  }
 
-    if (sameRank.length === 4 && canBeat(analyzeCombo(sameRank), table)) {
-      return sameRank;
-    }
-
+  if (
+    table.type === 'three_pair_straight' ||
+    table.type === 'four_of_a_kind' ||
+    table.type === 'four_pair_straight'
+  ) {
+    const chop = findWinningChopWithCard(card, byRank, table);
+    if (chop) return chop;
     return [card];
   }
 

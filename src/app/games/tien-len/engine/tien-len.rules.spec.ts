@@ -176,10 +176,10 @@ describe('Tiến Lên Miền Nam Rules Engine', () => {
     };
     const upTriple = computeSmartSelection(card(9, 0), [], hand, tableTriple, true);
     expect(upTriple).toEqual([card(9, 0), card(9, 1), card(9, 3)]);
-    const downTriple = computeSmartSelection(card(9, 3), upTriple, hand, tableTriple, true);
-    expect(downTriple).toEqual([]);
+    const downOneTriple = computeSmartSelection(card(9, 3), upTriple, hand, tableTriple, true);
+    expect(downOneTriple).toEqual([card(9, 0), card(9, 1)]);
 
-    // Bàn đánh đôi 5 -> bấm 1 con Q tự lên đôi Q; bấm lại tự xuống hết
+    // Bàn đánh đôi 5 -> bấm 1 con Q tự lên đôi Q; bấm lại 1 con chỉ hạ 1 con
     const tablePair: TablePlay = {
       seatIndex: 1,
       cards: [card(2, 0), card(2, 1)],
@@ -190,7 +190,97 @@ describe('Tiến Lên Miền Nam Rules Engine', () => {
     };
     const upPair = computeSmartSelection(card(9, 0), [], hand, tablePair, true);
     expect(upPair).toEqual([card(9, 0), card(9, 1)]);
-    const downPair = computeSmartSelection(card(9, 1), upPair, hand, tablePair, true);
-    expect(downPair).toEqual([]);
+    const downOnePair = computeSmartSelection(card(9, 1), upPair, hand, tablePair, true);
+    expect(downOnePair).toEqual([card(9, 0)]);
+  });
+
+  it('chọn bài thông minh cho Sảnh và các bộ Chặt Heo', () => {
+    const hand = [
+      card(1, 0),
+      card(1, 1),
+      card(2, 0),
+      card(2, 2),
+      card(3, 1),
+      card(3, 3), // 3 đôi thông 4-5-6
+      card(5, 0),
+      card(6, 2),
+      card(7, 1),
+      card(8, 3), // sảnh 8-9-10-J
+    ];
+
+    // Bàn đánh sảnh 3 (3-4-5) -> bấm 8♠ tự lên 8-9-10; bấm lại 9♦ tự hạ hết
+    const tableStraight: TablePlay = {
+      seatIndex: 1,
+      cards: [card(0, 0), card(1, 2), card(2, 3)],
+      type: 'straight',
+      length: 3,
+      highCard: card(2, 3),
+      highRank: 2,
+    };
+    const upStraight = computeSmartSelection(card(5, 0), [], hand, tableStraight, true);
+    expect(upStraight).toEqual([card(5, 0), card(6, 2), card(7, 1)]);
+    expect(computeSmartSelection(card(6, 2), upStraight, hand, tableStraight, true)).toEqual([
+      card(5, 0),
+      card(7, 1),
+    ]);
+
+    // Bàn đánh 2♥ -> bấm 4♠ tự lên cả 3 đôi thông 4-5-6; bấm lại 5♥ chỉ hạ 5♥
+    const tableTwo: TablePlay = {
+      seatIndex: 1,
+      cards: [card(12, 3)],
+      type: 'single',
+      length: 1,
+      highCard: card(12, 3),
+      highRank: 12,
+    };
+    const upChop = computeSmartSelection(card(1, 0), [], hand, tableTwo, true);
+    expect(upChop).toEqual([
+      card(1, 0),
+      card(1, 1),
+      card(2, 0),
+      card(2, 2),
+      card(3, 1),
+      card(3, 3),
+    ]);
+    expect(computeSmartSelection(card(2, 2), upChop, hand, tableTwo, true)).toEqual([
+      card(1, 0),
+      card(1, 1),
+      card(2, 0),
+      card(3, 1),
+      card(3, 3),
+    ]);
+  });
+
+  it('chọn bài thông minh khi đi đầu/vòng mới: ưu tiên Sảnh -> Sám/Đôi', () => {
+    const hand = [
+      card(0, 0), // 3♠
+      card(0, 2), // 3♦
+      card(1, 0), // 4♠
+      card(1, 1), // 4♣
+      card(1, 3), // 4♥ (Sám 4)
+      card(2, 3), // 5♥
+      card(7, 0), // 10♠
+      card(7, 2), // 10♦
+      card(11, 3), // A♥
+    ];
+
+    // Ván 1 có 3♠ + sảnh 3-4-5 -> bấm 3♠ tự nhấc sảnh 3-4-5
+    const firstTurn = computeSmartSelection(card(0, 0), [], hand, null, true, true);
+    expect(firstTurn).toEqual([card(0, 0), card(1, 0), card(2, 3)]);
+
+    // Vòng mới tự do: bấm 10♠ -> tự nhấc đôi 10; bấm 10♦ -> chỉ hạ 10♦
+    const freePair = computeSmartSelection(card(7, 0), [], hand, null, true, false);
+    expect(freePair).toEqual([card(7, 0), card(7, 2)]);
+    expect(computeSmartSelection(card(7, 2), freePair, hand, null, true, false)).toEqual([
+      card(7, 0),
+    ]);
+
+    // Vòng mới tự do: có 3 con 4 (không có sảnh) -> bấm 1 con 4 tự nhấc cả 3 con 4
+    const handTriple4 = [card(1, 0), card(1, 1), card(1, 3), card(7, 0)];
+    expect(computeSmartSelection(card(1, 0), [], handTriple4, null, true, false)).toEqual([
+      card(1, 0),
+      card(1, 1),
+      card(1, 3),
+    ]);
   });
 });
