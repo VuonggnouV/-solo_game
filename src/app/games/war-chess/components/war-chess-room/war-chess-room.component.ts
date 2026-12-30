@@ -48,240 +48,262 @@ const DIFF_LABELS: Record<BotDifficulty, string> = {
       </div>
 
       <div class="wc-arena-viewport relative w-full overflow-hidden">
-        <!-- 3D WebGL Canvas Mount (touch-none so 3D orbit never scrolls page) -->
+        <!-- 3D WebGL Canvas Mount (touch-none so tapping/dragging never scrolls page) -->
         <div #canvasHost class="absolute inset-0 h-full w-full touch-none"></div>
 
-      <!-- Top Floating Glass HUD -->
-      <div
-        class="pointer-events-none absolute top-2 left-2 right-2 sm:top-3 sm:left-3 sm:right-3 z-20 flex flex-wrap items-center justify-between gap-1.5 sm:gap-2"
-      >
-        <!-- Left: Back + Title + Status -->
-        <div class="pointer-events-auto flex flex-wrap items-center gap-1.5 sm:gap-2">
-          <a
-            routerLink="/"
-            (click)="sound.playClick()"
-            class="arena-btn arena-btn-sm !min-h-[34px] sm:!min-h-[38px] !bg-slate-900/75 !text-white !border-white/20 px-2.5 sm:px-3 text-xs backdrop-blur-md hover:!bg-slate-800/90"
-          >
-            <span>←</span>
-            <span class="hidden sm:inline">Sảnh</span>
-          </a>
-
-          <div class="pb-match-bar flex items-center gap-1.5 sm:gap-2 px-2.5 py-1 sm:px-3 sm:py-1.5">
-            <span class="text-sm sm:text-base leading-none">⚔️</span>
-            <span class="hidden sm:inline font-display text-sm font-extrabold text-main">
-              WAR CHESS 3D
-            </span>
-            <span class="hidden sm:inline h-3.5 w-px bg-white/15"></span>
+        <!-- TOP-RIGHT ONLY: Compact Turn/Clock Pill + Single Smooth Menu Button -->
+        <div
+          class="pointer-events-auto absolute top-2.5 right-2.5 sm:top-3.5 sm:right-3.5 z-20 flex items-center gap-1.5"
+        >
+          <!-- Live Match Info Pill (Turn + Clocks) -->
+          <div class="pb-match-bar flex items-center gap-2 px-2.5 py-1.5 sm:px-3">
             <span
-              class="text-[11px] sm:text-xs font-bold"
+              class="text-[11px] sm:text-xs font-extrabold whitespace-nowrap"
               [class]="
                 inCheck()
                   ? 'text-red-400 animate-pulse'
                   : gameOver()
                     ? 'text-amber-400'
-                    : 'text-sky-400'
+                    : currentTurn() === playerColor()
+                      ? 'text-sky-400'
+                      : 'text-amber-300'
               "
             >
-              {{ statusText() }}
+              {{ shortStatusText() }}
             </span>
-          </div>
-        </div>
 
-        <!-- Right: Difficulty + Camera Presets + Toggles -->
-        <div class="pointer-events-auto flex flex-wrap items-center gap-1 sm:gap-1.5">
-          <!-- Bot Difficulty -->
-          <div class="pb-match-bar hidden md:flex items-center gap-1 p-1">
-            @for (lvl of difficulties; track lvl) {
-              <button
-                type="button"
-                (click)="setDifficulty(lvl)"
-                class="rounded-full px-2.5 py-1 text-[11px] font-bold transition"
+            <span class="h-3.5 w-px bg-white/15"></span>
+
+            <!-- Compact Clocks -->
+            <div class="flex items-center gap-1.5 font-mono text-[11px] font-extrabold">
+              <span
+                class="rounded px-1.5 py-0.5"
                 [class]="
-                  difficulty() === lvl
-                    ? 'bg-sky-500 text-white shadow'
-                    : 'text-sub hover:bg-white/10'
+                  currentTurn() === playerColor() && !gameOver()
+                    ? 'bg-sky-500/20 text-sky-300 ring-1 ring-sky-400/50'
+                    : 'text-sub'
                 "
+                title="Giờ của bạn"
               >
-                {{ diffLabel(lvl) }}
-              </button>
-            }
+                {{ playerColor() === 'w' ? '♔' : '♚' }}{{ formatClock(playerColor() === 'w' ? whiteTimeMs() : blackTimeMs()) }}
+              </span>
+              <span
+                class="rounded px-1.5 py-0.5"
+                [class]="
+                  currentTurn() === botColor() && !gameOver()
+                    ? 'bg-amber-500/20 text-amber-300 ring-1 ring-amber-400/50'
+                    : 'text-muted'
+                "
+                title="Giờ của Bot"
+              >
+                🤖{{ formatClock(botColor() === 'w' ? whiteTimeMs() : blackTimeMs()) }}
+              </span>
+            </div>
           </div>
 
-          <!-- Camera Presets -->
-          <div class="pb-match-bar flex items-center gap-0.5 sm:gap-1 p-0.5 sm:p-1">
-            <button
-              type="button"
-              (click)="setCamera('tactical')"
-              class="rounded-full px-2 sm:px-2.5 py-1 text-[10px] sm:text-[11px] font-bold transition"
-              [class]="cameraPreset() === 'tactical' ? 'bg-amber-500 text-slate-950' : 'text-sub hover:bg-white/10'"
-              title="Góc nhìn chiến thuật"
-            >
-              🎥<span class="hidden sm:inline"> Chiến thuật</span>
-            </button>
-            <button
-              type="button"
-              (click)="setCamera('low')"
-              class="rounded-full px-2 sm:px-2.5 py-1 text-[10px] sm:text-[11px] font-bold transition"
-              [class]="cameraPreset() === 'low' ? 'bg-amber-500 text-slate-950' : 'text-sub hover:bg-white/10'"
-              title="Góc thấp điện ảnh"
-            >
-              ⚔️<span class="hidden sm:inline"> Cận cảnh</span>
-            </button>
-            <button
-              type="button"
-              (click)="setCamera('top')"
-              class="rounded-full px-2 sm:px-2.5 py-1 text-[10px] sm:text-[11px] font-bold transition"
-              [class]="cameraPreset() === 'top' ? 'bg-amber-500 text-slate-950' : 'text-sub hover:bg-white/10'"
-              title="Góc nhìn từ trên"
-            >
-              🧭<span class="hidden sm:inline"> Trên cao</span>
-            </button>
-          </div>
-
-          <!-- Action Cam Toggle -->
+          <!-- Single Menu Toggle Button -->
           <button
             type="button"
-            (click)="toggleActionCam()"
-            class="arena-btn arena-btn-sm !min-h-[34px] sm:!min-h-[38px] px-2 sm:px-2.5 text-xs"
-            [class]="actionCam() ? 'arena-btn-primary' : 'arena-btn-secondary'"
-            title="Tự động zoom cận cảnh khi 2 quân giao chiến"
+            (click)="toggleMenu()"
+            [attr.aria-expanded]="menuOpen()"
+            aria-label="Mở menu điều khiển"
+            class="arena-btn arena-btn-sm !min-h-[38px] !w-[38px] !p-0 !bg-slate-900/75 !text-white !border-white/20 backdrop-blur-md hover:!bg-slate-800/90"
           >
-            <span>🎬</span>
-            <span class="hidden sm:inline">Action Cam</span>
+            <span class="text-base leading-none transition-transform duration-200" [class.rotate-90]="menuOpen()">
+              {{ menuOpen() ? '✕' : '☰' }}
+            </span>
           </button>
         </div>
-      </div>
 
-      <!-- Bottom-Left Floating Clocks & Captured Material -->
-      <div
-        class="pointer-events-none absolute bottom-14 sm:bottom-3 left-2 sm:left-3 z-20 flex flex-row sm:flex-col gap-1.5 max-w-[calc(100vw-16px)] sm:max-w-[260px]"
-      >
-        <!-- Bot Bar -->
-        <div class="pointer-events-auto pb-match-bar flex items-center justify-between gap-2 sm:gap-3 px-2.5 py-1 sm:px-3 sm:py-1.5">
-          <div class="flex items-center gap-1.5 sm:gap-2 min-w-0">
-            <span class="text-sm sm:text-base">{{ botColor() === 'w' ? '♔' : '♚' }}</span>
-            <div class="min-w-0">
-              <div class="truncate text-[11px] sm:text-xs font-extrabold text-main">
-                Bot
-              </div>
-              <div class="hidden sm:flex items-center gap-0.5 min-h-[14px]">
-                @for (p of topCaptured(); track $index) {
-                  <span class="inline-block h-3.5 w-3.5">
-                    <app-chess-piece [type]="p" [color]="playerColor()" />
-                  </span>
-                }
-              </div>
-            </div>
-          </div>
-          <span
-            class="arena-clock rounded-lg px-1.5 sm:px-2 py-0.5 text-[11px] sm:text-xs font-extrabold"
-            [class]="currentTurn() === botColor() && !gameOver() ? '!border-amber-400 !text-amber-400' : ''"
-          >
-            {{ formatClock(botColor() === 'w' ? whiteTimeMs() : blackTimeMs()) }}
-          </span>
-        </div>
-
-        <!-- Player Bar -->
-        <div class="pointer-events-auto pb-match-bar flex items-center justify-between gap-2 sm:gap-3 px-2.5 py-1 sm:px-3 sm:py-1.5">
-          <div class="flex items-center gap-1.5 sm:gap-2 min-w-0">
-            <span class="text-sm sm:text-base">{{ playerColor() === 'w' ? '♔' : '♚' }}</span>
-            <div class="min-w-0">
-              <div class="truncate text-[11px] sm:text-xs font-extrabold text-main">
-                {{ playerName() }}
-              </div>
-              <div class="hidden sm:flex items-center gap-0.5 min-h-[14px]">
-                @for (p of bottomCaptured(); track $index) {
-                  <span class="inline-block h-3.5 w-3.5">
-                    <app-chess-piece [type]="p" [color]="botColor()" />
-                  </span>
-                }
-              </div>
-            </div>
-          </div>
-          <span
-            class="arena-clock rounded-lg px-1.5 sm:px-2 py-0.5 text-[11px] sm:text-xs font-extrabold"
-            [class]="currentTurn() === playerColor() && !gameOver() ? '!border-sky-400 !text-sky-400' : ''"
-          >
-            {{ formatClock(playerColor() === 'w' ? whiteTimeMs() : blackTimeMs()) }}
-          </span>
-        </div>
-      </div>
-
-      <!-- Bottom-Right Floating Controls -->
-      <div
-        class="pointer-events-auto absolute bottom-2 sm:bottom-3 left-2 right-2 sm:left-auto sm:right-3 z-20 flex flex-wrap items-center justify-between sm:justify-end gap-1.5"
-      >
-        <button
-          type="button"
-          (click)="undoMove()"
-          [disabled]="historyStack().length < 2 || botThinking()"
-          class="arena-btn arena-btn-sm !min-h-[36px] arena-btn-secondary px-2.5 sm:px-3 text-xs"
-        >
-          ↩️ Đi lại
-        </button>
-        <button
-          type="button"
-          (click)="swapColorAndRestart()"
-          [disabled]="botThinking()"
-          class="arena-btn arena-btn-sm !min-h-[36px] arena-btn-secondary px-2.5 sm:px-3 text-xs"
-        >
-          🔄 Đổi phe
-        </button>
-        <button
-          type="button"
-          (click)="restartMatch()"
-          class="arena-btn arena-btn-sm !min-h-[36px] arena-btn-primary px-2.5 sm:px-3 text-xs"
-        >
-          ✨ Ván mới
-        </button>
-        <button
-          type="button"
-          (click)="showHistory.update((v) => !v)"
-          class="arena-btn arena-btn-sm !min-h-[36px] arena-btn-secondary px-2.5 sm:px-3 text-xs"
-        >
-          📜 {{ sanHistory().length }}
-        </button>
-      </div>
-
-      <!-- Optional Floating Move History Drawer -->
-      @if (showHistory()) {
+        <!-- Smooth Backdrop when Menu is Open -->
         <div
-          class="arena-panel animate-pop-in absolute bottom-16 right-3 z-20 w-56 p-3"
+          (click)="menuOpen.set(false)"
+          class="absolute inset-0 z-20 bg-slate-950/30 backdrop-blur-[2px] transition-opacity duration-200"
+          [class]="menuOpen() ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'"
+        ></div>
+
+        <!-- Smooth Slide/Scale Menu Drawer (Top-Right) -->
+        <aside
+          class="wc-menu-panel arena-panel absolute top-14 right-2.5 sm:top-16 sm:right-3.5 z-30 w-[min(86vw,290px)] max-h-[calc(100%-74px)] overflow-y-auto p-3.5 space-y-3"
+          [class.wc-menu-open]="menuOpen()"
         >
-          <div class="flex items-center justify-between mb-1.5">
-            <span class="text-[11px] font-extrabold uppercase tracking-wider text-muted">
-              Lịch sử nước đi
-            </span>
+          <!-- Header & Back to Hub -->
+          <div class="flex items-center justify-between gap-2 pb-2 border-b border-white/10">
+            <div class="flex items-center gap-2">
+              <span class="text-base">⚔️</span>
+              <div>
+                <div class="font-display text-sm font-extrabold text-main leading-tight">
+                  War Chess 3D
+                </div>
+                <div class="text-[11px] font-semibold text-muted">{{ statusText() }}</div>
+              </div>
+            </div>
+            <a
+              routerLink="/"
+              (click)="sound.playClick()"
+              class="arena-btn arena-btn-sm arena-btn-secondary !min-h-[32px] px-2.5 text-[11px]"
+            >
+              ← Sảnh
+            </a>
+          </div>
+
+          <!-- Bot Difficulty -->
+          <div>
+            <div class="text-[10px] font-extrabold uppercase tracking-wider text-muted mb-1.5">
+              Độ khó Bot AI
+            </div>
+            <div class="grid grid-cols-3 gap-1.5">
+              @for (lvl of difficulties; track lvl) {
+                <button
+                  type="button"
+                  (click)="setDifficulty(lvl)"
+                  class="rounded-xl py-1.5 text-xs font-bold transition border"
+                  [class]="
+                    difficulty() === lvl
+                      ? 'bg-sky-500 border-sky-400 text-white shadow'
+                      : 'bg-white/5 border-white/10 text-sub hover:bg-white/10'
+                  "
+                >
+                  {{ diffLabel(lvl) }}
+                </button>
+              }
+            </div>
+          </div>
+
+          <!-- Camera Presets + Action Cam -->
+          <div>
+            <div class="text-[10px] font-extrabold uppercase tracking-wider text-muted mb-1.5">
+              Góc nhìn Camera
+            </div>
+            <div class="grid grid-cols-3 gap-1.5 mb-2">
+              <button
+                type="button"
+                (click)="setCamera('tactical')"
+                class="rounded-xl py-1.5 text-[11px] font-bold transition border"
+                [class]="
+                  cameraPreset() === 'tactical'
+                    ? 'bg-amber-500 border-amber-400 text-slate-950'
+                    : 'bg-white/5 border-white/10 text-sub hover:bg-white/10'
+                "
+              >
+                🎥 Chiến thuật
+              </button>
+              <button
+                type="button"
+                (click)="setCamera('low')"
+                class="rounded-xl py-1.5 text-[11px] font-bold transition border"
+                [class]="
+                  cameraPreset() === 'low'
+                    ? 'bg-amber-500 border-amber-400 text-slate-950'
+                    : 'bg-white/5 border-white/10 text-sub hover:bg-white/10'
+                "
+              >
+                ⚔️ Cận cảnh
+              </button>
+              <button
+                type="button"
+                (click)="setCamera('top')"
+                class="rounded-xl py-1.5 text-[11px] font-bold transition border"
+                [class]="
+                  cameraPreset() === 'top'
+                    ? 'bg-amber-500 border-amber-400 text-slate-950'
+                    : 'bg-white/5 border-white/10 text-sub hover:bg-white/10'
+                "
+              >
+                🧭 Trên cao
+              </button>
+            </div>
+
             <button
               type="button"
-              (click)="showHistory.set(false)"
-              class="text-xs text-muted hover:text-main"
+              (click)="toggleActionCam()"
+              class="w-full flex items-center justify-between rounded-xl px-3 py-2 text-xs font-bold border transition"
+              [class]="
+                actionCam()
+                  ? 'bg-sky-500/20 border-sky-400/50 text-sky-300'
+                  : 'bg-white/5 border-white/10 text-sub'
+              "
             >
-              ✕
+              <span>🎬 Action Cam (Zoom giao chiến)</span>
+              <span class="font-mono text-[10px] uppercase">{{ actionCam() ? 'BẬT' : 'TẮT' }}</span>
             </button>
           </div>
-          <div class="max-h-48 overflow-y-auto font-mono text-xs space-y-1">
-            @if (movePairs().length === 0) {
-              <p class="py-3 text-center font-sans text-muted">Chưa có nước đi</p>
-            } @else {
-              @for (pair of movePairs(); track pair.turn) {
-                <div class="grid grid-cols-[24px_1fr_1fr] gap-1 px-1 py-0.5 rounded hover:bg-white/10">
-                  <span class="text-muted">{{ pair.turn }}.</span>
-                  <span class="font-bold text-main">{{ pair.white }}</span>
-                  <span class="font-bold text-sub">{{ pair.black ?? '' }}</span>
-                </div>
-              }
-            }
-          </div>
-        </div>
-      }
 
-      <!-- Subtle Controls Hint (top-center bottom) -->
-      <div
-        class="pointer-events-none hidden lg:flex absolute bottom-3 left-1/2 -translate-x-1/2 z-10 rounded-full bg-slate-950/55 border border-white/10 px-3 py-1 text-[11px] font-semibold text-slate-200/80 backdrop-blur-md"
-      >
-        Kéo chuột để xoay góc 3D • Cuộn để zoom • Bấm quân để điều binh
-      </div>
+          <!-- Match Actions -->
+          <div class="grid grid-cols-2 gap-1.5">
+            <button
+              type="button"
+              (click)="undoMove(); menuOpen.set(false)"
+              [disabled]="historyStack().length < 2 || botThinking()"
+              class="arena-btn arena-btn-sm arena-btn-secondary !min-h-[36px] text-xs"
+            >
+              ↩️ Đi lại
+            </button>
+            <button
+              type="button"
+              (click)="swapColorAndRestart(); menuOpen.set(false)"
+              [disabled]="botThinking()"
+              class="arena-btn arena-btn-sm arena-btn-secondary !min-h-[36px] text-xs"
+            >
+              🔄 Đổi phe
+            </button>
+            <button
+              type="button"
+              (click)="restartMatch(); menuOpen.set(false)"
+              class="arena-btn arena-btn-sm arena-btn-primary !min-h-[36px] col-span-2 text-xs"
+            >
+              ✨ Chơi ván mới
+            </button>
+          </div>
+
+          <!-- Captured & Move History -->
+          <div class="pt-2 border-t border-white/10">
+            <div class="flex items-center justify-between mb-1.5">
+              <span class="text-[10px] font-extrabold uppercase tracking-wider text-muted">
+                Lịch sử nước đi ({{ sanHistory().length }})
+              </span>
+            </div>
+            <div class="max-h-32 overflow-y-auto rounded-xl bg-black/25 border border-white/10 p-2 font-mono text-xs space-y-0.5">
+              @if (movePairs().length === 0) {
+                <p class="py-2 text-center font-sans text-muted">Chưa có nước đi nào</p>
+              } @else {
+                @for (pair of movePairs(); track pair.turn) {
+                  <div class="grid grid-cols-[24px_1fr_1fr] gap-1 px-1 py-0.5 rounded hover:bg-white/10">
+                    <span class="text-muted">{{ pair.turn }}.</span>
+                    <span class="font-bold text-main">{{ pair.white }}</span>
+                    <span class="font-bold text-sub">{{ pair.black ?? '' }}</span>
+                  </div>
+                }
+              }
+            </div>
+          </div>
+        </aside>
+
+        <!-- BOTTOM-RIGHT: Small Hold-to-Orbit + 2nd-Finger-to-Zoom Camera Button -->
+        <div class="pointer-events-auto absolute bottom-3 right-3 z-20 flex flex-col items-end gap-1.5">
+          @if (camHoldActive()) {
+            <div
+              class="rounded-full bg-slate-950/80 border border-amber-400/50 px-2.5 py-1 text-[10px] font-bold text-amber-300 backdrop-blur-md shadow-lg whitespace-nowrap"
+            >
+              {{ camZoomActive() ? '🔍 Đang zoom 2 ngón' : '🔄 Kéo để xoay • Chạm thêm ngón để zoom' }}
+            </div>
+          }
+          <button
+            type="button"
+            (pointerdown)="onCamBtnPointerDown($event)"
+            (wheel)="onCamBtnWheel($event)"
+            aria-label="Giữ và kéo để xoay camera, thêm 1 ngón tay để zoom"
+            title="Giữ & kéo để xoay góc 3D (thêm ngón thứ 2 để zoom)"
+            class="touch-none flex h-12 w-12 items-center justify-center rounded-full border backdrop-blur-md shadow-xl transition-all duration-150"
+            [class]="
+              camHoldActive()
+                ? 'scale-110 bg-amber-500/90 border-amber-200 text-slate-950 shadow-[0_0_24px_rgba(245,158,11,0.65)]'
+                : 'bg-slate-900/70 border-white/25 text-white hover:bg-slate-800/85'
+            "
+          >
+            <span class="text-lg leading-none pointer-events-none">🎥</span>
+          </button>
+        </div>
 
       <!-- Pawn Promotion Modal -->
       @if (pendingPromotion(); as promo) {
@@ -320,6 +342,22 @@ const DIFF_LABELS: Record<BotDifficulty, string> = {
         flex: 1;
         min-height: 0;
         height: 100%;
+      }
+
+      .wc-menu-panel {
+        transform-origin: top right;
+        opacity: 0;
+        transform: translateY(-8px) scale(0.95);
+        pointer-events: none;
+        transition:
+          opacity 200ms cubic-bezier(0.22, 1, 0.36, 1),
+          transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+      }
+
+      .wc-menu-panel.wc-menu-open {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+        pointer-events: auto;
       }
 
       /* Mobile Landscape: 1-screen full 100lvh arena + slim top strip to swipe up & collapse Safari URL bar */
@@ -365,7 +403,17 @@ export class WarChessRoomComponent implements AfterViewInit, OnDestroy {
   readonly playerColor = signal<'w' | 'b'>('w');
   readonly cameraPreset = signal<CameraPreset>('tactical');
   readonly actionCam = signal<boolean>(true);
-  readonly showHistory = signal<boolean>(false);
+  readonly menuOpen = signal<boolean>(false);
+  readonly camHoldActive = signal<boolean>(false);
+  readonly camZoomActive = signal<boolean>(false);
+
+  // Hold-to-orbit + 2nd-finger-to-zoom pointer state
+  private primaryCamPointerId: number | null = null;
+  private readonly camPointers = new Map<number, { x: number; y: number }>();
+  private prevPinchDist: number | null = null;
+  private readonly onWindowPointerDownBound = (e: PointerEvent) => this.onWindowPointerDown(e);
+  private readonly onWindowPointerMoveBound = (e: PointerEvent) => this.onWindowPointerMove(e);
+  private readonly onWindowPointerUpBound = (e: PointerEvent) => this.onWindowPointerUp(e);
 
   readonly fen = signal<string>(INITIAL_CHESS_FEN);
   readonly lastMove = signal<LastMove | null>(null);
@@ -421,6 +469,24 @@ export class WarChessRoomComponent implements AfterViewInit, OnDestroy {
     return pairs;
   });
 
+  readonly shortStatusText = computed(() => {
+    const tr = this.timeoutResult();
+    if (tr === 'draw') return '🤝 Hòa giờ';
+    if (tr) return tr === this.playerColor() ? '🏆 Bạn thắng!' : '⏱️ Hết giờ';
+    const c = this.chess();
+    if (c.isCheckmate()) {
+      const winner = c.turn() === 'w' ? 'b' : 'w';
+      return winner === this.playerColor() ? '🏆 Chiến thắng!' : '💀 Thua cuộc';
+    }
+    if (c.isStalemate() || this.isThreefoldDraw() || c.isInsufficientMaterial() || c.isDraw()) {
+      return '🤝 Hòa cờ';
+    }
+    if (c.inCheck()) {
+      return c.turn() === this.playerColor() ? '⚠️ BỊ CHIẾU!' : '⚡ CHIẾU!';
+    }
+    return c.turn() === this.playerColor() ? 'Lượt của bạn' : 'Lượt Bot...';
+  });
+
   readonly statusText = computed(() => {
     const tr = this.timeoutResult();
     if (tr === 'draw') return '🤝 Hết giờ — Hòa (Không đủ quân)!';
@@ -460,12 +526,108 @@ export class WarChessRoomComponent implements AfterViewInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
+    this.endCameraHold();
     if (this.clockInterval) clearInterval(this.clockInterval);
     if (this.botTimer) clearTimeout(this.botTimer);
     this.resizeObserver?.disconnect();
     this.resizeObserver = null;
     this.warScene?.dispose();
     this.warScene = null;
+  }
+
+  toggleMenu(): void {
+    this.sound.playClick();
+    this.menuOpen.update((v) => !v);
+  }
+
+  // --- Dedicated Camera Hold-to-Orbit + 2nd-Finger-to-Zoom ---
+
+  onCamBtnPointerDown(e: PointerEvent): void {
+    e.preventDefault();
+    e.stopPropagation();
+    this.menuOpen.set(false);
+    this.primaryCamPointerId = e.pointerId;
+    this.camPointers.clear();
+    this.camPointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    this.prevPinchDist = null;
+    this.camHoldActive.set(true);
+    this.camZoomActive.set(false);
+    this.warScene?.setCameraHoldLock(true);
+
+    window.addEventListener('pointerdown', this.onWindowPointerDownBound, { passive: false });
+    window.addEventListener('pointermove', this.onWindowPointerMoveBound, { passive: false });
+    window.addEventListener('pointerup', this.onWindowPointerUpBound);
+    window.addEventListener('pointercancel', this.onWindowPointerUpBound);
+  }
+
+  onCamBtnWheel(e: WheelEvent): void {
+    e.preventDefault();
+    this.warScene?.zoomBy(e.deltaY * 0.012);
+  }
+
+  private onWindowPointerDown(e: PointerEvent): void {
+    if (!this.camHoldActive() || e.pointerId === this.primaryCamPointerId) return;
+    e.preventDefault();
+    this.camPointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (this.camPointers.size >= 2) {
+      this.prevPinchDist = this.getTwoPointerDistance();
+      this.camZoomActive.set(true);
+    }
+  }
+
+  private onWindowPointerMove(e: PointerEvent): void {
+    if (!this.camHoldActive() || !this.camPointers.has(e.pointerId)) return;
+    e.preventDefault();
+
+    const prev = this.camPointers.get(e.pointerId)!;
+    const dx = e.clientX - prev.x;
+    const dy = e.clientY - prev.y;
+    this.camPointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+    if (this.camPointers.size >= 2) {
+      const dist = this.getTwoPointerDistance();
+      if (this.prevPinchDist !== null) {
+        const deltaDist = dist - this.prevPinchDist;
+        this.warScene?.zoomBy(-deltaDist * 0.04);
+      }
+      this.prevPinchDist = dist;
+    } else if (e.pointerId === this.primaryCamPointerId) {
+      this.warScene?.orbitBy(-dx * 0.0085, -dy * 0.0065);
+    }
+  }
+
+  private onWindowPointerUp(e: PointerEvent): void {
+    if (!this.camHoldActive()) return;
+    this.camPointers.delete(e.pointerId);
+
+    if (e.pointerId === this.primaryCamPointerId) {
+      this.endCameraHold();
+      return;
+    }
+
+    if (this.camPointers.size < 2) {
+      this.prevPinchDist = null;
+      this.camZoomActive.set(false);
+    }
+  }
+
+  private getTwoPointerDistance(): number {
+    const pts = Array.from(this.camPointers.values());
+    if (pts.length < 2) return 0;
+    return Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+  }
+
+  private endCameraHold(): void {
+    this.primaryCamPointerId = null;
+    this.camPointers.clear();
+    this.prevPinchDist = null;
+    this.camHoldActive.set(false);
+    this.camZoomActive.set(false);
+    this.warScene?.setCameraHoldLock(false);
+    window.removeEventListener('pointerdown', this.onWindowPointerDownBound);
+    window.removeEventListener('pointermove', this.onWindowPointerMoveBound);
+    window.removeEventListener('pointerup', this.onWindowPointerUpBound);
+    window.removeEventListener('pointercancel', this.onWindowPointerUpBound);
   }
 
   diffLabel(d: BotDifficulty): string {

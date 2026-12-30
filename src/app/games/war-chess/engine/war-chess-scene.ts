@@ -99,6 +99,7 @@ export class WarChessScene {
   private chess = new Chess();
   private flipped = false;
   private interactive = true;
+  private cameraHoldLocked = false;
   private allowedColor: 'w' | 'b' | null = 'w';
   private actionCamEnabled = true;
   private currentPreset: CameraPreset = 'tactical';
@@ -149,10 +150,10 @@ export class WarChessScene {
     const aspect = (container.clientWidth || 800) / Math.max(1, container.clientHeight || 600);
     this.camera = new THREE.PerspectiveCamera(42, aspect, 0.2, 180);
 
-    // OrbitControls
+    // OrbitControls (disabled for free canvas drag — camera is controlled via dedicated hold-button + 2nd-finger zoom)
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
-    this.controls.enableDamping = true;
-    this.controls.dampingFactor = 0.07;
+    this.controls.enabled = false;
+    this.controls.enableDamping = false;
     this.controls.maxPolarAngle = Math.PI * 0.455;
     this.controls.minPolarAngle = 0.22;
     this.controls.minDistance = 5.5;
@@ -478,6 +479,43 @@ export class WarChessScene {
     this.applyCameraPreset('tactical', false);
   }
 
+  setCameraHoldLock(locked: boolean): void {
+    this.cameraHoldLocked = locked;
+  }
+
+  /** Rotate camera around the board center (called while holding the dedicated camera button). */
+  orbitBy(deltaAzimuth: number, deltaPolar: number): void {
+    this.camLerpPos = null;
+    this.camLerpTarget = null;
+    const offset = this.camera.position.clone().sub(this.controls.target);
+    const spherical = new THREE.Spherical().setFromVector3(offset);
+    spherical.theta += deltaAzimuth;
+    spherical.phi = THREE.MathUtils.clamp(
+      spherical.phi + deltaPolar,
+      this.controls.minPolarAngle,
+      this.controls.maxPolarAngle
+    );
+    offset.setFromSpherical(spherical);
+    this.camera.position.copy(this.controls.target).add(offset);
+    this.camera.lookAt(this.controls.target);
+  }
+
+  /** Zoom camera in/out (called when adding a 2nd finger while holding the camera button). */
+  zoomBy(deltaRadius: number): void {
+    this.camLerpPos = null;
+    this.camLerpTarget = null;
+    const offset = this.camera.position.clone().sub(this.controls.target);
+    const spherical = new THREE.Spherical().setFromVector3(offset);
+    spherical.radius = THREE.MathUtils.clamp(
+      spherical.radius + deltaRadius,
+      this.controls.minDistance,
+      this.controls.maxDistance
+    );
+    offset.setFromSpherical(spherical);
+    this.camera.position.copy(this.controls.target).add(offset);
+    this.camera.lookAt(this.controls.target);
+  }
+
   applyCameraPreset(preset: CameraPreset, instant = false): void {
     this.currentPreset = preset;
     const sideSign = this.flipped ? -1 : 1;
@@ -778,11 +816,11 @@ export class WarChessScene {
   }
 
   private onPointerMove(e: PointerEvent): void {
-    if (!this.interactive || this.activeAnim) return;
+    if (!this.interactive || this.cameraHoldLocked || this.activeAnim) return;
     const sq = this.getSquareFromEvent(e);
     if (sq !== this.hoveredSquare) {
       this.hoveredSquare = sq;
-      this.renderer.domElement.style.cursor = sq ? 'pointer' : 'grab';
+      this.renderer.domElement.style.cursor = sq ? 'pointer' : 'default';
       this.rebuildMarkers();
     }
   }
@@ -793,7 +831,7 @@ export class WarChessScene {
     const dy = e.clientY - this.pointerDownPos.y;
     if (Math.hypot(dx, dy) > 8) return;
 
-    if (!this.interactive || this.activeAnim) return;
+    if (!this.interactive || this.cameraHoldLocked || this.activeAnim) return;
     const myColor = this.allowedColor;
     if (!myColor || this.chess.turn() !== myColor) return;
 
@@ -927,7 +965,7 @@ export class WarChessScene {
     this.updateVfx(rawDt);
     this.updateCameraLerp(rawDt);
 
-    this.controls.update();
+    this.camera.lookAt(this.controls.target);
     this.applyCameraShake();
     this.renderer.render(this.scene, this.camera);
   };
