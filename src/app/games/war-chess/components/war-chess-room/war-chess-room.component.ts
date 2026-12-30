@@ -30,6 +30,26 @@ import {
   WarPromotionEvent,
 } from '../../engine/war-chess-scene';
 
+export type WarChessVisualStyle = 'so-khai';
+
+interface VisualStyleOption {
+  id: WarChessVisualStyle;
+  name: string;
+  badge: string;
+  description: string;
+  available: boolean;
+}
+
+const VISUAL_STYLES: readonly VisualStyleOption[] = [
+  {
+    id: 'so-khai',
+    name: 'Sơ Khai',
+    badge: 'BASELINE 3D',
+    description: 'Bản gốc Thành Cổ Chiều Vàng đầu tiên — phong cách hình học mộc mạc, siêu nhẹ.',
+    available: true,
+  },
+];
+
 const DIFF_LABELS: Record<BotDifficulty, string> = {
   easy: 'Dễ',
   medium: 'Trung bình',
@@ -145,6 +165,18 @@ const DIFF_LABELS: Record<BotDifficulty, string> = {
             >
               ← Sảnh
             </a>
+          </div>
+
+          <!-- Active Visual Style -->
+          <div class="flex items-center justify-between rounded-xl bg-white/5 border border-white/10 px-3 py-2 text-xs">
+            <span class="text-muted font-semibold">Phong cách 3D</span>
+            <button
+              type="button"
+              (click)="openStylePicker()"
+              class="font-extrabold text-amber-300 hover:underline"
+            >
+              {{ activeStyleName() }} ▾
+            </button>
           </div>
 
           <!-- Bot Difficulty -->
@@ -312,6 +344,64 @@ const DIFF_LABELS: Record<BotDifficulty, string> = {
           </button>
         </div>
 
+      <!-- Style Picker Modal (Shown on Entry to War Chess 3D) -->
+      @if (showStylePicker()) {
+        <div class="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-md">
+          <div class="arena-panel animate-pop-in w-full max-w-md p-5">
+            <div class="flex items-center justify-between gap-2 mb-3">
+              <div>
+                <span class="inline-block rounded-full border border-amber-400/40 bg-amber-500/15 px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-amber-300 mb-1">
+                  ⚔️ WAR CHESS 3D
+                </span>
+                <h2 class="font-display text-xl font-extrabold text-main">
+                  Chọn phong cách đấu trường
+                </h2>
+              </div>
+              <a
+                routerLink="/"
+                (click)="sound.playClick()"
+                class="arena-btn arena-btn-sm arena-btn-secondary !min-h-[34px] px-3 text-xs"
+              >
+                ← Sảnh
+              </a>
+            </div>
+
+            <div class="space-y-2.5 mb-4">
+              @for (st of visualStyles; track st.id) {
+                <button
+                  type="button"
+                  (click)="selectStyle(st.id)"
+                  class="w-full text-left rounded-2xl border p-3.5 transition-all"
+                  [class]="
+                    visualStyle() === st.id
+                      ? 'border-amber-400 bg-amber-500/15 shadow-[0_0_20px_rgba(245,158,11,0.2)]'
+                      : 'border-white/10 bg-white/5 hover:bg-white/10'
+                  "
+                >
+                  <div class="flex items-center justify-between gap-2 mb-1">
+                    <span class="font-display text-base font-extrabold text-main">
+                      🏛️ {{ st.name }}
+                    </span>
+                    <span class="rounded-full bg-white/10 px-2 py-0.5 text-[10px] font-bold text-amber-300">
+                      {{ st.badge }}
+                    </span>
+                  </div>
+                  <p class="text-xs text-sub leading-relaxed">{{ st.description }}</p>
+                </button>
+              }
+            </div>
+
+            <button
+              type="button"
+              (click)="confirmStyleAndPlay()"
+              class="arena-btn arena-btn-primary w-full text-sm font-extrabold"
+            >
+              ⚔️ Vào trận với phong cách {{ activeStyleName() }}
+            </button>
+          </div>
+        </div>
+      }
+
       <!-- Pawn Promotion Modal -->
       @if (pendingPromotion(); as promo) {
         <div class="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4 backdrop-blur-xs">
@@ -409,6 +499,13 @@ export class WarChessRoomComponent implements AfterViewInit, OnDestroy {
   private clockInterval: ReturnType<typeof setInterval> | null = null;
   private botTimer: ReturnType<typeof setTimeout> | null = null;
   private lastTickAt = Date.now();
+
+  readonly visualStyles = VISUAL_STYLES;
+  readonly visualStyle = signal<WarChessVisualStyle>('so-khai');
+  readonly showStylePicker = signal<boolean>(true);
+  readonly activeStyleName = computed(
+    () => this.visualStyles.find((s) => s.id === this.visualStyle())?.name ?? 'Sơ Khai'
+  );
 
   readonly difficulties: BotDifficulty[] = ['easy', 'medium', 'hard'];
   readonly promoPieces: ('q' | 'r' | 'b' | 'n')[] = ['q', 'r', 'b', 'n'];
@@ -559,6 +656,22 @@ export class WarChessRoomComponent implements AfterViewInit, OnDestroy {
   toggleMenu(): void {
     this.sound.playClick();
     this.menuOpen.update((v) => !v);
+  }
+
+  selectStyle(style: WarChessVisualStyle): void {
+    this.sound.playClick();
+    this.visualStyle.set(style);
+  }
+
+  openStylePicker(): void {
+    this.sound.playClick();
+    this.menuOpen.set(false);
+    this.showStylePicker.set(true);
+  }
+
+  confirmStyleAndPlay(): void {
+    this.sound.playClick();
+    this.showStylePicker.set(false);
   }
 
   // --- Dedicated Camera Hold-to-Orbit + 2nd-Finger-to-Zoom ---
