@@ -41,9 +41,15 @@ const DIFF_LABELS: Record<BotDifficulty, string> = {
   standalone: true,
   imports: [RouterLink, ChessPieceComponent],
   template: `
-    <div class="relative h-[calc(100dvh-64px)] min-h-[540px] w-full overflow-hidden select-none">
-      <!-- 3D WebGL Canvas Mount -->
-      <div #canvasHost class="absolute inset-0 h-full w-full"></div>
+    <div class="wc-room-shell w-full select-none">
+      <!-- Slim top drag spacer ONLY on mobile landscape so user can swipe up to collapse Safari URL bar -->
+      <div class="wc-landscape-spacer hidden items-center justify-center text-[10px] font-semibold text-slate-300/75">
+        <span>↑ Vuốt nhẹ lên để ẩn thanh địa chỉ & chơi toàn màn hình</span>
+      </div>
+
+      <div class="wc-arena-viewport relative w-full overflow-hidden">
+        <!-- 3D WebGL Canvas Mount (touch-none so 3D orbit never scrolls page) -->
+        <div #canvasHost class="absolute inset-0 h-full w-full touch-none"></div>
 
       <!-- Top Floating Glass HUD -->
       <div
@@ -142,16 +148,6 @@ const DIFF_LABELS: Record<BotDifficulty, string> = {
           >
             <span>🎬</span>
             <span class="hidden sm:inline">Action Cam</span>
-          </button>
-
-          <!-- 3D SFX Toggle -->
-          <button
-            type="button"
-            (click)="toggleSfx()"
-            class="arena-btn arena-btn-sm !min-h-[34px] sm:!min-h-[38px] arena-btn-secondary px-2 sm:px-2.5 text-xs"
-            [title]="sfxEnabled() ? 'Tắt âm thanh chiến trận 3D' : 'Bật âm thanh chiến trận 3D'"
-          >
-            <span>{{ sfxEnabled() ? '🔊' : '🔇' }}</span>
           </button>
         </div>
       </div>
@@ -308,8 +304,47 @@ const DIFF_LABELS: Record<BotDifficulty, string> = {
           </div>
         </div>
       }
+      </div>
     </div>
   `,
+  styles: [
+    `
+      .wc-room-shell {
+        height: 100dvh;
+        overflow: hidden;
+        display: flex;
+        flex-direction: column;
+      }
+
+      .wc-arena-viewport {
+        flex: 1;
+        min-height: 0;
+        height: 100%;
+      }
+
+      /* Mobile Landscape: 1-screen full 100lvh arena + slim top strip to swipe up & collapse Safari URL bar */
+      @media (max-height: 559px) and (orientation: landscape) {
+        .wc-room-shell {
+          height: auto;
+          min-height: 0;
+          overflow: visible;
+        }
+
+        .wc-landscape-spacer {
+          display: flex;
+          height: 36px;
+          background: linear-gradient(180deg, #0b1120 0%, #162033 100%);
+          border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+        }
+
+        .wc-arena-viewport {
+          flex: none;
+          height: 100lvh;
+          min-height: 340px;
+        }
+      }
+    `,
+  ],
 })
 export class WarChessRoomComponent implements AfterViewInit, OnDestroy {
   @ViewChild('canvasHost', { static: true }) canvasHost!: ElementRef<HTMLDivElement>;
@@ -318,6 +353,7 @@ export class WarChessRoomComponent implements AfterViewInit, OnDestroy {
   readonly sound = inject(SoundService);
 
   private warScene: WarChessScene | null = null;
+  private resizeObserver: ResizeObserver | null = null;
   private clockInterval: ReturnType<typeof setInterval> | null = null;
   private botTimer: ReturnType<typeof setTimeout> | null = null;
   private lastTickAt = Date.now();
@@ -329,7 +365,6 @@ export class WarChessRoomComponent implements AfterViewInit, OnDestroy {
   readonly playerColor = signal<'w' | 'b'>('w');
   readonly cameraPreset = signal<CameraPreset>('tactical');
   readonly actionCam = signal<boolean>(true);
-  readonly sfxEnabled = signal<boolean>(true);
   readonly showHistory = signal<boolean>(false);
 
   readonly fen = signal<string>(INITIAL_CHESS_FEN);
@@ -410,10 +445,15 @@ export class WarChessRoomComponent implements AfterViewInit, OnDestroy {
     this.warScene.setAllowedColor(this.playerColor());
     this.warScene.setFlipped(this.playerColor() === 'b');
     this.warScene.setActionCam(this.actionCam());
-    this.warScene.audio.setEnabled(this.sfxEnabled());
+    this.warScene.audio.setEnabled(this.sound.enabled());
 
     this.warScene.onMoveSelected = (ev) => this.onPlayerMove(ev);
     this.warScene.onPromotionRequired = (ev) => this.pendingPromotion.set(ev);
+
+    if (typeof ResizeObserver !== 'undefined') {
+      this.resizeObserver = new ResizeObserver(() => this.warScene?.resize());
+      this.resizeObserver.observe(this.canvasHost.nativeElement);
+    }
 
     this.startClock();
     this.scheduleBotIfNeeded();
@@ -422,6 +462,8 @@ export class WarChessRoomComponent implements AfterViewInit, OnDestroy {
   ngOnDestroy(): void {
     if (this.clockInterval) clearInterval(this.clockInterval);
     if (this.botTimer) clearTimeout(this.botTimer);
+    this.resizeObserver?.disconnect();
+    this.resizeObserver = null;
     this.warScene?.dispose();
     this.warScene = null;
   }
@@ -450,12 +492,6 @@ export class WarChessRoomComponent implements AfterViewInit, OnDestroy {
     const next = !this.actionCam();
     this.actionCam.set(next);
     this.warScene?.setActionCam(next);
-  }
-
-  toggleSfx(): void {
-    const next = !this.sfxEnabled();
-    this.sfxEnabled.set(next);
-    this.warScene?.audio.setEnabled(next);
   }
 
   onPlayerMove(ev: WarBoardMoveEvent, promotion?: 'q' | 'r' | 'b' | 'n'): void {

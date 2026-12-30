@@ -36,6 +36,6 @@ export class App {
 
   private isFullViewportRoom(url: string): boolean {
     const clean = url.split('?')[0].split('#')[0];
-    return /^\/(monopoly|tien-len)\/.+/.test(clean);
+    return /^\/(monopoly|tien-len)\/.+/.test(clean) || /^\/war-chess(\/.*)?$/.test(clean);
   }
 }
