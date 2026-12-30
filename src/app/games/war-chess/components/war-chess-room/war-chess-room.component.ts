@@ -279,11 +279,16 @@ const DIFF_LABELS: Record<BotDifficulty, string> = {
           </div>
         </aside>
 
+        <!-- Invisible full-screen touch shield ONLY while holding camera button so 1st/2nd finger never scrolls page or hits other UI -->
+        @if (camHoldActive()) {
+          <div class="fixed inset-0 z-[25] touch-none select-none"></div>
+        }
+
         <!-- BOTTOM-RIGHT: Small Hold-to-Orbit + 2nd-Finger-to-Zoom Camera Button -->
-        <div class="pointer-events-auto absolute bottom-3 right-3 z-20 flex flex-col items-end gap-1.5">
+        <div class="pointer-events-auto absolute bottom-3 right-3 z-30 flex flex-col items-end gap-1.5">
           @if (camHoldActive()) {
             <div
-              class="rounded-full bg-slate-950/80 border border-amber-400/50 px-2.5 py-1 text-[10px] font-bold text-amber-300 backdrop-blur-md shadow-lg whitespace-nowrap"
+              class="pointer-events-none rounded-full bg-slate-950/80 border border-amber-400/50 px-2.5 py-1 text-[10px] font-bold text-amber-300 backdrop-blur-md shadow-lg whitespace-nowrap"
             >
               {{ camZoomActive() ? '🔍 Đang zoom 2 ngón' : '🔄 Kéo để xoay • Chạm thêm ngón để zoom' }}
             </div>
@@ -291,10 +296,12 @@ const DIFF_LABELS: Record<BotDifficulty, string> = {
           <button
             type="button"
             (pointerdown)="onCamBtnPointerDown($event)"
+            (touchstart)="$event.preventDefault()"
+            (contextmenu)="$event.preventDefault()"
             (wheel)="onCamBtnWheel($event)"
             aria-label="Giữ và kéo để xoay camera, thêm 1 ngón tay để zoom"
             title="Giữ & kéo để xoay góc 3D (thêm ngón thứ 2 để zoom)"
-            class="touch-none flex h-12 w-12 items-center justify-center rounded-full border backdrop-blur-md shadow-xl transition-all duration-150"
+            class="wc-cam-btn touch-none select-none flex h-12 w-12 items-center justify-center rounded-full border backdrop-blur-md shadow-xl transition-all duration-150"
             [class]="
               camHoldActive()
                 ? 'scale-110 bg-amber-500/90 border-amber-200 text-slate-950 shadow-[0_0_24px_rgba(245,158,11,0.65)]'
@@ -360,6 +367,13 @@ const DIFF_LABELS: Record<BotDifficulty, string> = {
         pointer-events: auto;
       }
 
+      .wc-cam-btn {
+        touch-action: none;
+        -webkit-user-select: none;
+        user-select: none;
+        -webkit-touch-callout: none;
+      }
+
       /* Mobile Landscape: 1-screen full 100lvh arena + slim top strip to swipe up & collapse Safari URL bar */
       @media (max-height: 559px) and (orientation: landscape) {
         .wc-room-shell {
@@ -411,9 +425,16 @@ export class WarChessRoomComponent implements AfterViewInit, OnDestroy {
   private primaryCamPointerId: number | null = null;
   private readonly camPointers = new Map<number, { x: number; y: number }>();
   private prevPinchDist: number | null = null;
+  private prevBodyTouchAction = '';
+  private prevHtmlOverscroll = '';
   private readonly onWindowPointerDownBound = (e: PointerEvent) => this.onWindowPointerDown(e);
   private readonly onWindowPointerMoveBound = (e: PointerEvent) => this.onWindowPointerMove(e);
   private readonly onWindowPointerUpBound = (e: PointerEvent) => this.onWindowPointerUp(e);
+  private readonly onWindowTouchMoveBlockBound = (e: TouchEvent) => {
+    if (this.camHoldActive()) {
+      e.preventDefault();
+    }
+  };
 
   readonly fen = signal<string>(INITIAL_CHESS_FEN);
   readonly lastMove = signal<LastMove | null>(null);
@@ -546,6 +567,11 @@ export class WarChessRoomComponent implements AfterViewInit, OnDestroy {
     e.preventDefault();
     e.stopPropagation();
     this.menuOpen.set(false);
+    try {
+      (e.currentTarget as HTMLElement | null)?.setPointerCapture?.(e.pointerId);
+    } catch {
+      // Ignore if pointer capture is unsupported
+    }
     this.primaryCamPointerId = e.pointerId;
     this.camPointers.clear();
     this.camPointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -554,10 +580,17 @@ export class WarChessRoomComponent implements AfterViewInit, OnDestroy {
     this.camZoomActive.set(false);
     this.warScene?.setCameraHoldLock(true);
 
+    // Freeze Safari page scroll & rubber-band bounce while holding camera button
+    this.prevBodyTouchAction = document.body.style.touchAction;
+    this.prevHtmlOverscroll = document.documentElement.style.overscrollBehavior;
+    document.body.style.touchAction = 'none';
+    document.documentElement.style.overscrollBehavior = 'none';
+
     window.addEventListener('pointerdown', this.onWindowPointerDownBound, { passive: false });
     window.addEventListener('pointermove', this.onWindowPointerMoveBound, { passive: false });
     window.addEventListener('pointerup', this.onWindowPointerUpBound);
     window.addEventListener('pointercancel', this.onWindowPointerUpBound);
+    window.addEventListener('touchmove', this.onWindowTouchMoveBlockBound, { passive: false });
   }
 
   onCamBtnWheel(e: WheelEvent): void {
@@ -618,16 +651,22 @@ export class WarChessRoomComponent implements AfterViewInit, OnDestroy {
   }
 
   private endCameraHold(): void {
+    const wasActive = this.camHoldActive();
     this.primaryCamPointerId = null;
     this.camPointers.clear();
     this.prevPinchDist = null;
     this.camHoldActive.set(false);
     this.camZoomActive.set(false);
     this.warScene?.setCameraHoldLock(false);
+    if (wasActive) {
+      document.body.style.touchAction = this.prevBodyTouchAction;
+      document.documentElement.style.overscrollBehavior = this.prevHtmlOverscroll;
+    }
     window.removeEventListener('pointerdown', this.onWindowPointerDownBound);
     window.removeEventListener('pointermove', this.onWindowPointerMoveBound);
     window.removeEventListener('pointerup', this.onWindowPointerUpBound);
     window.removeEventListener('pointercancel', this.onWindowPointerUpBound);
+    window.removeEventListener('touchmove', this.onWindowTouchMoveBlockBound);
   }
 
   diffLabel(d: BotDifficulty): string {
