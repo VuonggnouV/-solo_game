@@ -1,4 +1,4 @@
-import { Component, computed, effect, input, output, signal } from '@angular/core';
+import { Component, OnDestroy, computed, effect, input, output, signal } from '@angular/core';
 import { Chess, Move, Square } from 'chess.js';
 import { LastMove } from '../../models/chess.models';
 import { ChessPieceComponent } from '../chess-piece/chess-piece.component';
@@ -122,7 +122,7 @@ const RANKS = ['8', '7', '6', '5', '4', '3', '2', '1'] as const;
     </div>
   `,
 })
-export class ChessBoardComponent {
+export class ChessBoardComponent implements OnDestroy {
   readonly fen = input.required<string>();
   readonly flipped = input<boolean>(false);
   readonly interactive = input<boolean>(false);
@@ -241,6 +241,13 @@ export class ChessBoardComponent {
       }
       this.prevFen = currentFen;
     });
+  }
+
+  ngOnDestroy(): void {
+    if (this.animTimer) {
+      clearTimeout(this.animTimer);
+      this.animTimer = null;
+    }
   }
 
   squareBgClass(sq: BoardSquareVM): string {

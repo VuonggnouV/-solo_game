@@ -1,4 +1,5 @@
 import { Chess, Move } from 'chess.js';
+import { getFenPositionKey } from '../models/chess.models';
 
 export type BotDifficulty = 'easy' | 'medium' | 'hard';
 
@@ -67,7 +68,7 @@ const QUEEN_PST = [
   [-20, -10, -10, -5, -5, -10, -10, -20],
 ];
 
-const KING_PST = [
+const KING_MID_PST = [
   [-30, -40, -40, -50, -50, -40, -40, -30],
   [-30, -40, -40, -50, -50, -40, -40, -30],
   [-30, -40, -40, -50, -50, -40, -40, -30],
@@ -78,13 +79,23 @@ const KING_PST = [
   [20, 30, 10, 0, 0, 10, 30, 20],
 ];
 
+const KING_END_PST = [
+  [-50, -40, -30, -20, -20, -30, -40, -50],
+  [-30, -20, -10, 0, 0, -10, -20, -30],
+  [-30, -10, 20, 30, 30, 20, -10, -30],
+  [-30, -10, 30, 40, 40, 30, -10, -30],
+  [-30, -10, 30, 40, 40, 30, -10, -30],
+  [-30, -10, 20, 30, 30, 20, -10, -30],
+  [-30, -30, 0, 0, 0, 0, -30, -30],
+  [-50, -30, -30, -30, -30, -30, -30, -50],
+];
+
 const PST_MAP: Record<string, number[][]> = {
   p: PAWN_PST,
   n: KNIGHT_PST,
   b: BISHOP_PST,
   r: ROOK_PST,
   q: QUEEN_PST,
-  k: KING_PST,
 };
 
 function evaluateBoard(chess: Chess): number {
@@ -96,13 +107,25 @@ function evaluateBoard(chess: Chess): number {
   }
 
   const board = chess.board();
+  let nonKingMaterial = 0;
+  for (let r = 0; r < 8; r++) {
+    for (let c = 0; c < 8; c++) {
+      const cell = board[r][c];
+      if (cell && cell.type !== 'k' && cell.type !== 'p') {
+        nonKingMaterial += PIECE_VALUES[cell.type] ?? 0;
+      }
+    }
+  }
+  const isEndgame = nonKingMaterial <= 2600;
+  const kingPst = isEndgame ? KING_END_PST : KING_MID_PST;
+
   let score = 0;
   for (let r = 0; r < 8; r++) {
     for (let c = 0; c < 8; c++) {
       const cell = board[r][c];
       if (!cell) continue;
       const base = PIECE_VALUES[cell.type] ?? 0;
-      const pst = PST_MAP[cell.type];
+      const pst = cell.type === 'k' ? kingPst : PST_MAP[cell.type];
       const posBonus = pst ? pst[cell.color === 'w' ? r : 7 - r][c] : 0;
       if (cell.color === 'w') {
         score += base + posBonus;
@@ -126,15 +149,74 @@ function orderMoves(moves: Move[]): Move[] {
   });
 }
 
+function quiescence(
+  chess: Chess,
+  alpha: number,
+  beta: number,
+  maximizingWhite: boolean,
+  qDepth: number,
+  deadline: number
+): number {
+  const standPat = evaluateBoard(chess);
+  if (qDepth <= 0 || chess.isGameOver() || Date.now() >= deadline) {
+    return standPat;
+  }
+
+  if (maximizingWhite) {
+    if (standPat >= beta) return beta;
+    if (standPat > alpha) alpha = standPat;
+  } else {
+    if (standPat <= alpha) return alpha;
+    if (standPat < beta) beta = standPat;
+  }
+
+  const tacticalMoves = orderMoves(
+    chess.moves({ verbose: true }).filter((m) => m.captured || m.promotion)
+  );
+
+  if (maximizingWhite) {
+    let best = standPat;
+    for (const move of tacticalMoves) {
+      if (Date.now() >= deadline) break;
+      chess.move(move);
+      const val = quiescence(chess, alpha, beta, false, qDepth - 1, deadline);
+      chess.undo();
+      if (val > best) best = val;
+      if (val > alpha) alpha = val;
+      if (beta <= alpha) break;
+    }
+    return best;
+  } else {
+    let best = standPat;
+    for (const move of tacticalMoves) {
+      if (Date.now() >= deadline) break;
+      chess.move(move);
+      const val = quiescence(chess, alpha, beta, true, qDepth - 1, deadline);
+      chess.undo();
+      if (val < best) best = val;
+      if (val < beta) beta = val;
+      if (beta <= alpha) break;
+    }
+    return best;
+  }
+}
+
 function minimax(
   chess: Chess,
   depth: number,
   alpha: number,
   beta: number,
-  maximizingWhite: boolean
+  maximizingWhite: boolean,
+  useQuiescence: boolean,
+  deadline: number
 ): number {
-  if (depth === 0 || chess.isGameOver()) {
+  if (chess.isGameOver()) {
     return evaluateBoard(chess);
+  }
+  if (depth === 0 || Date.now() >= deadline) {
+    return useQuiescence
+      ? quiescence(chess, alpha, beta, maximizingWhite, 3, deadline)
+      : evaluateBoard(chess);
   }
 
   const moves = orderMoves(chess.moves({ verbose: true }));
@@ -142,28 +224,32 @@ function minimax(
     let maxEval = -Infinity;
     for (const move of moves) {
       chess.move(move);
-      const val = minimax(chess, depth - 1, alpha, beta, false);
+      const val = minimax(chess, depth - 1, alpha, beta, false, useQuiescence, deadline);
       chess.undo();
       if (val > maxEval) maxEval = val;
       if (val > alpha) alpha = val;
-      if (beta <= alpha) break;
+      if (beta <= alpha || Date.now() >= deadline) break;
     }
     return maxEval;
   } else {
     let minEval = Infinity;
     for (const move of moves) {
       chess.move(move);
-      const val = minimax(chess, depth - 1, alpha, beta, true);
+      const val = minimax(chess, depth - 1, alpha, beta, true, useQuiescence, deadline);
       chess.undo();
       if (val < minEval) minEval = val;
       if (val < beta) beta = val;
-      if (beta <= alpha) break;
+      if (beta <= alpha || Date.now() >= deadline) break;
     }
     return minEval;
   }
 }
 
-export function pickChessBotMove(fen: string, difficulty: BotDifficulty): Move | null {
+export function pickChessBotMove(
+  fen: string,
+  difficulty: BotDifficulty,
+  positionCounts?: ReadonlyMap<string, number>
+): Move | null {
   const chess = new Chess(fen);
   const moves = orderMoves(chess.moves({ verbose: true }));
   if (moves.length === 0) return null;
@@ -174,15 +260,22 @@ export function pickChessBotMove(fen: string, difficulty: BotDifficulty): Move |
   }
 
   const botIsWhite = chess.turn() === 'w';
-  const depth = difficulty === 'easy' ? 1 : difficulty === 'medium' ? 2 : 3;
+  const targetDepth = difficulty === 'easy' ? 1 : difficulty === 'medium' ? 2 : 3;
   const jitter = difficulty === 'easy' ? 60 : difficulty === 'medium' ? 14 : 4;
+  const useQuiescence = difficulty === 'hard';
+  // Hard cap search time so mobile UI & clocks never stutter
+  const deadline = Date.now() + (difficulty === 'hard' ? 550 : 250);
 
   let bestMove: Move = moves[0];
   let bestScore = botIsWhite ? -Infinity : Infinity;
 
   for (const move of moves) {
     chess.move(move);
-    const rawScore = minimax(chess, depth - 1, -Infinity, Infinity, !botIsWhite);
+    const nextKey = getFenPositionKey(chess.fen());
+    const wouldRepeatThreefold = (positionCounts?.get(nextKey) ?? 0) >= 2;
+    const rawScore = wouldRepeatThreefold
+      ? 0
+      : minimax(chess, targetDepth - 1, -Infinity, Infinity, !botIsWhite, useQuiescence, deadline);
     chess.undo();
 
     const noise = (Math.random() - 0.5) * jitter;
@@ -199,6 +292,8 @@ export function pickChessBotMove(fen: string, difficulty: BotDifficulty): Move |
         bestMove = move;
       }
     }
+
+    if (Date.now() >= deadline) break;
   }
 
   return bestMove;

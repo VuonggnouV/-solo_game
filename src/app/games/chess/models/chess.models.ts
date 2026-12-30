@@ -91,6 +91,58 @@ export function formatChessClock(ms: number): string {
   return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
 }
 
+export function getFenPositionKey(fen: string): string {
+  return fen.split(' ').slice(0, 4).join(' ');
+}
+
+/**
+ * Checks whether `color` still has sufficient material to deliver checkmate (FIDE rule).
+ * Insufficient: K alone, K+N, K+B (or K+multiple Bs on the same square color).
+ */
+export function hasSufficientMaterialForMate(fen: string, color: ChessColor): boolean {
+  const placement = fen.split(' ')[0] ?? '';
+  const isWhite = color === 'white';
+  let knights = 0;
+  let lightBishops = 0;
+  let darkBishops = 0;
+
+  let rank = 0;
+  let file = 0;
+  for (const ch of placement) {
+    if (ch === '/') {
+      rank++;
+      file = 0;
+      continue;
+    }
+    if (ch >= '1' && ch <= '8') {
+      file += Number(ch);
+      continue;
+    }
+
+    const pieceIsWhite = ch === ch.toUpperCase();
+    if (pieceIsWhite === isWhite) {
+      const lower = ch.toLowerCase();
+      if (lower === 'p' || lower === 'r' || lower === 'q') {
+        return true;
+      }
+      if (lower === 'n') {
+        knights++;
+      } else if (lower === 'b') {
+        if ((rank + file) % 2 === 0) lightBishops++;
+        else darkBishops++;
+      }
+    }
+    file++;
+  }
+
+  // K + 2 knights or K + B + N or K + opposite-color bishops can mate
+  if (knights >= 2) return true;
+  if (knights >= 1 && (lightBishops > 0 || darkBishops > 0)) return true;
+  if (lightBishops > 0 && darkBishops > 0) return true;
+
+  return false;
+}
+
 export function computeCapturedFromFen(fen: string): CapturedSummary {
   const placement = fen.split(' ')[0] ?? '';
   const initialWhite: Record<string, number> = { Q: 1, R: 2, B: 2, N: 2, P: 8 };
@@ -104,16 +156,34 @@ export function computeCapturedFromFen(fen: string): CapturedSummary {
     if (ch in currentBlack) currentBlack[ch]++;
   }
 
+  // Account for promoted pieces so promoted pawns aren't falsely counted as captured pawns
+  const whiteExtraPromotions =
+    Math.max(0, currentWhite['Q'] - initialWhite['Q']) +
+    Math.max(0, currentWhite['R'] - initialWhite['R']) +
+    Math.max(0, currentWhite['B'] - initialWhite['B']) +
+    Math.max(0, currentWhite['N'] - initialWhite['N']);
+  const blackExtraPromotions =
+    Math.max(0, currentBlack['q'] - initialBlack['q']) +
+    Math.max(0, currentBlack['r'] - initialBlack['r']) +
+    Math.max(0, currentBlack['b'] - initialBlack['b']) +
+    Math.max(0, currentBlack['n'] - initialBlack['n']);
+
   const order: ('q' | 'r' | 'b' | 'n' | 'p')[] = ['q', 'r', 'b', 'n', 'p'];
   const byWhite: ('q' | 'r' | 'b' | 'n' | 'p')[] = [];
   const byBlack: ('q' | 'r' | 'b' | 'n' | 'p')[] = [];
 
   for (const p of order) {
-    const missingBlack = Math.max(0, initialBlack[p] - currentBlack[p]);
+    let missingBlack = Math.max(0, initialBlack[p] - currentBlack[p]);
+    if (p === 'p') {
+      missingBlack = Math.max(0, missingBlack - blackExtraPromotions);
+    }
     for (let i = 0; i < missingBlack; i++) byWhite.push(p);
 
     const upper = p.toUpperCase();
-    const missingWhite = Math.max(0, initialWhite[upper] - currentWhite[upper]);
+    let missingWhite = Math.max(0, initialWhite[upper] - currentWhite[upper]);
+    if (p === 'p') {
+      missingWhite = Math.max(0, missingWhite - whiteExtraPromotions);
+    }
     for (let i = 0; i < missingWhite; i++) byBlack.push(p);
   }
 

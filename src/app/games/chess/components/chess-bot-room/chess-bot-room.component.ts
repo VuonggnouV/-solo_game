@@ -10,6 +10,8 @@ import {
   LastMove,
   computeCapturedFromFen,
   formatChessClock,
+  getFenPositionKey,
+  hasSufficientMaterialForMate,
 } from '../../models/chess.models';
 import {
   BoardMoveEvent,
@@ -167,7 +169,7 @@ const DIFFICULTY_META: Record<BotDifficulty, { label: string; botName: string; b
             <button
               type="button"
               (click)="undoMove()"
-              [disabled]="historyStack().length < 2 || botThinking() || gameOver()"
+              [disabled]="historyStack().length < 2 || botThinking()"
               class="arena-btn arena-btn-sm arena-btn-secondary text-xs"
             >
               ↩️ Đi lại
@@ -246,12 +248,13 @@ export class ChessBotRoomComponent implements OnInit, OnDestroy {
   readonly fen = signal<string>(INITIAL_CHESS_FEN);
   readonly lastMove = signal<LastMove | null>(null);
   readonly sanHistory = signal<string[]>([]);
-  readonly historyStack = signal<{ fen: string; lastMove: LastMove | null; sanLen: number }[]>([]);
+  readonly positionKeyHistory = signal<string[]>([getFenPositionKey(INITIAL_CHESS_FEN)]);
+  readonly historyStack = signal<{ fen: string; lastMove: LastMove | null; sanLen: number; posLen: number }[]>([]);
   readonly botThinking = signal<boolean>(false);
   readonly pendingPromotion = signal<PromotionRequestEvent | null>(null);
   readonly whiteTimeMs = signal<number>(DEFAULT_TIME_MS);
   readonly blackTimeMs = signal<number>(DEFAULT_TIME_MS);
-  readonly timeoutWinner = signal<'w' | 'b' | null>(null);
+  readonly timeoutResult = signal<'w' | 'b' | 'draw' | null>(null);
 
   private clockInterval: ReturnType<typeof setInterval> | null = null;
   private botTimer: ReturnType<typeof setTimeout> | null = null;
@@ -264,7 +267,22 @@ export class ChessBotRoomComponent implements OnInit, OnDestroy {
   private readonly chess = computed(() => new Chess(this.fen()));
   readonly currentTurn = computed<'w' | 'b'>(() => this.chess().turn());
 
-  readonly gameOver = computed(() => this.timeoutWinner() !== null || this.chess().isGameOver());
+  readonly positionCounts = computed(() => {
+    const map = new Map<string, number>();
+    for (const key of this.positionKeyHistory()) {
+      map.set(key, (map.get(key) ?? 0) + 1);
+    }
+    return map;
+  });
+
+  readonly isThreefoldDraw = computed(() => {
+    const currentKey = getFenPositionKey(this.fen());
+    return (this.positionCounts().get(currentKey) ?? 0) >= 3;
+  });
+
+  readonly gameOver = computed(
+    () => this.timeoutResult() !== null || this.isThreefoldDraw() || this.chess().isGameOver()
+  );
 
   readonly captured = computed(() => computeCapturedFromFen(this.fen()));
   readonly topCaptured = computed(() =>
@@ -284,9 +302,12 @@ export class ChessBotRoomComponent implements OnInit, OnDestroy {
   });
 
   readonly statusText = computed(() => {
-    const tw = this.timeoutWinner();
-    if (tw) {
-      return tw === this.playerColor() ? '🎉 Bot hết giờ — Bạn thắng!' : '⏱️ Bạn hết giờ — Bot thắng!';
+    const tr = this.timeoutResult();
+    if (tr === 'draw') {
+      return '🤝 Hết giờ — Hòa (Không đủ lực lượng chiếu hết)!';
+    }
+    if (tr) {
+      return tr === this.playerColor() ? '🎉 Bot hết giờ — Bạn thắng!' : '⏱️ Bạn hết giờ — Bot thắng!';
     }
     const c = this.chess();
     if (c.isCheckmate()) {
@@ -294,7 +315,7 @@ export class ChessBotRoomComponent implements OnInit, OnDestroy {
       return winner === this.playerColor() ? '🏆 Chiếu hết! Bạn đã thắng Bot!' : '🤖 Chiếu hết! Bot đã thắng!';
     }
     if (c.isStalemate()) return '🤝 Hòa cờ (Hết nước đi)!';
-    if (c.isThreefoldRepetition()) return '🤝 Hòa cờ (Lặp thế cờ 3 lần)!';
+    if (this.isThreefoldDraw() || c.isThreefoldRepetition()) return '🤝 Hòa cờ (Lặp thế cờ 3 lần)!';
     if (c.isInsufficientMaterial()) return '🤝 Hòa cờ (Không đủ lực lượng)!';
     if (c.isDraw()) return '🤝 Ván đấu hòa!';
     if (c.inCheck()) {
@@ -346,7 +367,12 @@ export class ChessBotRoomComponent implements OnInit, OnDestroy {
     const c = new Chess(this.fen());
     if (c.turn() !== this.playerColor()) return;
 
-    const prevSnap = { fen: this.fen(), lastMove: this.lastMove(), sanLen: this.sanHistory().length };
+    const prevSnap = {
+      fen: this.fen(),
+      lastMove: this.lastMove(),
+      sanLen: this.sanHistory().length,
+      posLen: this.positionKeyHistory().length,
+    };
     const move = c.move({ from: ev.from, to: ev.to, promotion: promotion ?? 'q' });
     if (!move) return;
 
@@ -363,15 +389,18 @@ export class ChessBotRoomComponent implements OnInit, OnDestroy {
   }
 
   undoMove(): void {
-    if (this.botThinking() || this.gameOver()) return;
+    if (this.botThinking()) return;
     const stack = this.historyStack();
     if (stack.length < 2) return;
     this.sound.playClick();
     const target = stack[stack.length - 2];
     this.historyStack.set(stack.slice(0, stack.length - 2));
+    this.timeoutResult.set(null);
     this.fen.set(target.fen);
     this.lastMove.set(target.lastMove);
     this.sanHistory.update((s) => s.slice(0, target.sanLen));
+    this.positionKeyHistory.update((p) => p.slice(0, target.posLen));
+    this.lastTickAt = Date.now();
   }
 
   swapColorAndRestart(): void {
@@ -388,10 +417,11 @@ export class ChessBotRoomComponent implements OnInit, OnDestroy {
     this.sound.playClick();
     this.botThinking.set(false);
     this.pendingPromotion.set(null);
-    this.timeoutWinner.set(null);
+    this.timeoutResult.set(null);
     this.fen.set(INITIAL_CHESS_FEN);
     this.lastMove.set(null);
     this.sanHistory.set([]);
+    this.positionKeyHistory.set([getFenPositionKey(INITIAL_CHESS_FEN)]);
     this.historyStack.set([]);
     this.whiteTimeMs.set(DEFAULT_TIME_MS);
     this.blackTimeMs.set(DEFAULT_TIME_MS);
@@ -411,8 +441,13 @@ export class ChessBotRoomComponent implements OnInit, OnDestroy {
         this.botThinking.set(false);
         return;
       }
-      const prevSnap = { fen: this.fen(), lastMove: this.lastMove(), sanLen: this.sanHistory().length };
-      const best = pickChessBotMove(this.fen(), this.difficulty());
+      const prevSnap = {
+        fen: this.fen(),
+        lastMove: this.lastMove(),
+        sanLen: this.sanHistory().length,
+        posLen: this.positionKeyHistory().length,
+      };
+      const best = pickChessBotMove(this.fen(), this.difficulty(), this.positionCounts());
       this.botThinking.set(false);
       if (!best) return;
 
@@ -426,13 +461,17 @@ export class ChessBotRoomComponent implements OnInit, OnDestroy {
   }
 
   private applyMoveResult(c: Chess, from: string, to: string, san: string, isCapture: boolean): void {
-    this.fen.set(c.fen());
+    const nextFen = c.fen();
+    this.fen.set(nextFen);
     this.lastMove.set({ from, to });
     this.sanHistory.update((s) => [...s, san]);
+    this.positionKeyHistory.update((p) => [...p, getFenPositionKey(nextFen)]);
 
     if (c.isCheckmate()) {
       const winner = c.turn() === 'w' ? 'b' : 'w';
       this.sound.playGameOver(winner === this.playerColor());
+    } else if (this.isThreefoldDraw() || c.isDraw()) {
+      this.sound.playGameOver(false);
     } else if (c.inCheck()) {
       this.sound.playCheck();
     } else if (isCapture) {
@@ -448,16 +487,26 @@ export class ChessBotRoomComponent implements OnInit, OnDestroy {
       const now = Date.now();
       const elapsed = now - this.lastTickAt;
       this.lastTickAt = now;
-      if (this.gameOver() || this.sanHistory().length === 0) return;
+      if (this.gameOver() || this.sanHistory().length === 0 || this.pendingPromotion() !== null) {
+        return;
+      }
 
       if (this.currentTurn() === 'w') {
         const next = Math.max(0, this.whiteTimeMs() - elapsed);
         this.whiteTimeMs.set(next);
-        if (next === 0) this.timeoutWinner.set('b');
+        if (next === 0) {
+          const blackCanMate = hasSufficientMaterialForMate(this.fen(), 'black');
+          this.timeoutResult.set(blackCanMate ? 'b' : 'draw');
+          this.sound.playGameOver(blackCanMate && this.playerColor() === 'b');
+        }
       } else {
         const next = Math.max(0, this.blackTimeMs() - elapsed);
         this.blackTimeMs.set(next);
-        if (next === 0) this.timeoutWinner.set('w');
+        if (next === 0) {
+          const whiteCanMate = hasSufficientMaterialForMate(this.fen(), 'white');
+          this.timeoutResult.set(whiteCanMate ? 'w' : 'draw');
+          this.sound.playGameOver(whiteCanMate && this.playerColor() === 'w');
+        }
       }
     }, 250);
   }

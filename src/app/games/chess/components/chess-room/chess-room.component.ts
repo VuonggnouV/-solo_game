@@ -24,6 +24,8 @@ import {
   PresencePayload,
   computeCapturedFromFen,
   formatChessClock,
+  getFenPositionKey,
+  hasSufficientMaterialForMate,
   parseLastMove,
 } from '../../models/chess.models';
 import { ChessService } from '../../services/chess.service';
@@ -895,6 +897,8 @@ export class ChessRoomComponent implements OnInit, OnDestroy {
   private opponentEverSeenOnline = false;
   private timeoutClaimedForRoomFen: string | null = null;
   private lastAppliedFingerprint = '';
+  private clockOffsetMs = 0;
+  private readonly positionCounts = new Map<string, number>();
   private nextEmojiId = 1;
   private readonly onVisibilityChange = () => {
     if (document.visibilityState === 'visible') {
@@ -1047,7 +1051,7 @@ export class ChessRoomComponent implements OnInit, OnDestroy {
   ngOnDestroy(): void {
     const r = this.room();
     const myId = this.identity.player()?.id ?? '';
-    if (r && myId) {
+    if (r && myId && r.status === 'waiting') {
       const otherOnlineHumans = new Set(
         this.presences()
           .filter((p) => p.player_id !== myId)
@@ -1089,6 +1093,8 @@ export class ChessRoomComponent implements OnInit, OnDestroy {
     this.room.set(joinedRoom);
     this.lastAppliedFingerprint = this.roomFingerprint(joinedRoom);
     this.role.set(assignedRole);
+    this.clockOffsetMs = 0;
+    this.resetPositionCounts(joinedRoom.fen);
     this.syncClocksFromRoom(joinedRoom);
     this.loading.set(false);
     void this.voice.joinRoom(`chess:${joinedRoom.room_code}`, player.id);
@@ -1099,7 +1105,7 @@ export class ChessRoomComponent implements OnInit, OnDestroy {
 
     // Subscribe to Realtime (postgres_changes + room_sync broadcast + presence + emoji)
     this.channel = this.chessService.subscribeToRoom(joinedRoom.room_code, player, assignedRole, {
-      onRoomChange: (updated) => this.handleRealtimeRoomUpdate(updated),
+      onRoomChange: (updated) => this.handleRealtimeRoomUpdate(updated, false),
       onPresenceSync: (list) => this.handlePresenceSync(list),
       onEmojiBroadcast: (payload) => this.spawnFloatingEmoji(payload.emoji, payload.senderName),
       onSubscribed: () => {
@@ -1129,8 +1135,23 @@ export class ChessRoomComponent implements OnInit, OnDestroy {
     if (!code) return;
     const res = await this.chessService.getRoom(code);
     if (res.ok && res.data) {
-      this.handleRealtimeRoomUpdate(res.data);
+      this.handleRealtimeRoomUpdate(res.data, false, false);
     }
+  }
+
+  private syncedNowMs(): number {
+    return Date.now() - this.clockOffsetMs;
+  }
+
+  private resetPositionCounts(fen: string): void {
+    this.positionCounts.clear();
+    const key = getFenPositionKey(fen);
+    this.positionCounts.set(key, 1);
+  }
+
+  private recordPosition(fen: string): void {
+    const key = getFenPositionKey(fen);
+    this.positionCounts.set(key, (this.positionCounts.get(key) ?? 0) + 1);
   }
 
   private roomFingerprint(r: ChessRoom): string {
@@ -1204,7 +1225,11 @@ export class ChessRoomComponent implements OnInit, OnDestroy {
     };
   }
 
-  private handleRealtimeRoomUpdate(updated: ChessRoom): void {
+  private handleRealtimeRoomUpdate(
+    updated: ChessRoom,
+    isLocalWrite = false,
+    isLivePush = true
+  ): void {
     const fingerprint = this.roomFingerprint(updated);
     if (fingerprint === this.lastAppliedFingerprint) {
       return;
@@ -1217,6 +1242,25 @@ export class ChessRoomComponent implements OnInit, OnDestroy {
     // Detect Rematch reset (finished -> playing & sides swapped)
     const isRematchStart =
       prev?.status === 'finished' && updated.status === 'playing';
+
+    // Sync cross-device clock offset whenever a live move/start updates last_move_at
+    if (updated.last_move_at && updated.last_move_at !== prev?.last_move_at) {
+      if (isLocalWrite) {
+        this.clockOffsetMs = 0;
+      } else if (isLivePush) {
+        const writerTs = Date.parse(updated.last_move_at);
+        if (!Number.isNaN(writerTs)) {
+          const rawOffset = Date.now() - writerTs;
+          this.clockOffsetMs = Math.abs(rawOffset) > 1500 ? rawOffset : 0;
+        }
+      }
+    }
+
+    if (isRematchStart) {
+      this.resetPositionCounts(updated.fen);
+    } else if (prev && prev.fen !== updated.fen) {
+      this.recordPosition(updated.fen);
+    }
 
     if (myId) {
       const nextRole = this.chessService.resolveRole(updated, myId);
@@ -1372,7 +1416,7 @@ export class ChessRoomComponent implements OnInit, OnDestroy {
   }
 
   private syncClocksFromRoom(r: ChessRoom): void {
-    const { whiteMs, blackMs } = this.chessService.computeRemainingTimes(r);
+    const { whiteMs, blackMs } = this.chessService.computeRemainingTimes(r, this.syncedNowMs());
     this.whiteRemainingMs.set(whiteMs);
     this.blackRemainingMs.set(blackMs);
   }
@@ -1381,19 +1425,22 @@ export class ChessRoomComponent implements OnInit, OnDestroy {
     const r = this.room();
     if (!r || r.status !== 'playing') return;
 
-    const { whiteMs, blackMs } = this.chessService.computeRemainingTimes(r);
+    const nowMs = this.syncedNowMs();
+    const { whiteMs, blackMs } = this.chessService.computeRemainingTimes(r, nowMs);
     this.whiteRemainingMs.set(whiteMs);
     this.blackRemainingMs.set(blackMs);
 
     // Trigger timeout once when either player's clock reaches 0
     if ((whiteMs <= 0 || blackMs <= 0) && this.timeoutClaimedForRoomFen !== r.fen) {
       const timedOutColor: ChessColor = whiteMs <= 0 ? 'white' : 'black';
+      const opponentColor: ChessColor = timedOutColor === 'white' ? 'black' : 'white';
+      const opponentCanMate = hasSufficientMaterialForMate(r.fen, opponentColor);
       // Only active players trigger the DB update to avoid spectator writes
       if (this.role() !== 'spectator') {
         this.timeoutClaimedForRoomFen = r.fen;
-        this.chessService.claimTimeout(r, timedOutColor).then((res) => {
+        this.chessService.claimTimeout(r, timedOutColor, opponentCanMate, nowMs).then((res) => {
           if (res.ok && res.data) {
-            this.handleRealtimeRoomUpdate(res.data);
+            this.handleRealtimeRoomUpdate(res.data, true);
             this.chessService.broadcastRoomState(this.channel, res.data);
           }
         });
@@ -1436,6 +1483,10 @@ export class ChessRoomComponent implements OnInit, OnDestroy {
     }
     if (!move) return;
 
+    const nextFen = chess.fen();
+    const nextPosKey = getFenPositionKey(nextFen);
+    const isThreefold = (this.positionCounts.get(nextPosKey) ?? 0) + 1 >= 3;
+
     // Determine end of game
     let status: 'playing' | 'finished' = 'playing';
     let winner: ChessColor | 'draw' | null = null;
@@ -1453,7 +1504,7 @@ export class ChessRoomComponent implements OnInit, OnDestroy {
       status = 'finished';
       winner = 'draw';
       endReason = 'insufficient_material';
-    } else if (chess.isThreefoldRepetition()) {
+    } else if (isThreefold || chess.isThreefoldRepetition()) {
       status = 'finished';
       winner = 'draw';
       endReason = 'threefold_repetition';
@@ -1467,19 +1518,21 @@ export class ChessRoomComponent implements OnInit, OnDestroy {
     try {
       const res = await this.chessService.commitMove({
         room: r,
-        nextFen: chess.fen(),
+        nextFen,
         lastMove: { from, to },
         status,
         winner,
         endReason,
+        nowMs: this.syncedNowMs(),
       });
 
       if (!res.ok) {
         this.toast.show(res.error ?? 'Không thể lưu nước đi.', 'danger');
+        void this.refreshRoomFromDb();
         return;
       }
       if (res.data) {
-        this.handleRealtimeRoomUpdate(res.data);
+        this.handleRealtimeRoomUpdate(res.data, true);
         this.chessService.broadcastRoomState(this.channel, res.data);
       }
     } finally {
@@ -1541,13 +1594,13 @@ export class ChessRoomComponent implements OnInit, OnDestroy {
     this.sound.playClick();
     this.busyAction.set(true);
     try {
-      const res = await this.chessService.respondDraw(r, accept);
+      const res = await this.chessService.respondDraw(r, accept, this.syncedNowMs());
       if (!res.ok) {
         this.toast.show(res.error ?? 'Không thể phản hồi đề nghị hòa.', 'danger');
         return;
       }
       if (res.data) {
-        this.handleRealtimeRoomUpdate(res.data);
+        this.handleRealtimeRoomUpdate(res.data, true);
         this.chessService.broadcastRoomState(this.channel, res.data);
       }
       if (!accept) {
@@ -1571,13 +1624,13 @@ export class ChessRoomComponent implements OnInit, OnDestroy {
     this.showResignModal.set(false);
     this.busyAction.set(true);
     try {
-      const res = await this.chessService.resign(r, myRole);
+      const res = await this.chessService.resign(r, myRole, this.syncedNowMs());
       if (!res.ok) {
         this.toast.show(res.error ?? 'Không thể đầu hàng.', 'danger');
         return;
       }
       if (res.data) {
-        this.handleRealtimeRoomUpdate(res.data);
+        this.handleRealtimeRoomUpdate(res.data, true);
         this.chessService.broadcastRoomState(this.channel, res.data);
       }
     } finally {
@@ -1599,13 +1652,13 @@ export class ChessRoomComponent implements OnInit, OnDestroy {
     this.showDisconnectModal.set(false);
     this.busyAction.set(true);
     try {
-      const res = await this.chessService.claimDisconnectWin(r, myRole);
+      const res = await this.chessService.claimDisconnectWin(r, myRole, this.syncedNowMs());
       if (!res.ok) {
         this.toast.show(res.error ?? 'Không thể xử thắng.', 'danger');
         return;
       }
       if (res.data) {
-        this.handleRealtimeRoomUpdate(res.data);
+        this.handleRealtimeRoomUpdate(res.data, true);
         this.chessService.broadcastRoomState(this.channel, res.data);
       }
     } finally {
@@ -1627,7 +1680,7 @@ export class ChessRoomComponent implements OnInit, OnDestroy {
         return;
       }
       if (res.data) {
-        this.handleRealtimeRoomUpdate(res.data);
+        this.handleRealtimeRoomUpdate(res.data, true);
         this.chessService.broadcastRoomState(this.channel, res.data);
       }
     } finally {
@@ -1739,6 +1792,8 @@ export class ChessRoomComponent implements OnInit, OnDestroy {
         return 'Chiếu hết (Checkmate)';
       case 'timeout':
         return 'Hết thời gian (Timeout)';
+      case 'timeout_insufficient_material':
+        return 'Hết giờ — Hòa do đối thủ không đủ lực lượng chiếu hết';
       case 'resign':
         return 'Đối thủ đã đầu hàng';
       case 'draw_agreement':

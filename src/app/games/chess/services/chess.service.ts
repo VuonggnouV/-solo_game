@@ -245,9 +245,10 @@ export class ChessService {
     status: 'playing' | 'finished';
     winner: ChessColor | 'draw' | null;
     endReason: string | null;
+    nowMs?: number;
   }): Promise<RoomActionResult<ChessRoom>> {
-    const { room, nextFen, lastMove, status, winner, endReason } = params;
-    const { whiteMs, blackMs } = this.computeRemainingTimes(room);
+    const { room, nextFen, lastMove, status, winner, endReason, nowMs = Date.now() } = params;
+    const { whiteMs, blackMs } = this.computeRemainingTimes(room, nowMs);
     const nowIso = new Date().toISOString();
 
     const { data, error } = await this.supabase.client
@@ -265,11 +266,19 @@ export class ChessService {
         draw_offer_by: null,
       })
       .eq('room_code', room.room_code)
+      .eq('status', 'playing')
+      .eq('fen', room.fen)
       .select('*')
-      .single();
+      .maybeSingle();
 
     if (error) {
       return { ok: false, error: this.formatError(error.message, error.code) };
+    }
+    if (!data) {
+      return {
+        ok: false,
+        error: 'Trạng thái bàn cờ vừa thay đổi, đang đồng bộ lại...',
+      };
     }
     return { ok: true, data: data as ChessRoom };
   }
@@ -285,6 +294,7 @@ export class ChessService {
       .from('chess_rooms')
       .update({
         [targetField]: currentMs + BONUS_TIME_MS,
+        updated_at: new Date().toISOString(),
       })
       .eq('room_code', room.room_code)
       .eq('status', 'playing')
@@ -297,9 +307,13 @@ export class ChessService {
     return { ok: true, data: (data as ChessRoom) ?? room };
   }
 
-  async resign(room: ChessRoom, myRole: ChessColor): Promise<RoomActionResult<ChessRoom>> {
+  async resign(
+    room: ChessRoom,
+    myRole: ChessColor,
+    nowMs = Date.now()
+  ): Promise<RoomActionResult<ChessRoom>> {
     const winner: ChessColor = myRole === 'white' ? 'black' : 'white';
-    const { whiteMs, blackMs } = this.computeRemainingTimes(room);
+    const { whiteMs, blackMs } = this.computeRemainingTimes(room, nowMs);
 
     const { data, error } = await this.supabase.client
       .from('chess_rooms')
@@ -310,6 +324,7 @@ export class ChessService {
         draw_offer_by: null,
         white_time_ms: whiteMs,
         black_time_ms: blackMs,
+        updated_at: new Date().toISOString(),
       })
       .eq('room_code', room.room_code)
       .eq('status', 'playing')
@@ -325,7 +340,7 @@ export class ChessService {
   async offerDraw(room: ChessRoom, myRole: ChessColor): Promise<RoomActionResult<ChessRoom>> {
     const { data, error } = await this.supabase.client
       .from('chess_rooms')
-      .update({ draw_offer_by: myRole })
+      .update({ draw_offer_by: myRole, updated_at: new Date().toISOString() })
       .eq('room_code', room.room_code)
       .eq('status', 'playing')
       .select('*')
@@ -337,8 +352,12 @@ export class ChessService {
     return { ok: true, data: (data as ChessRoom) ?? room };
   }
 
-  async respondDraw(room: ChessRoom, accept: boolean): Promise<RoomActionResult<ChessRoom>> {
-    const { whiteMs, blackMs } = this.computeRemainingTimes(room);
+  async respondDraw(
+    room: ChessRoom,
+    accept: boolean,
+    nowMs = Date.now()
+  ): Promise<RoomActionResult<ChessRoom>> {
+    const { whiteMs, blackMs } = this.computeRemainingTimes(room, nowMs);
     const patch = accept
       ? {
           status: 'finished' as const,
@@ -347,9 +366,11 @@ export class ChessService {
           draw_offer_by: null,
           white_time_ms: whiteMs,
           black_time_ms: blackMs,
+          updated_at: new Date().toISOString(),
         }
       : {
           draw_offer_by: null,
+          updated_at: new Date().toISOString(),
         };
 
     const { data, error } = await this.supabase.client
@@ -368,20 +389,25 @@ export class ChessService {
 
   async claimTimeout(
     room: ChessRoom,
-    timedOutColor: ChessColor
+    timedOutColor: ChessColor,
+    opponentHasSufficientMaterial = true,
+    nowMs = Date.now()
   ): Promise<RoomActionResult<ChessRoom>> {
-    const winner: ChessColor = timedOutColor === 'white' ? 'black' : 'white';
-    const { whiteMs, blackMs } = this.computeRemainingTimes(room);
+    const opponentColor: ChessColor = timedOutColor === 'white' ? 'black' : 'white';
+    const winner: ChessColor | 'draw' = opponentHasSufficientMaterial ? opponentColor : 'draw';
+    const endReason = opponentHasSufficientMaterial ? 'timeout' : 'timeout_insufficient_material';
+    const { whiteMs, blackMs } = this.computeRemainingTimes(room, nowMs);
 
     const { data, error } = await this.supabase.client
       .from('chess_rooms')
       .update({
         status: 'finished',
         winner,
-        end_reason: 'timeout',
+        end_reason: endReason,
         draw_offer_by: null,
         white_time_ms: timedOutColor === 'white' ? 0 : whiteMs,
         black_time_ms: timedOutColor === 'black' ? 0 : blackMs,
+        updated_at: new Date().toISOString(),
       })
       .eq('room_code', room.room_code)
       .eq('status', 'playing')
@@ -396,9 +422,10 @@ export class ChessService {
 
   async claimDisconnectWin(
     room: ChessRoom,
-    myRole: ChessColor
+    myRole: ChessColor,
+    nowMs = Date.now()
   ): Promise<RoomActionResult<ChessRoom>> {
-    const { whiteMs, blackMs } = this.computeRemainingTimes(room);
+    const { whiteMs, blackMs } = this.computeRemainingTimes(room, nowMs);
 
     const { data, error } = await this.supabase.client
       .from('chess_rooms')
@@ -409,6 +436,7 @@ export class ChessService {
         draw_offer_by: null,
         white_time_ms: whiteMs,
         black_time_ms: blackMs,
+        updated_at: new Date().toISOString(),
       })
       .eq('room_code', room.room_code)
       .eq('status', 'playing')
