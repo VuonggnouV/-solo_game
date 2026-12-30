@@ -32,6 +32,20 @@ export const GAMES_REGISTRY: readonly GameEntry[] = [
     status: 'active',
   },
   {
+    id: 'war-chess',
+    name: 'Cờ Vua 3D',
+    subtitle: 'War Chess • Thành Cổ',
+    description:
+      'Cờ vua chiến trường 3D kiểu War Chess: chiến binh hành quân, giao chiến chém kiếm/phóng phép nổ mảnh & camera xoay 360°.',
+    route: '/war-chess',
+    icon: '⚔️',
+    playersLabel: '3D Arena • Bot AI',
+    durationLabel: '~10 phút',
+    accentBg: 'arena-banner-xiangqi',
+    badgeText: '3D • WAR CHESS',
+    status: 'active',
+  },
+  {
     id: 'monopoly',
     name: 'Cờ Tỉ Phú',
     subtitle: 'Bản đồ Quy Nhơn 40 ô',

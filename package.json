@@ -21,6 +21,7 @@
     "agora-rtc-sdk-ng": "^4.24.10",
     "chess.js": "^1.4.0",
     "rxjs": "~7.8.0",
+    "three": "^0.188.0",
     "tslib": "^2.3.0"
   },
   "devDependencies": {
@@ -28,6 +29,7 @@
     "@angular/cli": "^21.2.11",
     "@angular/compiler-cli": "^21.2.0",
     "@tailwindcss/postcss": "^4.1.12",
+    "@types/three": "^0.188.0",
     "postcss": "^8.5.3",
     "prettier": "^3.8.1",
     "tailwindcss": "^4.1.12",

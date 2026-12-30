@@ -32,6 +32,14 @@ export const routes: Routes = [
     title: 'Phòng Cờ Vua | PlayBox',
   },
   {
+    path: 'war-chess',
+    loadComponent: () =>
+      import('./games/war-chess/components/war-chess-room/war-chess-room.component').then(
+        (m) => m.WarChessRoomComponent
+      ),
+    title: 'Cờ Vua 3D — War Chess | PlayBox',
+  },
+  {
     path: 'xiangqi',
     loadComponent: () =>
       import('./games/xiangqi/components/xiangqi-lobby/xiangqi-lobby.component').then(
