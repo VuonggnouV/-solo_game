@@ -3,9 +3,15 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { Chess, Move, Square } from 'chess.js';
 import { LastMove } from '../../chess/models/chess.models';
 import { WarChessAudio } from './war-chess-audio';
+import { buildCitadelPbrBoard, CitadelBoardAssets } from './war-chess-board-materials';
+import { buildCitadelPbrEnvironment, CitadelEnvironmentHandle } from './war-chess-environment';
+import { WarChessFxSystem } from './war-chess-fx';
 import { PieceColor, PieceType, WarChessAssetFactory, WarriorRig } from './war-chess-models';
+import { WarChessPieceProvider } from './war-chess-piece-provider';
+import { AttackPhase, PieceRig } from './war-chess-piece-rig';
 
 export type CameraPreset = 'tactical' | 'low' | 'top';
+export type WarChessStyleId = 'so-khai' | 'citadel-pbr';
 
 export interface WarBoardMoveEvent {
   from: Square;
@@ -19,13 +25,13 @@ export interface WarPromotionEvent {
 }
 
 interface ActiveMoveAnim {
-  rig: WarriorRig;
+  rig: PieceRig;
   fromSq: Square;
   toSq: Square;
   startPos: THREE.Vector3;
   endPos: THREE.Vector3;
-  victimRig: WarriorRig | null;
-  phase: 'approach' | 'windup' | 'strike' | 'settle';
+  victimRig: PieceRig | null;
+  phase: 'approach' | 'windup' | 'hold' | 'strike' | 'followthrough' | 'settle';
   elapsed: number;
   approachDur: number;
   isRanged: boolean;
@@ -35,6 +41,65 @@ interface ActiveMoveAnim {
   slashArc: THREE.Mesh | null;
   savedCamPos: THREE.Vector3 | null;
   savedCamTarget: THREE.Vector3 | null;
+}
+
+function wrapLegacyWarriorRig(legacy: WarriorRig): PieceRig {
+  const isRanged = legacy.type === 'b' || legacy.type === 'q' || legacy.type === 'r';
+  const defaultWeaponX = legacy.weaponPivot.rotation.x;
+  return {
+    root: legacy.root,
+    type: legacy.type,
+    color: legacy.color,
+    isRanged,
+    phaseOffset: legacy.phaseOffset,
+    updateIdle(totalTime: number) {
+      const t = totalTime * 2.1 + legacy.phaseOffset;
+      legacy.body.position.y = legacy.baseY + Math.sin(t) * 0.016;
+      if (legacy.magicTip) legacy.magicTip.rotation.y = totalTime * 1.8 + legacy.phaseOffset;
+    },
+    updateMove(_progress: number, stridePhase: number) {
+      const stride = Math.sin(stridePhase);
+      legacy.body.position.y = legacy.baseY + Math.abs(stride) * (legacy.type === 'n' ? 0.22 : 0.11);
+      if (legacy.leftLeg && legacy.rightLeg) {
+        legacy.leftLeg.rotation.x = stride * 0.6;
+        legacy.rightLeg.rotation.x = -stride * 0.6;
+      }
+      if (legacy.horseGroup) legacy.horseGroup.rotation.x = -Math.abs(stride) * 0.16;
+    },
+    updateAttack(phase: AttackPhase, phaseT: number) {
+      const t = THREE.MathUtils.clamp(phaseT, 0, 1);
+      if (phase === 'windup') {
+        legacy.weaponPivot.rotation.x = -t * 1.15;
+        if (legacy.horseGroup) legacy.horseGroup.rotation.x = -t * 0.42;
+      } else if (phase === 'hold') {
+        legacy.weaponPivot.rotation.x = -1.15;
+      } else if (phase === 'strike') {
+        legacy.weaponPivot.rotation.x = -1.15 + t * 2.15;
+        if (legacy.horseGroup) legacy.horseGroup.rotation.x = -0.42 + t * 0.56;
+      } else if (phase === 'followthrough') {
+        legacy.weaponPivot.rotation.x = 1.0;
+      } else {
+        legacy.weaponPivot.rotation.x = THREE.MathUtils.lerp(legacy.weaponPivot.rotation.x, defaultWeaponX, t);
+        if (legacy.horseGroup) legacy.horseGroup.rotation.x = THREE.MathUtils.lerp(legacy.horseGroup.rotation.x, 0, t);
+      }
+    },
+    resetPose() {
+      legacy.body.position.y = legacy.baseY;
+      legacy.weaponPivot.rotation.x = defaultWeaponX;
+      if (legacy.leftLeg) legacy.leftLeg.rotation.x = 0;
+      if (legacy.rightLeg) legacy.rightLeg.rotation.x = 0;
+      if (legacy.horseGroup) legacy.horseGroup.rotation.x = 0;
+    },
+    setHitFlash() {
+      // Legacy baseline keeps original look
+    },
+    getStrikeOriginWorld(out: THREE.Vector3) {
+      return out.copy(legacy.root.position).add(new THREE.Vector3(0, 1.05, 0));
+    },
+    dispose() {
+      // Legacy geometries removed with root
+    },
+  };
 }
 
 interface DebrisShard {
@@ -64,20 +129,29 @@ const TILE_SIZE = 1.1;
 
 export class WarChessScene {
   private readonly container: HTMLElement;
+  private readonly visualStyle: WarChessStyleId;
+  private readonly isMobileDevice: boolean;
   private readonly renderer: THREE.WebGLRenderer;
   private readonly scene: THREE.Scene;
   private readonly camera: THREE.PerspectiveCamera;
   private readonly controls: OrbitControls;
-  private readonly assets: WarChessAssetFactory;
+  private readonly assets: WarChessAssetFactory | null;
+  private readonly pbrFx: WarChessFxSystem | null;
+  private readonly pbrEnv: CitadelEnvironmentHandle | null;
+  private readonly pbrBoard: CitadelBoardAssets | null;
+  private readonly pieceProvider: WarChessPieceProvider | null;
   readonly audio = new WarChessAudio();
 
   private readonly raycaster = new THREE.Raycaster();
   private readonly pointer = new THREE.Vector2();
+  private readonly boardPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -0.02);
+  private readonly planeHit = new THREE.Vector3();
   private pointerDownPos = { x: 0, y: 0 };
 
   private readonly tileMeshes = new Map<Square, THREE.Mesh>();
   private readonly tilePickables: THREE.Object3D[] = [];
-  private readonly pieceRigs = new Map<Square, WarriorRig>();
+  private readonly pieceRigs = new Map<Square, PieceRig>();
+  private readonly rotatingMarkers: THREE.Mesh[] = [];
   private readonly piecesGroup = new THREE.Group();
   private readonly markersGroup = new THREE.Group();
   private readonly vfxGroup = new THREE.Group();
@@ -127,28 +201,30 @@ export class WarChessScene {
   private readonly handlePointerUpBound: (e: PointerEvent) => void;
   private readonly handlePointerMoveBound: (e: PointerEvent) => void;
 
-  constructor(container: HTMLElement) {
+  constructor(container: HTMLElement, visualStyle: WarChessStyleId = 'citadel-pbr') {
     this.container = container;
-    this.assets = new WarChessAssetFactory();
+    this.visualStyle = visualStyle;
+    this.isMobileDevice =
+      typeof window !== 'undefined' &&
+      (window.innerWidth < 768 || /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent));
 
-    // Renderer: Full DPR (capped at 2), ACES Filmic, soft shadows
+    // Renderer: Full DPR (capped at 1.75 on mobile / 2 on desktop), ACES Filmic, crisp shadows
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.isMobileDevice ? 1.75 : 2));
     this.renderer.setSize(container.clientWidth || 800, container.clientHeight || 600);
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 0.96;
+    this.renderer.toneMappingExposure = visualStyle === 'citadel-pbr' ? 0.92 : 0.96;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     container.appendChild(this.renderer.domElement);
 
-    // Scene + Golden Hour Atmospheric Fog
+    // Scene
     this.scene = new THREE.Scene();
-    this.scene.fog = new THREE.FogExp2('#d2b798', 0.0115);
 
     // Camera
     const aspect = (container.clientWidth || 800) / Math.max(1, container.clientHeight || 600);
-    this.camera = new THREE.PerspectiveCamera(42, aspect, 0.2, 180);
+    this.camera = new THREE.PerspectiveCamera(42, aspect, 0.2, 220);
 
     // OrbitControls (disabled for free canvas drag — camera is controlled via dedicated hold-button + 2nd-finger zoom)
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
@@ -165,9 +241,34 @@ export class WarChessScene {
     this.scene.add(this.markersGroup);
     this.scene.add(this.vfxGroup);
 
-    this.buildSkyAndLighting();
-    this.buildCitadelEnvironment();
-    this.buildBoard();
+    if (visualStyle === 'citadel-pbr') {
+      this.assets = null;
+      this.pbrFx = new WarChessFxSystem();
+      this.scene.add(this.pbrFx.group);
+      this.pbrEnv = buildCitadelPbrEnvironment(this.scene, this.renderer, this.pbrFx, this.isMobileDevice);
+      this.pbrBoard = buildCitadelPbrBoard(TILE_SIZE);
+      this.scene.add(this.pbrBoard.group);
+      this.pieceProvider = new WarChessPieceProvider(
+        this.pbrFx.contactShadowTex,
+        this.pbrFx.auraGlowTex
+      );
+      this.pieceProvider.preloadConfiguredModels(() => {
+        if (!this.disposed && !this.activeAnim) {
+          this.syncPiecesImmediate();
+        }
+      });
+    } else {
+      this.pbrFx = null;
+      this.pbrEnv = null;
+      this.pbrBoard = null;
+      this.pieceProvider = null;
+      this.assets = new WarChessAssetFactory();
+      this.scene.fog = new THREE.FogExp2('#d2b798', 0.0115);
+      this.buildSkyAndLighting();
+      this.buildCitadelEnvironment();
+      this.buildBoard();
+    }
+
     this.syncPiecesImmediate();
     this.applyCameraPreset('tactical', true);
 
@@ -268,9 +369,10 @@ export class WarChessScene {
 
   private buildCitadelEnvironment(): void {
     // Elevated Stone Citadel Courtyard Terrace
+    const assets = this.assets!;
     const courtyard = new THREE.Mesh(
       new THREE.CylinderGeometry(12.2, 13.4, 1.6, 8),
-      this.assets.stoneFrameMat
+      assets.stoneFrameMat
     );
     courtyard.position.y = -1.02;
     courtyard.rotation.y = Math.PI / 8;
@@ -349,7 +451,7 @@ export class WarChessScene {
       pole.castShadow = true;
       this.scene.add(pole);
 
-      const finial = new THREE.Mesh(new THREE.OctahedronGeometry(0.16, 0), this.assets.bronzeFrameMat);
+      const finial = new THREE.Mesh(new THREE.OctahedronGeometry(0.16, 0), assets.bronzeFrameMat);
       finial.position.set(cfg.x, 4.45, cfg.z);
       this.scene.add(finial);
 
@@ -406,12 +508,13 @@ export class WarChessScene {
   }
 
   private buildBoard(): void {
+    const assets = this.assets!;
     const boardSpan = TILE_SIZE * 8;
 
     // Ornate Stone & Bronze Plinth under the 8×8 board (kept cleanly BELOW tile top y = +0.02)
     const outerFrame = new THREE.Mesh(
       new THREE.BoxGeometry(boardSpan + 1.2, 0.42, boardSpan + 1.2),
-      this.assets.stoneFrameMat
+      assets.stoneFrameMat
     );
     outerFrame.position.y = -0.28;
     outerFrame.receiveShadow = true;
@@ -420,7 +523,7 @@ export class WarChessScene {
 
     const bronzeTrim = new THREE.Mesh(
       new THREE.BoxGeometry(boardSpan + 0.36, 0.14, boardSpan + 0.36),
-      this.assets.bronzeFrameMat
+      assets.bronzeFrameMat
     );
     bronzeTrim.position.y = -0.09;
     bronzeTrim.receiveShadow = true;
@@ -434,7 +537,7 @@ export class WarChessScene {
         const isLight = (r + c) % 2 === 0;
         const tile = new THREE.Mesh(
           tileGeo,
-          isLight ? this.assets.lightTileMat : this.assets.darkTileMat
+          isLight ? assets.lightTileMat : assets.darkTileMat
         );
         const pos = this.squareToWorld(sq);
         tile.position.set(pos.x, -0.04, pos.z);
@@ -676,7 +779,10 @@ export class WarChessScene {
   }
 
   private syncPiecesImmediate(): void {
-    // Always remove EVERY child of piecesGroup (prevents ghost/cloned pieces after animations)
+    // Always remove EVERY child of piecesGroup & dispose per-rig state (prevents ghost/cloned pieces & GPU leaks)
+    for (const rig of this.pieceRigs.values()) {
+      rig.dispose();
+    }
     while (this.piecesGroup.children.length > 0) {
       this.piecesGroup.remove(this.piecesGroup.children[0]);
     }
@@ -688,7 +794,9 @@ export class WarChessScene {
         const cell = board[r][c];
         if (!cell) continue;
         const sq = `${FILES[c]}${RANKS[r]}` as Square;
-        const rig = this.assets.createWarrior(cell.type as PieceType, cell.color as PieceColor);
+        const rig: PieceRig = this.pieceProvider
+          ? this.pieceProvider.createPiece(cell.type as PieceType, cell.color as PieceColor)
+          : wrapLegacyWarriorRig(this.assets!.createWarrior(cell.type as PieceType, cell.color as PieceColor));
         const pos = this.squareToWorld(sq);
         rig.root.position.copy(pos);
         this.piecesGroup.add(rig.root);
@@ -698,8 +806,13 @@ export class WarChessScene {
   }
 
   private rebuildMarkers(): void {
+    this.rotatingMarkers.length = 0;
     while (this.markersGroup.children.length > 0) {
       const child = this.markersGroup.children[0];
+      if (child instanceof THREE.Mesh) {
+        child.geometry.dispose();
+        (child.material as THREE.Material).dispose();
+      }
       this.markersGroup.remove(child);
     }
 
@@ -715,9 +828,12 @@ export class WarChessScene {
       this.addSquareGlow(this.hoveredSquare, '#ffffff', 0.16, 0.034);
     }
 
-    // Selected square + Legal targets
+    // Selected square + Legal targets (rotating ancient rune ring in Citadel PBR style!)
     if (this.selectedSquare && this.interactive) {
-      this.addSquareGlow(this.selectedSquare, '#38bdf8', 0.48, 0.038);
+      this.addSquareGlow(this.selectedSquare, '#38bdf8', 0.42, 0.038);
+      if (this.pbrFx) {
+        this.addRuneMarker(this.selectedSquare, '#38bdf8', 1.02);
+      }
 
       const moves = this.chess.moves({ square: this.selectedSquare, verbose: true }) as Move[];
       const seen = new Set<string>();
@@ -727,7 +843,11 @@ export class WarChessScene {
         const targetSq = m.to as Square;
         const isCapture = Boolean(m.captured || m.isEnPassant());
         if (isCapture) {
-          this.addTargetRing(targetSq, '#ef4444', 0.44);
+          if (this.pbrFx) {
+            this.addRuneMarker(targetSq, '#ef4444', 0.96);
+          } else {
+            this.addTargetRing(targetSq, '#ef4444', 0.44);
+          }
         } else {
           this.addTargetDot(targetSq, '#38bdf8');
         }
@@ -743,12 +863,36 @@ export class WarChessScene {
           const cell = board[r][c];
           if (cell && cell.type === 'k' && cell.color === turn) {
             const sq = `${FILES[c]}${RANKS[r]}` as Square;
-            this.addSquareGlow(sq, '#dc2626', 0.65, 0.042);
-            this.addTargetRing(sq, '#ef4444', 0.48);
+            this.addSquareGlow(sq, '#dc2626', 0.58, 0.042);
+            if (this.pbrFx) {
+              this.addRuneMarker(sq, '#ef4444', 1.08);
+            } else {
+              this.addTargetRing(sq, '#ef4444', 0.48);
+            }
           }
         }
       }
     }
+  }
+
+  private addRuneMarker(sq: Square, colorHex: string, size: number): void {
+    if (!this.pbrFx) return;
+    const pos = this.squareToWorld(sq);
+    const mesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(size, size),
+      new THREE.MeshBasicMaterial({
+        map: this.pbrFx.runeRingTex,
+        color: colorHex,
+        transparent: true,
+        opacity: 0.9,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      })
+    );
+    mesh.rotation.x = -Math.PI / 2;
+    mesh.position.set(pos.x, 0.052, pos.z);
+    this.markersGroup.add(mesh);
+    this.rotatingMarkers.push(mesh);
   }
 
   private addSquareGlow(sq: Square, colorHex: string, opacity: number, y: number): void {
@@ -810,9 +954,16 @@ export class WarChessScene {
     this.pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
 
     this.raycaster.setFromCamera(this.pointer, this.camera);
-    const hits = this.raycaster.intersectObjects(this.tilePickables, false);
-    if (hits.length === 0) return null;
-    return (hits[0].object.userData['square'] as Square | undefined) ?? null;
+
+    // O(1) mathematical board-plane intersection (works seamlessly with InstancedMesh tiles!)
+    if (this.raycaster.ray.intersectPlane(this.boardPlane, this.planeHit)) {
+      const col = Math.floor(this.planeHit.x / TILE_SIZE + 4);
+      const row = Math.floor(this.planeHit.z / TILE_SIZE + 4);
+      if (col >= 0 && col < 8 && row >= 0 && row < 8) {
+        return `${FILES[col]}${RANKS[row]}` as Square;
+      }
+    }
+    return null;
   }
 
   private onPointerMove(e: PointerEvent): void {
@@ -949,6 +1100,9 @@ export class WarChessScene {
     const rawDt = Math.min(0.05, (now - this.lastFrameTime) / 1000);
     this.lastFrameTime = now;
 
+    // Pause heavy rendering when browser tab is hidden to save mobile battery
+    if (typeof document !== 'undefined' && document.hidden) return;
+
     // Hitstop freeze frame for juicy combat impact!
     if (this.hitstopRemaining > 0) {
       this.hitstopRemaining -= rawDt;
@@ -959,8 +1113,17 @@ export class WarChessScene {
 
     this.totalTime += rawDt;
 
-    this.updateEnvironment(rawDt);
-    this.updateIdleWarriors();
+    if (this.pbrEnv && this.pbrFx) {
+      this.pbrEnv.update(this.totalTime, rawDt);
+      this.pbrFx.update(this.totalTime, rawDt);
+    } else {
+      this.updateEnvironment(rawDt);
+    }
+    for (const rm of this.rotatingMarkers) {
+      rm.rotation.z += rawDt * 0.9;
+    }
+
+    this.updateIdleWarriors(rawDt);
     this.updateActiveAnimation(rawDt);
     this.updateVfx(rawDt);
     this.updateCameraLerp(rawDt);
@@ -998,14 +1161,10 @@ export class WarChessScene {
     }
   }
 
-  private updateIdleWarriors(): void {
+  private updateIdleWarriors(dt: number): void {
     for (const rig of this.pieceRigs.values()) {
       if (this.activeAnim && this.activeAnim.rig === rig) continue;
-      const t = this.totalTime * 2.1 + rig.phaseOffset;
-      rig.body.position.y = rig.baseY + Math.sin(t) * 0.016;
-      if (rig.magicTip) {
-        rig.magicTip.rotation.y = this.totalTime * 1.8 + rig.phaseOffset;
-      }
+      rig.updateIdle(this.totalTime, dt);
     }
   }
 
@@ -1020,29 +1179,23 @@ export class WarChessScene {
     const faceAngle = Math.atan2(toTarget.x, toTarget.z);
     const defaultFacing = rig.color === 'w' ? Math.PI : 0;
 
-    // Smoothly turn toward target during approach/windup/strike
+    // Smoothly turn toward target during approach/windup/hold/strike
     if (anim.phase !== 'settle') {
       rig.root.rotation.y = this.lerpAngle(rig.root.rotation.y, faceAngle, Math.min(1, dt * 14));
     }
 
     if (anim.phase === 'approach') {
-      const stopRatio = victimRig && !anim.isRanged ? Math.max(0.15, 1 - 0.72 / Math.max(0.8, startPos.distanceTo(endPos))) : 1;
+      const stopRatio =
+        victimRig && !anim.isRanged
+          ? Math.max(0.15, 1 - 0.72 / Math.max(0.8, startPos.distanceTo(endPos)))
+          : 1;
       const dest = startPos.clone().lerp(endPos, stopRatio);
       const t = Math.min(1, anim.elapsed / anim.approachDur);
       const eased = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
 
       rig.root.position.lerpVectors(startPos, dest, eased);
+      rig.updateMove(t, t * Math.PI * (rig.type === 'n' ? 4 : 6));
 
-      // March / Gallop motion + footsteps
-      const stride = Math.sin(t * Math.PI * (rig.type === 'n' ? 4 : 6));
-      rig.body.position.y = rig.baseY + Math.abs(stride) * (rig.type === 'n' ? 0.22 : 0.11);
-      if (rig.leftLeg && rig.rightLeg) {
-        rig.leftLeg.rotation.x = stride * 0.6;
-        rig.rightLeg.rotation.x = -stride * 0.6;
-      }
-      if (rig.horseGroup) {
-        rig.horseGroup.rotation.x = -Math.abs(stride) * 0.16;
-      }
       const stepIdx = Math.floor(t * 3);
       if (stepIdx > anim.lastStepIndex) {
         anim.lastStepIndex = stepIdx;
@@ -1058,37 +1211,42 @@ export class WarChessScene {
         }
       }
     } else if (anim.phase === 'windup') {
-      const dur = 0.22;
+      const dur = 0.2;
       const t = Math.min(1, anim.elapsed / dur);
-      // Raise weapon / rear horse
-      rig.weaponPivot.rotation.x = -t * 1.15;
-      if (rig.horseGroup) {
-        rig.horseGroup.rotation.x = -t * 0.42;
+      rig.updateAttack('windup', t);
+      if (t >= 1) {
+        anim.elapsed = 0;
+        anim.phase = 'hold';
       }
+    } else if (anim.phase === 'hold') {
+      // 0.08s anticipation pause for impactful 5-beat weight (guizang-game-skill)
+      const dur = 0.08;
+      const t = Math.min(1, anim.elapsed / dur);
+      rig.updateAttack('hold', t);
       if (t >= 1) {
         anim.elapsed = 0;
         anim.phase = 'strike';
+        const strikeOrigin = rig.getStrikeOriginWorld(new THREE.Vector3());
         if (anim.isRanged) {
           this.audio.playMagicBlast();
-          // Spawn glowing arcane/siege projectile
           const orbColor = rig.color === 'w' ? '#38bdf8' : '#ef4444';
           const proj = new THREE.Mesh(
             new THREE.SphereGeometry(0.18, 12, 12),
             new THREE.MeshBasicMaterial({ color: orbColor })
           );
-          proj.position.copy(rig.root.position).add(new THREE.Vector3(0, 1.05, 0));
+          proj.position.copy(strikeOrigin);
           this.vfxGroup.add(proj);
           anim.projectile = proj;
         } else {
           this.audio.playSwordSlash();
-          // Spawn glowing melee slash arc
           const arcColor = rig.color === 'w' ? '#fde68a' : '#f87171';
           const arc = new THREE.Mesh(
-            new THREE.RingGeometry(0.45, 0.88, 20, 1, -Math.PI * 0.4, Math.PI * 0.8),
+            new THREE.RingGeometry(0.45, 0.9, 22, 1, -Math.PI * 0.42, Math.PI * 0.84),
             new THREE.MeshBasicMaterial({
               color: arcColor,
               transparent: true,
-              opacity: 0.9,
+              opacity: 0.92,
+              blending: THREE.AdditiveBlending,
               side: THREE.DoubleSide,
               depthWrite: false,
             })
@@ -1101,35 +1259,43 @@ export class WarChessScene {
         }
       }
     } else if (anim.phase === 'strike') {
-      const dur = anim.isRanged ? 0.34 : 0.2;
+      const dur = anim.isRanged ? 0.32 : 0.18;
       const t = Math.min(1, anim.elapsed / dur);
-
-      // Swing weapon forward
-      rig.weaponPivot.rotation.x = -1.15 + t * 2.15;
-      if (rig.horseGroup) {
-        rig.horseGroup.rotation.x = -0.42 + t * 0.56;
-      }
+      rig.updateAttack('strike', t);
 
       if (anim.projectile) {
-        const pStart = rig.root.position.clone().add(new THREE.Vector3(0, 1.05, 0));
+        const pStart = rig.getStrikeOriginWorld(new THREE.Vector3());
         const pEnd = endPos.clone().add(new THREE.Vector3(0, 0.65, 0));
         anim.projectile.position.lerpVectors(pStart, pEnd, t);
         anim.projectile.scale.setScalar(1 + Math.sin(t * Math.PI) * 0.45);
       }
 
       if (anim.slashArc) {
-        anim.slashArc.rotation.z = -t * 1.4;
+        anim.slashArc.rotation.z = -t * 1.45;
         (anim.slashArc.material as THREE.MeshBasicMaterial).opacity = 1 - t;
       }
 
-      if (t >= 0.75 && !anim.impactTriggered && victimRig) {
+      // Brief hit flash on victim right before shatter
+      if (t >= 0.62 && t < 0.78 && victimRig) {
+        victimRig.setHitFlash(true);
+      }
+
+      if (t >= 0.78 && !anim.impactTriggered && victimRig) {
         anim.impactTriggered = true;
-        // JUICY IMPACT: Hitstop + Camera Shake + Shockwave + Shatter Debris!
-        this.hitstopRemaining = 0.065;
-        this.shakeIntensity = rig.type === 'q' || rig.type === 'r' || rig.type === 'k' ? 0.24 : 0.15;
-        this.audio.playImpactShatter(rig.type === 'r' || rig.type === 'q');
-        this.spawnShatterDebris(endPos, victimRig.color);
-        this.spawnShockwave(endPos, rig.color === 'w' ? '#38bdf8' : '#ef4444');
+        const isHeavy = rig.type === 'q' || rig.type === 'r' || rig.type === 'k';
+        this.hitstopRemaining = isHeavy ? 0.085 : 0.06;
+        this.shakeIntensity = isHeavy ? 0.24 : 0.15;
+        this.audio.playImpactShatter(isHeavy);
+
+        const strikeDir = toTarget.clone().normalize();
+        if (this.pbrFx) {
+          this.pbrFx.spawnShatterBurst(endPos, victimRig.color, strikeDir);
+          this.pbrFx.spawnShockwave(endPos, rig.color === 'w' ? '#38bdf8' : '#ef4444');
+        } else {
+          this.spawnShatterDebris(endPos, victimRig.color);
+          this.spawnShockwave(endPos, rig.color === 'w' ? '#38bdf8' : '#ef4444');
+        }
+        victimRig.dispose();
         this.piecesGroup.remove(victimRig.root);
         anim.victimRig = null;
       }
@@ -1137,27 +1303,37 @@ export class WarChessScene {
       if (t >= 1) {
         if (anim.projectile) {
           this.vfxGroup.remove(anim.projectile);
+          anim.projectile.geometry.dispose();
+          (anim.projectile.material as THREE.Material).dispose();
           anim.projectile = null;
         }
         if (anim.slashArc) {
           this.vfxGroup.remove(anim.slashArc);
+          anim.slashArc.geometry.dispose();
+          (anim.slashArc.material as THREE.Material).dispose();
           anim.slashArc = null;
         }
+        anim.elapsed = 0;
+        anim.phase = 'followthrough';
+      }
+    } else if (anim.phase === 'followthrough') {
+      const dur = 0.12;
+      const t = Math.min(1, anim.elapsed / dur);
+      rig.updateAttack('followthrough', t);
+      if (t >= 1) {
         anim.elapsed = 0;
         anim.phase = 'settle';
         anim.startPos.copy(rig.root.position);
       }
     } else if (anim.phase === 'settle') {
-      const dur = 0.34;
+      const dur = 0.32;
       const t = Math.min(1, anim.elapsed / dur);
       rig.root.position.lerpVectors(anim.startPos, endPos, t);
-      rig.weaponPivot.rotation.x = THREE.MathUtils.lerp(rig.weaponPivot.rotation.x, 0.2, t);
-      if (rig.horseGroup) {
-        rig.horseGroup.rotation.x = THREE.MathUtils.lerp(rig.horseGroup.rotation.x, 0, t);
-      }
+      rig.updateAttack('recover', t);
       rig.root.rotation.y = this.lerpAngle(rig.root.rotation.y, defaultFacing, Math.min(1, dt * 10));
 
       if (t >= 1) {
+        rig.resetPose();
         if (anim.savedCamPos && anim.savedCamTarget) {
           this.camLerpPos = anim.savedCamPos;
           this.camLerpTarget = anim.savedCamTarget;
@@ -1268,8 +1444,15 @@ export class WarChessScene {
     this.renderer.domElement.removeEventListener('pointerdown', this.handlePointerDownBound);
     this.renderer.domElement.removeEventListener('pointerup', this.handlePointerUpBound);
     this.renderer.domElement.removeEventListener('pointermove', this.handlePointerMoveBound);
+    this.finishActiveAnimImmediately();
+    for (const rig of this.pieceRigs.values()) rig.dispose();
+    this.pieceRigs.clear();
     this.controls.dispose();
-    this.assets.dispose();
+    this.assets?.dispose();
+    this.pbrEnv?.dispose();
+    this.pbrBoard?.dispose();
+    this.pbrFx?.dispose();
+    this.pieceProvider?.dispose();
     this.audio.dispose();
     this.renderer.dispose();
     if (this.renderer.domElement.parentElement === this.container) {

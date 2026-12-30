@@ -27,14 +27,16 @@ import {
   CameraPreset,
   WarBoardMoveEvent,
   WarChessScene,
+  WarChessStyleId,
   WarPromotionEvent,
 } from '../../engine/war-chess-scene';
 
-export type WarChessVisualStyle = 'so-khai';
+export type WarChessVisualStyle = WarChessStyleId;
 
 interface VisualStyleOption {
   id: WarChessVisualStyle;
   name: string;
+  icon: string;
   badge: string;
   description: string;
   available: boolean;
@@ -42,10 +44,20 @@ interface VisualStyleOption {
 
 const VISUAL_STYLES: readonly VisualStyleOption[] = [
   {
+    id: 'citadel-pbr',
+    name: 'Thành Cổ Hoàng Hôn',
+    icon: '🏰',
+    badge: 'PBR • NÂNG CAO',
+    description:
+      'Đồ họa PBR: bầu trời hoàng hôn phản chiếu kim loại, bàn cờ đá cẩm thạch khung gỗ sồi khắc tọa độ, lửa đuốc động & đá thành cổ tự nhiên.',
+    available: true,
+  },
+  {
     id: 'so-khai',
     name: 'Sơ Khai',
+    icon: '🏛️',
     badge: 'BASELINE 3D',
-    description: 'Bản gốc Thành Cổ Chiều Vàng đầu tiên — phong cách hình học mộc mạc, siêu nhẹ.',
+    description: 'Bản gốc Thành Cổ đầu tiên — phong cách hình học mộc mạc, siêu nhẹ.',
     available: true,
   },
 ];
@@ -73,7 +85,7 @@ const DIFF_LABELS: Record<BotDifficulty, string> = {
 
         <!-- TOP-RIGHT ONLY: Compact Turn/Clock Pill + Single Smooth Menu Button -->
         <div
-          class="pointer-events-auto absolute top-2.5 right-2.5 sm:top-3.5 sm:right-3.5 z-20 flex items-center gap-1.5"
+          class="pointer-events-auto absolute top-2.5 right-2.5 sm:top-3.5 sm:right-3.5 z-30 flex items-center gap-1.5"
         >
           <!-- Live Match Info Pill (Turn + Clocks) -->
           <div class="pb-match-bar flex items-center gap-2 px-2.5 py-1.5 sm:px-3">
@@ -380,7 +392,7 @@ const DIFF_LABELS: Record<BotDifficulty, string> = {
                 >
                   <div class="flex items-center justify-between gap-2 mb-1">
                     <span class="font-display text-base font-extrabold text-main">
-                      🏛️ {{ st.name }}
+                      {{ st.icon }} {{ st.name }}
                     </span>
                     <span class="rounded-full bg-white/10 px-2 py-0.5 text-[10px] font-bold text-amber-300">
                       {{ st.badge }}
@@ -501,11 +513,12 @@ export class WarChessRoomComponent implements AfterViewInit, OnDestroy {
   private lastTickAt = Date.now();
 
   readonly visualStyles = VISUAL_STYLES;
-  readonly visualStyle = signal<WarChessVisualStyle>('so-khai');
+  readonly visualStyle = signal<WarChessVisualStyle>('citadel-pbr');
   readonly showStylePicker = signal<boolean>(true);
   readonly activeStyleName = computed(
-    () => this.visualStyles.find((s) => s.id === this.visualStyle())?.name ?? 'Sơ Khai'
+    () => this.visualStyles.find((s) => s.id === this.visualStyle())?.name ?? 'Thành Cổ Hoàng Hôn'
   );
+  private mountedStyle: WarChessVisualStyle | null = null;
 
   readonly difficulties: BotDifficulty[] = ['easy', 'medium', 'hard'];
   readonly promoPieces: ('q' | 'r' | 'b' | 'n')[] = ['q', 'r', 'b', 'n'];
@@ -625,14 +638,7 @@ export class WarChessRoomComponent implements AfterViewInit, OnDestroy {
   });
 
   ngAfterViewInit(): void {
-    this.warScene = new WarChessScene(this.canvasHost.nativeElement);
-    this.warScene.setAllowedColor(this.playerColor());
-    this.warScene.setFlipped(this.playerColor() === 'b');
-    this.warScene.setActionCam(this.actionCam());
-    this.warScene.audio.setEnabled(this.sound.enabled());
-
-    this.warScene.onMoveSelected = (ev) => this.onPlayerMove(ev);
-    this.warScene.onPromotionRequired = (ev) => this.pendingPromotion.set(ev);
+    this.mountScene(this.visualStyle());
 
     if (typeof ResizeObserver !== 'undefined') {
       this.resizeObserver = new ResizeObserver(() => this.warScene?.resize());
@@ -641,6 +647,28 @@ export class WarChessRoomComponent implements AfterViewInit, OnDestroy {
 
     this.startClock();
     this.scheduleBotIfNeeded();
+  }
+
+  private mountScene(style: WarChessVisualStyle): void {
+    if (this.mountedStyle === style && this.warScene) return;
+    this.endCameraHold();
+    this.warScene?.dispose();
+    this.warScene = new WarChessScene(this.canvasHost.nativeElement, style);
+    this.mountedStyle = style;
+
+    this.warScene.setAllowedColor(this.playerColor());
+    this.warScene.setFlipped(this.playerColor() === 'b');
+    this.warScene.setActionCam(this.actionCam());
+    this.warScene.audio.setEnabled(this.sound.enabled());
+    this.warScene.onMoveSelected = (ev) => this.onPlayerMove(ev);
+    this.warScene.onPromotionRequired = (ev) => this.pendingPromotion.set(ev);
+
+    // Sync current board & camera state seamlessly if switching style mid-match
+    if (this.fen() !== INITIAL_CHESS_FEN) {
+      this.warScene.updatePosition(this.fen(), this.lastMove());
+    }
+    this.warScene.applyCameraPreset(this.cameraPreset(), true);
+    this.warScene.setInteractive(!this.gameOver() && !this.botThinking());
   }
 
   ngOnDestroy(): void {
@@ -671,6 +699,7 @@ export class WarChessRoomComponent implements AfterViewInit, OnDestroy {
 
   confirmStyleAndPlay(): void {
     this.sound.playClick();
+    this.mountScene(this.visualStyle());
     this.showStylePicker.set(false);
   }
 
