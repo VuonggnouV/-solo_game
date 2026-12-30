@@ -275,12 +275,20 @@ describe('Tiến Lên Miền Nam Rules Engine', () => {
       card(7, 0),
     ]);
 
-    // Vòng mới tự do: có 3 con 4 (không có sảnh) -> bấm 1 con 4 tự nhấc cả 3 con 4
-    const handTriple4 = [card(1, 0), card(1, 1), card(1, 3), card(7, 0)];
-    expect(computeSmartSelection(card(1, 0), [], handTriple4, null, true, false)).toEqual([
-      card(1, 0),
-      card(1, 1),
-      card(1, 3),
-    ]);
+    // Vòng mới tự do: có 3 đôi thông 10-J-Q -> bấm 10 lên sảnh 10-J-Q, bấm thêm 10/J/Q còn lại tự ghép thành 3 đôi thông
+    const hand3Pair = [
+      card(7, 0),
+      card(7, 2), // 10♠, 10♦
+      card(8, 0),
+      card(8, 2), // J♠, J♦
+      card(9, 0),
+      card(9, 2), // Q♠, Q♦
+    ];
+    let sel = computeSmartSelection(card(7, 0), [], hand3Pair, null, true, false);
+    expect(sel).toEqual([card(7, 0), card(8, 0), card(9, 0)]);
+    sel = computeSmartSelection(card(7, 2), sel, hand3Pair, null, true, false);
+    sel = computeSmartSelection(card(8, 2), sel, hand3Pair, null, true, false);
+    sel = computeSmartSelection(card(9, 2), sel, hand3Pair, null, true, false);
+    expect(sel).toEqual(hand3Pair);
   });
 });

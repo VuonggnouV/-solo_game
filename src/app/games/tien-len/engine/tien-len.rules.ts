@@ -684,6 +684,19 @@ export function computeSmartSelection(
   }
 
   if (!table) {
+    if (currentSelected.length > 0) {
+      const selectedRanks = new Set(currentSelected.map(getCardRank));
+      const sameRankSelected = selectedRanks.has(rank);
+      const adjacentToCombo =
+        currentSelected.length >= 2 &&
+        rank < 12 &&
+        !selectedRanks.has(12) &&
+        (selectedRanks.has(rank - 1) || selectedRanks.has(rank + 1));
+
+      if (sameRankSelected || adjacentToCombo) {
+        return [...currentSelected, card].sort((a, b) => a - b);
+      }
+    }
     return findFreeTurnComboWithCard(card, currentSelected, byRank, mustInclude3S);
   }
 
