@@ -101,6 +101,7 @@ export class WarChessScene {
   private interactive = true;
   private allowedColor: 'w' | 'b' | null = 'w';
   private actionCamEnabled = true;
+  private currentPreset: CameraPreset = 'tactical';
   private selectedSquare: Square | null = null;
   private hoveredSquare: Square | null = null;
   private lastMove: LastMove | null = null;
@@ -155,7 +156,7 @@ export class WarChessScene {
     this.controls.maxPolarAngle = Math.PI * 0.455;
     this.controls.minPolarAngle = 0.22;
     this.controls.minDistance = 5.5;
-    this.controls.maxDistance = 21;
+    this.controls.maxDistance = 34;
     this.controls.enablePan = false;
     this.controls.target.set(0, 0.35, 0);
 
@@ -478,16 +479,44 @@ export class WarChessScene {
   }
 
   applyCameraPreset(preset: CameraPreset, instant = false): void {
+    this.currentPreset = preset;
     const sideSign = this.flipped ? -1 : 1;
-    let targetPos: THREE.Vector3;
-    if (preset === 'low') {
-      targetPos = new THREE.Vector3(0, 4.4, 9.6 * sideSign);
-    } else if (preset === 'top') {
-      targetPos = new THREE.Vector3(0, 13.8, 2.5 * sideSign);
-    } else {
-      // Tactical 3D War Chess view
-      targetPos = new THREE.Vector3(0.4 * sideSign, 8.2, 9.8 * sideSign);
+
+    // Adapt FOV & distance for portrait mobile screens so the entire 8×8 board always fits horizontally
+    const aspect = Math.max(0.35, this.camera.aspect);
+    const isPortrait = aspect < 0.85;
+    const nextFov = isPortrait ? 50 : 42;
+    if (this.camera.fov !== nextFov) {
+      this.camera.fov = nextFov;
+      this.camera.updateProjectionMatrix();
     }
+
+    const halfV = Math.tan(THREE.MathUtils.degToRad(this.camera.fov * 0.5));
+    const halfH = Math.max(0.18, halfV * aspect);
+    // Board span is 8.8 (+0.36 bronze trim = 9.16); target 5.45 half-width so all 8 files + border fit comfortably
+    const minDistForFullBoard = 5.45 / halfH;
+    this.controls.maxDistance = Math.max(26, minDistForFullBoard * 1.45);
+
+    let dir: THREE.Vector3;
+    let desktopDist: number;
+    if (preset === 'low') {
+      dir = new THREE.Vector3(0, 4.4, 9.6 * sideSign).normalize();
+      desktopDist = 10.6;
+    } else if (preset === 'top') {
+      dir = new THREE.Vector3(0, 13.8, 2.5 * sideSign).normalize();
+      desktopDist = 14.0;
+    } else {
+      // Tactical 3D War Chess view (slightly steeper on portrait phones for clearer square readability)
+      dir = new THREE.Vector3(
+        isPortrait ? 0 : 0.4 * sideSign,
+        isPortrait ? 10.2 : 8.2,
+        9.8 * sideSign
+      ).normalize();
+      desktopDist = 12.8;
+    }
+
+    const finalDist = Math.max(desktopDist, minDistForFullBoard * (preset === 'low' ? 1.08 : 1.02));
+    const targetPos = dir.multiplyScalar(finalDist);
 
     if (instant) {
       this.camera.position.copy(targetPos);
@@ -503,6 +532,14 @@ export class WarChessScene {
 
   updatePosition(nextFen: string, lastMove: LastMove | null): void {
     const prevFen = this.fen;
+
+    // If a previous move animation was still running, settle it cleanly against prevFen first
+    // so pieceRigs & piecesGroup are 100% consistent before starting the next move!
+    if (this.activeAnim) {
+      this.finishActiveAnimImmediately();
+      this.syncPiecesImmediate();
+    }
+
     this.fen = nextFen;
     this.lastMove = lastMove;
     this.selectedSquare = null;
@@ -523,7 +560,7 @@ export class WarChessScene {
       const toSq = lastMove.to as Square;
       const movingRig = this.pieceRigs.get(fromSq);
 
-      if (movingRig && !this.activeAnim) {
+      if (movingRig) {
         const victimRig = this.pieceRigs.get(toSq) ?? null;
         this.pieceRigs.delete(fromSq);
         if (victimRig) {
@@ -542,7 +579,12 @@ export class WarChessScene {
           savedCamPos = this.camera.position.clone();
           savedCamTarget = this.controls.target.clone();
           const mid = startPos.clone().lerp(endPos, 0.65);
-          const sideOffset = new THREE.Vector3(3.4, 3.3, this.flipped ? -4.2 : 4.2);
+          const zoomScale = this.camera.aspect < 0.85 ? 1.35 : 1;
+          const sideOffset = new THREE.Vector3(
+            3.4 * zoomScale,
+            3.3 * zoomScale,
+            (this.flipped ? -4.2 : 4.2) * zoomScale
+          );
           this.camLerpPos = mid.clone().add(sideOffset);
           this.camLerpTarget = mid.clone().add(new THREE.Vector3(0, 0.6, 0));
         }
@@ -571,8 +613,7 @@ export class WarChessScene {
       }
     }
 
-    // Fallback (initial load, rematch, undo, castling sync, or interrupting an animation)
-    this.finishActiveAnimImmediately();
+    // Fallback (initial load, rematch, undo, castling sync)
     this.syncPiecesImmediate();
     this.rebuildMarkers();
   }
@@ -585,6 +626,7 @@ export class WarChessScene {
     if (this.activeAnim.slashArc) {
       this.vfxGroup.remove(this.activeAnim.slashArc);
     }
+    this.piecesGroup.remove(this.activeAnim.rig.root);
     if (this.activeAnim.victimRig) {
       this.piecesGroup.remove(this.activeAnim.victimRig.root);
     }
@@ -596,9 +638,9 @@ export class WarChessScene {
   }
 
   private syncPiecesImmediate(): void {
-    // Clear existing pieces
-    for (const rig of this.pieceRigs.values()) {
-      this.piecesGroup.remove(rig.root);
+    // Always remove EVERY child of piecesGroup (prevents ghost/cloned pieces after animations)
+    while (this.piecesGroup.children.length > 0) {
+      this.piecesGroup.remove(this.piecesGroup.children[0]);
     }
     this.pieceRigs.clear();
 
@@ -1172,9 +1214,13 @@ export class WarChessScene {
     const w = this.container.clientWidth;
     const h = this.container.clientHeight;
     if (w <= 0 || h <= 0) return;
+    const prevPortrait = this.camera.aspect < 0.85;
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h);
+    if (prevPortrait !== (this.camera.aspect < 0.85)) {
+      this.applyCameraPreset(this.currentPreset, false);
+    }
   }
 
   dispose(): void {

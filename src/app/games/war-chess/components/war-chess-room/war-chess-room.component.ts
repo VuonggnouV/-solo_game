@@ -47,27 +47,27 @@ const DIFF_LABELS: Record<BotDifficulty, string> = {
 
       <!-- Top Floating Glass HUD -->
       <div
-        class="pointer-events-none absolute top-3 left-3 right-3 z-20 flex flex-wrap items-center justify-between gap-2"
+        class="pointer-events-none absolute top-2 left-2 right-2 sm:top-3 sm:left-3 sm:right-3 z-20 flex flex-wrap items-center justify-between gap-1.5 sm:gap-2"
       >
         <!-- Left: Back + Title + Status -->
-        <div class="pointer-events-auto flex flex-wrap items-center gap-2">
+        <div class="pointer-events-auto flex flex-wrap items-center gap-1.5 sm:gap-2">
           <a
             routerLink="/"
             (click)="sound.playClick()"
-            class="arena-btn arena-btn-sm !bg-slate-900/75 !text-white !border-white/20 px-3 text-xs backdrop-blur-md hover:!bg-slate-800/90"
+            class="arena-btn arena-btn-sm !min-h-[34px] sm:!min-h-[38px] !bg-slate-900/75 !text-white !border-white/20 px-2.5 sm:px-3 text-xs backdrop-blur-md hover:!bg-slate-800/90"
           >
             <span>←</span>
             <span class="hidden sm:inline">Sảnh</span>
           </a>
 
-          <div class="pb-match-bar flex items-center gap-2 px-3 py-1.5">
-            <span class="text-base leading-none">⚔️</span>
-            <span class="font-display text-xs sm:text-sm font-extrabold text-main">
+          <div class="pb-match-bar flex items-center gap-1.5 sm:gap-2 px-2.5 py-1 sm:px-3 sm:py-1.5">
+            <span class="text-sm sm:text-base leading-none">⚔️</span>
+            <span class="hidden sm:inline font-display text-sm font-extrabold text-main">
               WAR CHESS 3D
             </span>
-            <span class="h-3.5 w-px bg-white/15"></span>
+            <span class="hidden sm:inline h-3.5 w-px bg-white/15"></span>
             <span
-              class="text-xs font-bold"
+              class="text-[11px] sm:text-xs font-bold"
               [class]="
                 inCheck()
                   ? 'text-red-400 animate-pulse'
@@ -82,7 +82,7 @@ const DIFF_LABELS: Record<BotDifficulty, string> = {
         </div>
 
         <!-- Right: Difficulty + Camera Presets + Toggles -->
-        <div class="pointer-events-auto flex flex-wrap items-center gap-1.5">
+        <div class="pointer-events-auto flex flex-wrap items-center gap-1 sm:gap-1.5">
           <!-- Bot Difficulty -->
           <div class="pb-match-bar hidden md:flex items-center gap-1 p-1">
             @for (lvl of difficulties; track lvl) {
@@ -102,33 +102,33 @@ const DIFF_LABELS: Record<BotDifficulty, string> = {
           </div>
 
           <!-- Camera Presets -->
-          <div class="pb-match-bar flex items-center gap-1 p-1">
+          <div class="pb-match-bar flex items-center gap-0.5 sm:gap-1 p-0.5 sm:p-1">
             <button
               type="button"
               (click)="setCamera('tactical')"
-              class="rounded-full px-2.5 py-1 text-[11px] font-bold transition"
+              class="rounded-full px-2 sm:px-2.5 py-1 text-[10px] sm:text-[11px] font-bold transition"
               [class]="cameraPreset() === 'tactical' ? 'bg-amber-500 text-slate-950' : 'text-sub hover:bg-white/10'"
               title="Góc nhìn chiến thuật"
             >
-              🎥 Chiến thuật
+              🎥<span class="hidden sm:inline"> Chiến thuật</span>
             </button>
             <button
               type="button"
               (click)="setCamera('low')"
-              class="rounded-full px-2.5 py-1 text-[11px] font-bold transition"
+              class="rounded-full px-2 sm:px-2.5 py-1 text-[10px] sm:text-[11px] font-bold transition"
               [class]="cameraPreset() === 'low' ? 'bg-amber-500 text-slate-950' : 'text-sub hover:bg-white/10'"
               title="Góc thấp điện ảnh"
             >
-              ⚔️ Cận cảnh
+              ⚔️<span class="hidden sm:inline"> Cận cảnh</span>
             </button>
             <button
               type="button"
               (click)="setCamera('top')"
-              class="rounded-full px-2.5 py-1 text-[11px] font-bold transition"
+              class="rounded-full px-2 sm:px-2.5 py-1 text-[10px] sm:text-[11px] font-bold transition"
               [class]="cameraPreset() === 'top' ? 'bg-amber-500 text-slate-950' : 'text-sub hover:bg-white/10'"
               title="Góc nhìn từ trên"
             >
-              🧭 Trên cao
+              🧭<span class="hidden sm:inline"> Trên cao</span>
             </button>
           </div>
 
@@ -136,7 +136,7 @@ const DIFF_LABELS: Record<BotDifficulty, string> = {
           <button
             type="button"
             (click)="toggleActionCam()"
-            class="arena-btn arena-btn-sm px-2.5 text-xs"
+            class="arena-btn arena-btn-sm !min-h-[34px] sm:!min-h-[38px] px-2 sm:px-2.5 text-xs"
             [class]="actionCam() ? 'arena-btn-primary' : 'arena-btn-secondary'"
             title="Tự động zoom cận cảnh khi 2 quân giao chiến"
           >
@@ -148,7 +148,7 @@ const DIFF_LABELS: Record<BotDifficulty, string> = {
           <button
             type="button"
             (click)="toggleSfx()"
-            class="arena-btn arena-btn-sm arena-btn-secondary px-2.5 text-xs"
+            class="arena-btn arena-btn-sm !min-h-[34px] sm:!min-h-[38px] arena-btn-secondary px-2 sm:px-2.5 text-xs"
             [title]="sfxEnabled() ? 'Tắt âm thanh chiến trận 3D' : 'Bật âm thanh chiến trận 3D'"
           >
             <span>{{ sfxEnabled() ? '🔊' : '🔇' }}</span>
@@ -158,17 +158,17 @@ const DIFF_LABELS: Record<BotDifficulty, string> = {
 
       <!-- Bottom-Left Floating Clocks & Captured Material -->
       <div
-        class="pointer-events-none absolute bottom-3 left-3 z-20 flex flex-col gap-1.5 max-w-[260px]"
+        class="pointer-events-none absolute bottom-14 sm:bottom-3 left-2 sm:left-3 z-20 flex flex-row sm:flex-col gap-1.5 max-w-[calc(100vw-16px)] sm:max-w-[260px]"
       >
         <!-- Bot Bar -->
-        <div class="pointer-events-auto pb-match-bar flex items-center justify-between gap-3 px-3 py-1.5">
-          <div class="flex items-center gap-2 min-w-0">
-            <span class="text-base">{{ botColor() === 'w' ? '♔' : '♚' }}</span>
+        <div class="pointer-events-auto pb-match-bar flex items-center justify-between gap-2 sm:gap-3 px-2.5 py-1 sm:px-3 sm:py-1.5">
+          <div class="flex items-center gap-1.5 sm:gap-2 min-w-0">
+            <span class="text-sm sm:text-base">{{ botColor() === 'w' ? '♔' : '♚' }}</span>
             <div class="min-w-0">
-              <div class="truncate text-xs font-extrabold text-main">
-                Bot ({{ diffLabel(difficulty()) }})
+              <div class="truncate text-[11px] sm:text-xs font-extrabold text-main">
+                Bot
               </div>
-              <div class="flex items-center gap-0.5 min-h-[14px]">
+              <div class="hidden sm:flex items-center gap-0.5 min-h-[14px]">
                 @for (p of topCaptured(); track $index) {
                   <span class="inline-block h-3.5 w-3.5">
                     <app-chess-piece [type]="p" [color]="playerColor()" />
@@ -178,7 +178,7 @@ const DIFF_LABELS: Record<BotDifficulty, string> = {
             </div>
           </div>
           <span
-            class="arena-clock rounded-lg px-2 py-0.5 text-xs font-extrabold"
+            class="arena-clock rounded-lg px-1.5 sm:px-2 py-0.5 text-[11px] sm:text-xs font-extrabold"
             [class]="currentTurn() === botColor() && !gameOver() ? '!border-amber-400 !text-amber-400' : ''"
           >
             {{ formatClock(botColor() === 'w' ? whiteTimeMs() : blackTimeMs()) }}
@@ -186,14 +186,14 @@ const DIFF_LABELS: Record<BotDifficulty, string> = {
         </div>
 
         <!-- Player Bar -->
-        <div class="pointer-events-auto pb-match-bar flex items-center justify-between gap-3 px-3 py-1.5">
-          <div class="flex items-center gap-2 min-w-0">
-            <span class="text-base">{{ playerColor() === 'w' ? '♔' : '♚' }}</span>
+        <div class="pointer-events-auto pb-match-bar flex items-center justify-between gap-2 sm:gap-3 px-2.5 py-1 sm:px-3 sm:py-1.5">
+          <div class="flex items-center gap-1.5 sm:gap-2 min-w-0">
+            <span class="text-sm sm:text-base">{{ playerColor() === 'w' ? '♔' : '♚' }}</span>
             <div class="min-w-0">
-              <div class="truncate text-xs font-extrabold text-main">
-                {{ playerName() }} ({{ playerColor() === 'w' ? 'Trắng' : 'Đen' }})
+              <div class="truncate text-[11px] sm:text-xs font-extrabold text-main">
+                {{ playerName() }}
               </div>
-              <div class="flex items-center gap-0.5 min-h-[14px]">
+              <div class="hidden sm:flex items-center gap-0.5 min-h-[14px]">
                 @for (p of bottomCaptured(); track $index) {
                   <span class="inline-block h-3.5 w-3.5">
                     <app-chess-piece [type]="p" [color]="botColor()" />
@@ -203,7 +203,7 @@ const DIFF_LABELS: Record<BotDifficulty, string> = {
             </div>
           </div>
           <span
-            class="arena-clock rounded-lg px-2 py-0.5 text-xs font-extrabold"
+            class="arena-clock rounded-lg px-1.5 sm:px-2 py-0.5 text-[11px] sm:text-xs font-extrabold"
             [class]="currentTurn() === playerColor() && !gameOver() ? '!border-sky-400 !text-sky-400' : ''"
           >
             {{ formatClock(playerColor() === 'w' ? whiteTimeMs() : blackTimeMs()) }}
@@ -213,13 +213,13 @@ const DIFF_LABELS: Record<BotDifficulty, string> = {
 
       <!-- Bottom-Right Floating Controls -->
       <div
-        class="pointer-events-auto absolute bottom-3 right-3 z-20 flex flex-wrap items-center justify-end gap-1.5"
+        class="pointer-events-auto absolute bottom-2 sm:bottom-3 left-2 right-2 sm:left-auto sm:right-3 z-20 flex flex-wrap items-center justify-between sm:justify-end gap-1.5"
       >
         <button
           type="button"
           (click)="undoMove()"
           [disabled]="historyStack().length < 2 || botThinking()"
-          class="arena-btn arena-btn-sm arena-btn-secondary px-3 text-xs"
+          class="arena-btn arena-btn-sm !min-h-[36px] arena-btn-secondary px-2.5 sm:px-3 text-xs"
         >
           ↩️ Đi lại
         </button>
@@ -227,21 +227,21 @@ const DIFF_LABELS: Record<BotDifficulty, string> = {
           type="button"
           (click)="swapColorAndRestart()"
           [disabled]="botThinking()"
-          class="arena-btn arena-btn-sm arena-btn-secondary px-3 text-xs"
+          class="arena-btn arena-btn-sm !min-h-[36px] arena-btn-secondary px-2.5 sm:px-3 text-xs"
         >
           🔄 Đổi phe
         </button>
         <button
           type="button"
           (click)="restartMatch()"
-          class="arena-btn arena-btn-sm arena-btn-primary px-3 text-xs"
+          class="arena-btn arena-btn-sm !min-h-[36px] arena-btn-primary px-2.5 sm:px-3 text-xs"
         >
           ✨ Ván mới
         </button>
         <button
           type="button"
           (click)="showHistory.update((v) => !v)"
-          class="arena-btn arena-btn-sm arena-btn-secondary px-3 text-xs"
+          class="arena-btn arena-btn-sm !min-h-[36px] arena-btn-secondary px-2.5 sm:px-3 text-xs"
         >
           📜 {{ sanHistory().length }}
         </button>
